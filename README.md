@@ -76,6 +76,29 @@ $env:PATH = "C:\Users\oleen\Documents\deepseek-harness\default-workspace\.tools\
 
 同样地，这台机器没有 npm / pnpm 可用，依赖安装走 `weave/tools/install-deps.mjs`（直连 registry 解 tarball）。
 
+### 提交身份
+
+```
+oleenwang <oleenwang@users.noreply.github.com>
+```
+
+只写在**仓库级** `.git/config` 里：本机 `C:\Users\oleen\.gitconfig` 不可写（用户目录根权限受限），
+所以 `git config --global` 会失败。克隆到别的机器时需要自行配置一次：
+
+```powershell
+git config user.name  "oleenwang"
+git config user.email "oleenwang@users.noreply.github.com"
+```
+
+### 远端
+
+GitHub 仓库 `ai-native-f` 待创建。拿到有效 Token 后一条命令完成：
+
+```powershell
+$env:GITHUB_TOKEN = "<token>"
+node weave/tools/create-repo.mjs
+```
+
 ---
 
 ## 许可
