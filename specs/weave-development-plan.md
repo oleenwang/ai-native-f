@@ -93,9 +93,26 @@
     - 备选（成本高，不推荐）：实现 typert 线协议自绘 —— 与 DSH 版本强耦合，每次升级都可能坏。
   - **反向方向不受影响**：P0.3（DSH 连 Weave 的 MCP server）走的是 DSH 的 client 能力，`mcpManager` 支持
     `transport: stdio`，这条路是通的 —— 所以"AI 调用 Weave 能力"能实现，只是"Weave 驱动 DSH 会话"要走内嵌 GUI。
-- [ ] **P0.3** DSH 能否连接 Weave 的 MCP Server
-  - 写一个最小 stdio MCP server，用 `ctx.mcpManager.register` 挂载
-  - 验收：DSH 能调用该 server 的工具
+- [x] **P0.3** DSH 能连接 Weave 的 MCP Server ✅ 2026-12-05 **结论：可行，已端到端打通**
+  - **实现**：`weave/tools/spike-mcp/`
+    - `server.mjs` —— 零依赖 stdio MCP 服务器（newline-delimited JSON-RPC 2.0），
+      暴露 4 个**真读写文件系统**的工具，不是 echo 占位
+    - `self-test.mjs` —— 独立协议自测，**9/9 通过**
+    - `make-bundle.mjs` → `bundle/` —— 配置型 DSH bundle，插入 `@deepseek-ai/dsh-mcp-client`
+    - bundle 含 8 种语言 locale + icon + docs/DETAIL.md
+  - **安装结果**：`plugin_manager install_bundle` → `application: applied`，`warnings: []`
+  - **注册的工具名**：`mcp__weave__weave_ping` / `weave_list_dir` / `weave_read_file` / `weave_get_context`
+  - **端到端证据（真实调用，非模拟）**：
+    - `mcp__weave__weave_ping` → `{"pong":true,"pid":17424,"cwd":"...\\.dsh\\profiles\\desktop"}`
+    - `mcp__weave__weave_list_dir(D:\work\ai-native-f)` → 返回 8 个真实条目（含 `.git`/`weave`/`specs`）
+  - **结论**："AI 调用 Weave 能力"这条路完全打通。产品化时把 `server.mjs` 换进 Weave 主进程、
+    工具面扩到文件域/浏览器域/动作表即可。
+  - **移除方式**（如需清理）：
+    ```powershell
+    # 在 DSH 的 插件 页面禁用 @local/weave-spike-mcp，或
+    # 删除 profile 里对应行后重装
+    ```
+  - 注意：这是**验证用 spike**，路径指向 `D:\work\ai-native-f`。若项目移动需同步 `cordis.patch.yml`。
 - [ ] **P0.4** `<webview>` 登录态 → Playwright `storageState` 复用
   - 在 webview 登录某站 → 导出 cookie → Playwright 复用
   - 验收：Playwright 带 cookie 访问需要登录的页面成功

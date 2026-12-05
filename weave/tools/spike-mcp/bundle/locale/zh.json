@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Weave 本地工具（验证）",
+    "description": "通过本地 stdio MCP 服务器把 Weave 接到智能体，提供 ping、目录列表与文件读取。",
+    "detail": "docs/DETAIL.md"
+  }
+}

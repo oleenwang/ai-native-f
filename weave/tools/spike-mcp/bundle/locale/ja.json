@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Weave ローカルツール（検証）",
+    "description": "ローカル stdio MCP サーバー経由で Weave をエージェントに接続し、ping・ディレクトリ一覧・ファイル読み取りを提供します。",
+    "detail": "docs/DETAIL.md"
+  }
+}

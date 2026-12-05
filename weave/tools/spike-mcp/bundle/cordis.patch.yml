@@ -1,0 +1,10 @@
+- insert:
+    - id: weave-spike-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: weave
+        transport: stdio
+        command: "C:\\Users\\oleen\\.dsh\\dsh-runtimes\\dsh-primary-runtime\\dependencies\\node\\bin\\node.exe"
+        args:
+          - "D:\\work\\ai-native-f\\weave\\tools\\spike-mcp\\server.mjs"
+        failOnStartupError: true

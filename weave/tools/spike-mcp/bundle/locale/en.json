@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Weave local tools (spike)",
+    "description": "Connects Weave to the agent over a local stdio MCP server, exposing ping, directory listing and file reading.",
+    "detail": "docs/DETAIL.md"
+  }
+}

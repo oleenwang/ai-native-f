@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Weave-Werkzeuge (Spike)",
+    "description": "Verbindet Weave über einen lokalen stdio-MCP-Server mit dem Agenten und stellt Ping, Verzeichnisliste und Dateilesen bereit.",
+    "detail": "docs/DETAIL.md"
+  }
+}

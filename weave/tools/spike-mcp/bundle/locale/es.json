@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Herramientas de Weave (prueba)",
+    "description": "Conecta Weave con el agente mediante un servidor MCP stdio local y expone ping, listado de directorios y lectura de archivos.",
+    "detail": "docs/DETAIL.md"
+  }
+}

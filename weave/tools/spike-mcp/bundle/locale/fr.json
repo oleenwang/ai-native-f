@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Outils Weave (prototype)",
+    "description": "Connecte Weave à l'agent via un serveur MCP stdio local et expose ping, le listage de répertoires et la lecture de fichiers.",
+    "detail": "docs/DETAIL.md"
+  }
+}
