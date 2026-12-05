@@ -88,9 +88,61 @@ function state(paneId) {
   return { ok: true, url: contents.getURL(), title: contents.getTitle() }
 }
 
+/** Compact semantic view of the page, with indexed interactive elements. */
+async function snapshot(paneId) {
+  const { snapshot: build } = require('./page-snapshot.cjs')
+  return build({ evaluate }, paneId)
+}
+
+/**
+ * Act on an element previously tagged by a snapshot.
+ *
+ * Targeting by `data-weave-idx` keeps the model's reference and the DOM node in
+ * sync: if the page re-rendered and the tag is gone, this fails explicitly
+ * instead of clicking whatever happens to be at that position now.
+ */
+async function click(paneId, index) {
+  const idx = Number(index)
+  if (!Number.isFinite(idx)) return { ok: false, error: '需要元素序号' }
+  const script = `
+    (() => {
+      const el = document.querySelector('[data-weave-idx="${idx}"]');
+      if (!el) return { ok: false, error: '元素已失效，请重新读取页面' };
+      el.scrollIntoView({ block: 'center' });
+      el.click();
+      return { ok: true, tag: el.tagName.toLowerCase() };
+    })()
+  `
+  const result = await evaluate(paneId, script)
+  return result.ok ? { ok: true, ...(result.value ?? {}) } : result
+}
+
+/** Type into an indexed input, replacing its current value. */
+async function typeInto(paneId, index, text) {
+  const idx = Number(index)
+  if (!Number.isFinite(idx)) return { ok: false, error: '需要元素序号' }
+  const payload = JSON.stringify(String(text ?? ''))
+  const script = `
+    (() => {
+      const el = document.querySelector('[data-weave-idx="${idx}"]');
+      if (!el) return { ok: false, error: '元素已失效，请重新读取页面' };
+      el.focus();
+      if ('value' in el) {
+        el.value = ${payload};
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return { ok: true, tag: el.tagName.toLowerCase() };
+      }
+      return { ok: false, error: '该元素不接受文本输入' };
+    })()
+  `
+  const result = await evaluate(paneId, script)
+  return result.ok ? { ok: true, ...(result.value ?? {}) } : result
+}
+
 /** Panes currently drivable. */
 function listPanes() {
   return [...paneToGuest.keys()]
 }
 
-module.exports = { trackGuest, registerPane, unregisterPane, evaluate, navigate, state, listPanes }
+module.exports = { trackGuest, registerPane, unregisterPane, evaluate, navigate, state, listPanes, snapshot, click, typeInto }

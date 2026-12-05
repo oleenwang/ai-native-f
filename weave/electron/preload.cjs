@@ -51,5 +51,8 @@ contextBridge.exposeInMainWorld('weave', {
     navigate: (paneId, url) => ipcRenderer.invoke('weave:browser:navigate', paneId, url),
     state: (paneId) => ipcRenderer.invoke('weave:browser:state', paneId),
     listPanes: () => ipcRenderer.invoke('weave:browser:listPanes'),
+    snapshot: (paneId) => ipcRenderer.invoke('weave:browser:snapshot', paneId),
+    click: (paneId, index) => ipcRenderer.invoke('weave:browser:click', paneId, index),
+    type: (paneId, index, text) => ipcRenderer.invoke('weave:browser:type', paneId, index, text),
   },
 })

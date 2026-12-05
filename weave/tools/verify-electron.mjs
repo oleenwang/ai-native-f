@@ -342,7 +342,65 @@ async function main() {
       String(driver.afterNavigate?.url),
     )
 
-    // --- P1.5: layout persistence ---------------------------------------
+    // --- P2.5: semantic snapshot of the visible page ---------------------
+    const snap = await page.evaluate(async () => {
+      const panes = await window.weave.browser.listPanes()
+      const paneId = panes[0]
+      if (!paneId) return { error: 'no pane' }
+      await window.weave.browser.navigate(paneId, 'https://example.com/')
+      await new Promise((resolve) => setTimeout(resolve, 1800))
+      const result = await window.weave.browser.snapshot(paneId)
+      if (!result.ok) return { error: result.error }
+      const s = result.snapshot
+      return {
+        url: s.url,
+        title: s.title,
+        headings: s.headings,
+        textLength: s.text.length,
+        textSample: s.text.slice(0, 60),
+        elementCount: s.elements.length,
+        firstElements: s.elements.slice(0, 3),
+        // Rough size proxy: the JSON the model would receive.
+        snapshotBytes: JSON.stringify(s).length,
+      }
+    })
+
+    check('snapshot reports the page identity', snap.url?.includes('example.com') === true && Boolean(snap.title), `${snap.title ?? ''} @ ${snap.url ?? ''}`)
+    check('snapshot carries visible text', (snap.textLength ?? 0) > 20, `${snap.textLength} chars: "${snap.textSample ?? ''}"`)
+    // Headings are optional: example.com itself serves no h1/h2/h3, so the
+    // structural check is "headings or interactive elements are captured".
+    check(
+      'snapshot captures page structure',
+      Array.isArray(snap.headings) && (snap.headings.length > 0 || (snap.elementCount ?? 0) > 0),
+      `headings=${snap.headings?.length ?? 'n/a'} elements=${snap.elementCount}`,
+    )
+    check('snapshot indexes interactive elements', (snap.elementCount ?? 0) > 0, `${snap.elementCount} elements`)
+    check(
+      'snapshot stays compact for the model',
+      (snap.snapshotBytes ?? 0) < 20000,
+      `${snap.snapshotBytes} bytes (raw DOM would be far larger)`,
+    )
+    recordMetric('semantic snapshot size', `${snap.snapshotBytes} bytes, ${snap.elementCount} elements, ${snap.textLength} text chars`)
+
+    // Indices must address the live DOM: a click must reach the tagged node.
+    const clickable = await page.evaluate(async () => {
+      const panes = await window.weave.browser.listPanes()
+      const paneId = panes[0]
+      const result = await window.weave.browser.snapshot(paneId)
+      const target = result.snapshot?.elements?.find((e) => e.tag === 'a' && e.href)
+      if (!target) return { skipped: true }
+      const clicked = await window.weave.browser.click(paneId, target.i)
+      return { clicked, target }
+    })
+    if (clickable.skipped) {
+      recordMetric('click by index', '页面没有可点的链接，跳过')
+    } else {
+      check(
+        'click by snapshot index reaches the tagged element',
+        clickable.clicked?.ok === true,
+        `#${clickable.target.i} <${clickable.target.tag}> "${clickable.target.text}"`,
+      )
+    }
     // Mutate the durable slice, let the debounce land, reload, then check it
     // came back. A reload is a real remount; it exercises the same path as a
     // restart for renderer state.

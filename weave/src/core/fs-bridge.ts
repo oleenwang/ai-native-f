@@ -34,6 +34,31 @@ declare global {
         navigate(paneId: string, url: string): Promise<{ ok: boolean; url?: string; error?: string }>
         state(paneId: string): Promise<{ ok: boolean; url?: string; title?: string; error?: string }>
         listPanes(): Promise<string[]>
+        snapshot(paneId: string): Promise<{
+          ok: boolean
+          snapshot?: {
+            url: string
+            title: string
+            headings: string[]
+            text: string
+            elements: {
+              i: number
+              tag: string
+              text: string
+              type?: string
+              role?: string
+              href?: string
+              name?: string
+              ph?: string
+              disabled?: boolean
+              checked?: boolean
+            }[]
+            truncated: boolean
+          }
+          error?: string
+        }>
+        click(paneId: string, index: number): Promise<{ ok: boolean; tag?: string; error?: string }>
+        type(paneId: string, index: number, text: string): Promise<{ ok: boolean; tag?: string; error?: string }>
       }
       fsWrite: {
         createFolder(dir: string, name: string): Promise<OpResult>

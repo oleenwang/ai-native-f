@@ -163,6 +163,9 @@ app.whenReady().then(() => {
   ipcMain.handle('weave:browser:navigate', (_e, paneId, url) => browserDriver.navigate(paneId, url))
   ipcMain.handle('weave:browser:state', (_e, paneId) => browserDriver.state(paneId))
   ipcMain.handle('weave:browser:listPanes', () => browserDriver.listPanes())
+  ipcMain.handle('weave:browser:snapshot', (_e, paneId) => browserDriver.snapshot(paneId))
+  ipcMain.handle('weave:browser:click', (_e, paneId, index) => browserDriver.click(paneId, index))
+  ipcMain.handle('weave:browser:type', (_e, paneId, index, text) => browserDriver.typeInto(paneId, index, text))
 
   createWindow()
 

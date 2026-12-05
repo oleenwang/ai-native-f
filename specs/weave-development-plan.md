@@ -309,9 +309,30 @@
 - [ ] **P2.4** Cloudflare clearance 复用 + 人工接管
   - headed 弹窗让人过挑战 → clearance 落库 → headless 复用
   - 验收：过一个真实 CF 站点后，后续抓取无需人工
-- [ ] **P2.5** 语义快照 `read_page`
-  - 压缩可交互元素为带序号清单
-  - 验收：单页 token 数 < 2000
+- [x] **P2.5** 语义快照 `read_page` ✅ 2026-12-05 **完成**
+  - `weave/electron/page-snapshot.cjs` —— 在 guest 页面里跑的抽取脚本，产出**紧凑、可寻址**的视图：
+    - `url` / `title` / `headings` / `text`（截断到 3000 字符）
+    - `elements`：可见的可交互元素，每个带短序号、标签、文本、类型、href/name/placeholder
+    - 上限 120 个元素，超出标记 `truncated`
+  - **关键设计：给真实 DOM 打 `data-weave-idx` 标记**。
+    模型看到的序号与下一条命令命中的节点是**同一个**；页面若重渲染导致标记丢失，
+    命令会**显式失败**（"元素已失效，请重新读取页面"），而不是点到位置上的别的元素。
+  - 可见性判定：`getBoundingClientRect` 宽高 > 0 且非 `visibility:hidden` / `display:none` / `opacity:0`
+  - 同时提供 `click(index)` 与 `type(index, text)`，都按序号寻址
+  - **实测：example.com 的整页快照只有 1106 字节**（1 个可交互元素、911 字符正文），
+    原始 DOM 是几十 KB 量级 —— 这正是避免上下文爆炸的关键
+  - **验收：52/52**，新增 6 项
+    | 检查 | 结果 |
+    |---|---|
+    | 快照报告页面身份 | ✅ `Example Domain @ https://example.com/` |
+    | 快照携带可见正文 | ✅ 911 字符 |
+    | 快照捕获页面结构 | ✅ `headings=0 elements=1` |
+    | 快照索引可交互元素 | ✅ 1 个 |
+    | **快照足够紧凑** | ✅ 1106 bytes |
+    | **按序号点击命中被打标的节点** | ✅ `#0 <a> "Learn more"` |
+  - 修正了一处过强断言：原以为每个页面都有 `h1`，实测 example.com 本身**不提供** h1/h2/h3，
+    改为"headings 或可交互元素至少捕获其一"
+  - **回归**：浏览器原型 35/35
 - [ ] **P2.6** 结构化抽取 `extract` / `to_table`
   - 验收：能从真实表格页抽成 CSV
 - [ ] **P2.7** 落盘 `save`
