@@ -62,3 +62,6 @@ Thumbs.db
 /.e2.log
 /weave/tools/.package-userdata/
 /weave/tools/probe-app/
+
+# CDP spike 的 Chrome profile（体积大且与机器相关）
+/weave/tools/.cdp-spike-profile/
