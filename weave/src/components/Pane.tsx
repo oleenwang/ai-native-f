@@ -254,7 +254,9 @@ export function FilePane({ pane }: { pane: PaneState }) {
               <span className="filerow__icon">{iconFor(entry.name, entry.type)}</span>
               <span className="filerow__name">{entry.name}</span>
               {entry.url && <span className="badge">网页</span>}
-              <span className="filerow__size">{formatSize(entry.size)}</span>
+              <span className="filerow__size">
+                {entry.type === 'directory' ? '' : formatSize(entry.size)}
+              </span>
               <span className="filerow__time">{formatTime(entry.modified)}</span>
             </div>
           )
