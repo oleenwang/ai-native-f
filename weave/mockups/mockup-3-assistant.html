@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Weave — 助手启动器</title>
+<link rel="stylesheet" href="_shared.css" />
+<style>
+  .launcher { display: flex; gap: 14px; padding: 14px; flex: 1; min-height: 0; }
+  .col-l { width: 380px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+  .col-r { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+  .card {
+    background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 12px 14px;
+  }
+  .card__title { font-size: 12px; color: var(--text-faint); margin-bottom: 10px; letter-spacing: .02em; }
+
+  .agent {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 10px; border-radius: var(--radius);
+    border: 1px solid var(--border); background: var(--bg-sunken);
+    margin-bottom: 8px;
+  }
+  .agent:hover { border-color: var(--border-strong); }
+  .agent--on { border-color: var(--accent); background: var(--accent-soft); }
+  .agent__logo {
+    width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0;
+    display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff;
+  }
+  .l-dsh { background: linear-gradient(135deg,#4c8dff,#7b5cff); }
+  .l-claude { background: linear-gradient(135deg,#d97757,#b85c3f); }
+  .l-qoder { background: linear-gradient(135deg,#3aa675,#277a55); }
+  .agent__body { flex: 1; min-width: 0; }
+  .agent__name { font-size: 12.5px; color: var(--text); }
+  .agent__meta { font-size: 11px; color: var(--text-faint); margin-top: 2px; }
+  .agent__go {
+    font-size: 11.5px; padding: 5px 11px; border-radius: 5px;
+    background: var(--bg-active); color: var(--text);
+  }
+  .agent__go:hover { background: var(--accent); color: #fff; }
+
+  .kvline { display: flex; gap: 10px; padding: 5px 0; font-size: 12px; border-bottom: 1px solid var(--border); }
+  .kvline:last-child { border-bottom: none; }
+  .kvline__k { color: var(--text-faint); width: 76px; flex-shrink: 0; }
+  .kvline__v { color: var(--text-dim); word-break: break-all; font-family: var(--mono); font-size: 11.5px; }
+
+  .mode { display: flex; gap: 6px; margin-top: 4px; }
+  .mode__btn {
+    flex: 1; padding: 8px; border-radius: var(--radius); text-align: center;
+    border: 1px solid var(--border); background: var(--bg-sunken);
+    font-size: 11.5px; color: var(--text-dim);
+  }
+  .mode__btn--on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+
+  /* 右侧：嵌入预览 */
+  .embed {
+    flex: 1; border: 1px solid var(--border-strong); border-radius: var(--radius-lg);
+    overflow: hidden; display: flex; flex-direction: column; background: #0b0d10;
+  }
+  .embed__bar {
+    display: flex; align-items: center; gap: 8px; padding: 7px 10px;
+    border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--text-faint);
+    background: var(--bg-panel);
+  }
+  .embed__url {
+    flex: 1; font-family: var(--mono); font-size: 11px; color: var(--text-dim);
+    background: var(--bg-sunken); padding: 3px 8px; border-radius: 4px;
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  }
+  .embed__body { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .embed__note { font-size: 11px; color: var(--text-faint); text-align: center; padding: 6px; }
+
+  .bubble { max-width: 92%; font-size: 12.5px; line-height: 1.65; }
+  .bubble--u { align-self: flex-end; background: var(--accent-soft); color: var(--text); padding: 8px 12px; border-radius: 10px 10px 2px 10px; }
+  .bubble--a { align-self: flex-start; color: var(--text-dim); }
+
+  .perm {
+    border: 1px solid var(--warn); border-radius: var(--radius);
+    background: rgba(224,161,60,.08); padding: 10px 12px; font-size: 12px;
+  }
+  .perm__title { color: var(--warn); margin-bottom: 6px; font-size: 11.5px; }
+  .perm__row { display: flex; gap: 8px; margin-top: 8px; }
+  .btn-sm { font-size: 11.5px; padding: 5px 12px; border-radius: 5px; }
+  .btn-ok { background: var(--accent); color: #fff; }
+  .btn-no { background: var(--bg-active); color: var(--text-dim); }
+</style>
+</head>
+<body>
+<nav class="mocknav">
+  <a href="mockup-1-main.html">1 主界面</a>
+  <a href="mockup-2-views.html">2 五种视图</a>
+  <a href="mockup-3-assistant.html" class="on">3 助手浮层</a>
+  <a href="mockup-4-search.html">4 搜索结果</a>
+  <a href="mockup-5-settings.html">5 设置</a>
+</nav>
+
+<div class="app">
+  <div class="titlebar">
+    <div class="tab tab--active"><span>项目 A</span><button class="tab__close">×</button></div>
+    <button class="iconbtn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 3v10M3 8h10"/></svg></button>
+    <div class="titlebar__spacer"></div>
+    <button class="winbtn">─</button><button class="winbtn">□</button><button class="winbtn">✕</button>
+  </div>
+
+  <div class="body">
+    <aside class="sidebar">
+      <div class="sidebar__group">快速访问</div>
+      <button class="sidebar__item sidebar__item--active"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg>项目 A</button>
+      <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg>素材</button>
+      <div class="sidebar__group">此电脑</div>
+      <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2"/></svg>oleen</button>
+      <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="4" width="12" height="8" rx="1.2"/><circle cx="8" cy="8" r="1.6"/></svg>D:</button>
+    </aside>
+
+    <div class="main">
+      <div class="toolbar">
+        <button class="iconbtn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3L5 8l5 5"/></svg></button>
+        <button class="iconbtn" style="opacity:.4"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 3l5 5-5 5"/></svg></button>
+        <div class="addr">
+          <span class="addr__icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg></span>
+          <span class="addr__path"><span class="crumb">D:</span><span class="crumb__sep">›</span><span class="crumb">work</span><span class="crumb__sep">›</span><span class="crumb crumb--last">项目 A</span></span>
+          <span class="addr__hint">输入路径或搜索</span>
+        </div>
+        <button class="iconbtn iconbtn--on" title="助手 (Ctrl+J)">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3" width="11" height="8.5" rx="1.6"/><path d="M5.5 14h5M8 11.5V14"/></svg>
+        </button>
+      </div>
+
+      <div class="launcher">
+        <!-- 左：启动器 -->
+        <div class="col-l">
+          <div class="card">
+            <div class="card__title">检测到的助手</div>
+
+            <div class="agent agent--on">
+              <div class="agent__logo l-dsh">D</div>
+              <div class="agent__body">
+                <div class="agent__name">DSH</div>
+                <div class="agent__meta">已安装 · 支持 MCP + Skill</div>
+              </div>
+              <button class="agent__go">打开</button>
+            </div>
+
+            <div class="agent">
+              <div class="agent__logo l-claude">C</div>
+              <div class="agent__body">
+                <div class="agent__name">Claude Desktop</div>
+                <div class="agent__meta">已安装 · 仅 MCP</div>
+              </div>
+              <button class="agent__go">打开</button>
+            </div>
+
+            <div class="agent">
+              <div class="agent__logo l-qoder">Q</div>
+              <div class="agent__body">
+                <div class="agent__name">Qoder</div>
+                <div class="agent__meta">已安装 · 仅 MCP</div>
+              </div>
+              <button class="agent__go">打开</button>
+            </div>
+
+            <div style="font-size:11px;color:var(--text-faint);line-height:1.6;margin-top:4px">
+              Weave 不实现 AI，只负责把它们叫来、把当前语境递过去。
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card__title">交接内容</div>
+            <div class="kvline"><span class="kvline__k">工作区</span><span class="kvline__v">D:\work\项目 A</span></div>
+            <div class="kvline"><span class="kvline__k">知识库</span><span class="kvline__v">.folder\（已索引 128 项）</span></div>
+            <div class="kvline"><span class="kvline__k">选中</span><span class="kvline__v">设计稿\首页-暗色.png</span></div>
+            <div class="kvline"><span class="kvline__k">MCP</span><span class="kvline__v">weave-mcp.cjs</span></div>
+            <div class="kvline"><span class="kvline__k">技能</span><span class="kvline__v">skills/weave-folder（仅 DSH）</span></div>
+          </div>
+
+          <div class="card">
+            <div class="card__title">接入方式</div>
+            <div class="mode">
+              <button class="mode__btn mode__btn--on">内嵌界面</button>
+              <button class="mode__btn">外部客户端</button>
+              <button class="mode__btn">仅 MCP</button>
+            </div>
+            <div style="font-size:11px;color:var(--text-faint);line-height:1.6;margin-top:8px">
+              内嵌：面板里直接显示助手自己的 Web 界面。<br />
+              外部：你在自己的客户端里用，面板只显示活动日志。
+            </div>
+          </div>
+        </div>
+
+        <!-- 右：嵌入预览 -->
+        <div class="col-r">
+          <div class="embed">
+            <div class="embed__bar">
+              <span style="width:7px;height:7px;border-radius:50%;background:var(--ok)"></span>
+              <span class="embed__url">http://127.0.0.1:56858/</span>
+              <button class="iconbtn" style="width:22px;height:22px">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 3H3v3M10 3h3v3M10 13h3v-3M6 13H3v-3"/></svg>
+              </button>
+              <button class="iconbtn" style="width:22px;height:22px">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+              </button>
+            </div>
+
+            <div class="embed__body">
+              <div class="contextchip">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg>
+                已交接：项目 A · 选中 1 项 · 知识库 128 项
+              </div>
+
+              <div class="bubble bubble--u">这个文件夹里哪些图还没定稿？顺便把待整理的整理一下</div>
+
+              <div class="bubble bubble--a">
+                有 2 张图还没定稿：<b>首页-暗色.png</b>、<b>首页-亮色.png</b>。<br />
+                我计划：① 按「日期-页面名」批量重命名；② 移到 <code style="font-family:var(--mono);color:var(--accent)">待整理/</code>。
+              </div>
+
+              <div class="perm">
+                <div class="perm__title">⚠️ 需要你确认：移动 2 个文件</div>
+                <div style="color:var(--text-dim);font-size:11.5px;line-height:1.7">
+                  首页-暗色.png → 待整理\2026-12-05-首页-暗色.png<br />
+                  首页-亮色.png → 待整理\2026-12-05-首页-亮色.png
+                </div>
+                <div class="perm__row">
+                  <button class="btn-sm btn-ok">确认执行</button>
+                  <button class="btn-sm btn-no">取消</button>
+                  <button class="btn-sm btn-no">只改一个</button>
+                </div>
+              </div>
+
+              <div class="embed__note">—— 下面是 DSH 自己的界面，Weave 只做容器 ——</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="statusbar">
+        <span>10 项 · 选中 1 项</span>
+        <div class="statusbar__right">
+          <span><span class="dot"></span>DSH 已连接</span>
+          <span>Ctrl+J 切换助手</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Weave — 设置</title>
+<link rel="stylesheet" href="_shared.css" />
+<style>
+  .settings { display: flex; flex: 1; min-height: 0; }
+  .settings__nav {
+    width: 176px; flex-shrink: 0; border-right: 1px solid var(--border);
+    background: var(--bg-panel); padding: 10px 0; overflow-y: auto;
+  }
+  .settings__nav button {
+    display: block; width: 100%; text-align: left;
+    padding: 7px 16px; font-size: 12.5px; color: var(--text-dim);
+  }
+  .settings__nav button:hover { background: var(--bg-hover); color: var(--text); }
+  .settings__nav button.on {
+    background: var(--accent-soft); color: var(--text);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .settings__body { flex: 1; overflow-y: auto; padding: 18px 24px 40px; min-width: 0; }
+  .settings__h { font-size: 14px; color: var(--text); margin: 0 0 4px; }
+  .settings__sub { font-size: 11.5px; color: var(--text-faint); margin-bottom: 18px; line-height: 1.6; }
+
+  .sec { margin-bottom: 22px; }
+  .sec__title { font-size: 11px; color: var(--text-faint); letter-spacing: .04em; margin-bottom: 8px; text-transform: uppercase; }
+
+  .line {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 20px;
+    padding: 11px 0; border-bottom: 1px solid var(--border);
+  }
+  .line:last-child { border-bottom: none; }
+  .line__label { font-size: 12.5px; color: var(--text); }
+  .line__hint { font-size: 11px; color: var(--text-faint); margin-top: 3px; line-height: 1.55; max-width: 460px; }
+  .line__ctl { flex-shrink: 0; display: flex; gap: 6px; align-items: center; }
+
+  .seg2 { display: flex; background: var(--bg-sunken); border-radius: var(--radius); padding: 2px; gap: 1px; }
+  .seg2 button { padding: 5px 12px; border-radius: 4px; font-size: 11.5px; color: var(--text-dim); }
+  .seg2 button.on { background: var(--bg-active); color: var(--text); }
+
+  .sw {
+    width: 34px; height: 19px; border-radius: 10px; background: var(--bg-active);
+    position: relative; transition: background .15s; flex-shrink: 0;
+  }
+  .sw::after {
+    content: ''; position: absolute; top: 2px; left: 2px;
+    width: 15px; height: 15px; border-radius: 50%; background: var(--text-dim);
+    transition: transform .15s, background .15s;
+  }
+  .sw--on { background: var(--accent); }
+  .sw--on::after { transform: translateX(15px); background: #fff; }
+  .sw--lock { background: #2a2f38; opacity: .55; }
+
+  .badge2 { font-size: 10px; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--border); color: var(--text-faint); }
+  .badge2--lock { border-color: #4a4048; color: #b08a90; }
+
+  table.sc { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.sc th { text-align: left; font-weight: 500; color: var(--text-faint); padding: 6px 8px; border-bottom: 1px solid var(--border); font-size: 11px; }
+  table.sc td { padding: 5px 8px; border-bottom: 1px solid var(--border); color: var(--text-dim); }
+  table.sc kbd {
+    font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 4px;
+    background: var(--bg-raised); border: 1px solid var(--border); color: var(--text);
+  }
+
+  .statusline { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-dim); }
+  .stat { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-sunken); }
+
+  .field {
+    height: 28px; padding: 0 10px; border-radius: var(--radius);
+    border: 1px solid var(--border); background: var(--bg-sunken);
+    color: var(--text); font: inherit; font-size: 12px; width: 260px;
+  }
+  .field:focus { outline: none; border-color: var(--accent); }
+
+  .bar { height: 5px; border-radius: 3px; background: var(--bg-active); overflow: hidden; width: 180px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
+</style>
+</head>
+<body>
+<nav class="mocknav">
+  <a href="mockup-1-main.html">1 主界面</a>
+  <a href="mockup-2-views.html">2 五种视图</a>
+  <a href="mockup-3-assistant.html">3 助手浮层</a>
+  <a href="mockup-4-search.html">4 搜索结果</a>
+  <a href="mockup-5-settings.html" class="on">5 设置</a>
+</nav>
+
+<div class="app">
+  <div class="titlebar">
+    <div class="tab tab--active"><span>设置</span><button class="tab__close">×</button></div>
+    <div class="titlebar__spacer"></div>
+    <button class="winbtn">─</button><button class="winbtn">□</button><button class="winbtn">✕</button>
+  </div>
+
+  <div class="settings">
+    <nav class="settings__nav">
+      <button class="on">外观</button>
+      <button>文件与列表</button>
+      <button>搜索与知识库</button>
+      <button>浏览器与自动化</button>
+      <button>权限</button>
+      <button>快捷键</button>
+      <button>插件</button>
+      <button>关于与更新</button>
+    </nav>
+
+    <div class="settings__body">
+      <h2 class="settings__h">外观</h2>
+      <p class="settings__sub">主题、密度与字号。改动立即生效，不需要重启。</p>
+
+      <div class="sec">
+        <div class="sec__title">主题</div>
+        <div class="line">
+          <div>
+            <div class="line__label">配色</div>
+            <div class="line__hint">深色更适合长时间浏览与采集；跟随系统会在系统切换时同步。</div>
+          </div>
+          <div class="line__ctl">
+            <div class="seg2"><button>浅色</button><button class="on">深色</button><button>跟随系统</button></div>
+          </div>
+        </div>
+        <div class="line">
+          <div>
+            <div class="line__label">强调色</div>
+            <div class="line__hint">用于选中、焦点与主要按钮。</div>
+          </div>
+          <div class="line__ctl">
+            <div style="display:flex;gap:6px">
+              <span style="width:18px;height:18px;border-radius:50%;background:#4c8dff;box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--accent)"></span>
+              <span style="width:18px;height:18px;border-radius:50%;background:#7b5cff"></span>
+              <span style="width:18px;height:18px;border-radius:50%;background:#3aa675"></span>
+              <span style="width:18px;height:18px;border-radius:50%;background:#e0a13c"></span>
+              <span style="width:18px;height:18px;border-radius:50%;background:#e5645e"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec__title">密度</div>
+        <div class="line">
+          <div>
+            <div class="line__label">列表行高</div>
+            <div class="line__hint">紧凑 = 28px，舒适 = 34px。影响所有列表视图。</div>
+          </div>
+          <div class="line__ctl"><div class="seg2"><button class="on">紧凑</button><button>标准</button><button>舒适</button></div></div>
+        </div>
+        <div class="line">
+          <div>
+            <div class="line__label">界面缩放</div>
+            <div class="line__hint">高 DPI 屏建议保持 100%。</div>
+          </div>
+          <div class="line__ctl"><div class="seg2"><button>90%</button><button class="on">100%</button><button>110%</button><button>125%</button></div></div>
+        </div>
+        <div class="line">
+          <div>
+            <div class="line__label">圆角</div>
+            <div class="line__hint">影响面板、按钮与列表项的圆角半径。</div>
+          </div>
+          <div class="line__ctl"><div class="seg2"><button>直角</button><button class="on">柔和</button><button>圆润</button></div></div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec__title">文字与时间</div>
+        <div class="line">
+          <div>
+            <div class="line__label">日期格式</div>
+            <div class="line__hint">列表与详情栏统一使用。</div>
+          </div>
+          <div class="line__ctl"><div class="seg2"><button class="on">YYYY-MM-DD</button><button>相对时间</button></div></div>
+        </div>
+        <div class="line">
+          <div>
+            <div class="line__label">显示文件扩展名</div>
+            <div class="line__hint">关闭后按类型显示图标，扩展名在详情栏可见。</div>
+          </div>
+          <div class="line__ctl"><div class="sw sw--on"></div></div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec__title">浏览器与自动化（预览）</div>
+        <div class="line">
+          <div>
+            <div class="line__label">浏览器</div>
+            <div class="line__hint">Weave 内置 Chromium 负责窗格与自动化，不需要另装 Chrome。</div>
+          </div>
+          <div class="line__ctl"><div class="statusline"><span class="stat"><span class="dot"></span>Chromium 156</span></div></div>
+        </div>
+        <div class="line">
+          <div>
+            <div class="line__label">站点状态</div>
+            <div class="line__hint">Cloudflare 保护的站点需要先预热一次，之后自动复用。</div>
+          </div>
+          <div class="line__ctl">
+            <div class="statusline">
+              <span class="stat"><span class="dot"></span>gsmarena.com</span>
+              <span class="stat"><span class="dot dot--warn"></span>lazada.com.my</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec__title">知识库（预览）</div>
+        <div class="line">
+          <div>
+            <div class="line__label">本文件夹索引</div>
+            <div class="line__hint">索引随文件夹存放，只有 Weave 写入。</div>
+          </div>
+          <div class="line__ctl">
+            <div class="statusline">
+              <span class="stat">128 项 · 2 分钟前</span>
+              <button class="agent__go" style="font-size:11.5px;padding:5px 11px;border-radius:5px;background:var(--bg-active)">重建</button>
+            </div>
+          </div>
+        </div>
+        <div class="line">
+          <div>
+            <div class="line__label">每日嵌入预算</div>
+            <div class="line__hint">超出后暂停索引并提示，不会静默花钱。</div>
+          </div>
+          <div class="line__ctl">
+            <div class="statusline">
+              <div class="bar"><i style="width:38%"></i></div>
+              <span>38% / 200k tokens</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec__title">关于</div>
+        <div class="line">
+          <div>
+            <div class="line__label">Weave 0.2.0</div>
+            <div class="line__hint">检查更新通过 GitHub Releases。</div>
+          </div>
+          <div class="line__ctl"><button class="agent__go" style="font-size:11.5px;padding:5px 11px;border-radius:5px;background:var(--bg-active)">检查更新</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

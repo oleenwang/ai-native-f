@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Weave — 搜索结果</title>
+<link rel="stylesheet" href="_shared.css" />
+<style>
+  .searchbar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 14px; border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .searchinput {
+    flex: 1; display: flex; align-items: center; gap: 8px;
+    height: 32px; padding: 0 12px; border-radius: var(--radius);
+    background: var(--bg-sunken); border: 1px solid var(--accent);
+  }
+  .searchinput svg { width: 14px; height: 14px; color: var(--text-faint); flex-shrink: 0; }
+  .searchinput input {
+    flex: 1; background: none; border: none; outline: none;
+    color: var(--text); font: inherit; font-size: 13px;
+  }
+  .searchinput .kbd {
+    font-size: 10.5px; color: var(--text-faint); border: 1px solid var(--border);
+    border-radius: 4px; padding: 1px 5px; font-family: var(--mono);
+  }
+
+  .filters { display: flex; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; flex-wrap: wrap; }
+  .chip {
+    font-size: 11.5px; padding: 4px 10px; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--bg-sunken); color: var(--text-dim);
+  }
+  .chip:hover { border-color: var(--border-strong); color: var(--text); }
+  .chip--on { background: var(--accent-soft); border-color: var(--accent-dim); color: var(--accent); }
+  .chip__n { opacity: .65; margin-left: 4px; }
+
+  .results { flex: 1; overflow-y: auto; min-height: 0; }
+
+  .group {
+    padding: 8px 14px 4px; font-size: 11px; color: var(--text-faint);
+    display: flex; align-items: center; gap: 8px;
+    position: sticky; top: 0; background: var(--bg); z-index: 2;
+  }
+  .group__line { flex: 1; height: 1px; background: var(--border); }
+
+  .hit {
+    display: flex; gap: 10px; padding: 9px 14px;
+    border-bottom: 1px solid transparent; cursor: pointer;
+  }
+  .hit:hover { background: var(--bg-hover); }
+  .hit--sel { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+  .hit__icon { width: 26px; height: 26px; border-radius: 6px; background: var(--bg-raised); display: grid; place-items: center; flex-shrink: 0; }
+  .hit__icon svg { width: 14px; height: 14px; }
+  .hit__body { flex: 1; min-width: 0; }
+  .hit__title { font-size: 12.5px; color: var(--text); display: flex; align-items: center; gap: 8px; }
+  .hit__title mark { background: rgba(76,141,255,.28); color: var(--accent); border-radius: 2px; padding: 0 2px; }
+  .hit__path { font-size: 11px; color: var(--text-faint); margin-top: 2px; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hit__snippet { font-size: 11.5px; color: var(--text-dim); margin-top: 5px; line-height: 1.6;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .hit__snippet mark { background: rgba(76,141,255,.22); color: var(--text); border-radius: 2px; }
+  .hit__side { font-size: 11px; color: var(--text-faint); text-align: right; flex-shrink: 0; }
+  .badge { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--border); color: var(--text-faint); }
+  .badge--kb { border-color: var(--accent-dim); color: var(--accent); background: var(--accent-soft); }
+
+  .emptyhint { padding: 10px 14px; font-size: 11.5px; color: var(--text-faint); }
+</style>
+</head>
+<body>
+<nav class="mocknav">
+  <a href="mockup-1-main.html">1 主界面</a>
+  <a href="mockup-2-views.html">2 五种视图</a>
+  <a href="mockup-3-assistant.html">3 助手浮层</a>
+  <a href="mockup-4-search.html" class="on">4 搜索结果</a>
+  <a href="mockup-5-settings.html">5 设置</a>
+</nav>
+
+<div class="app">
+  <div class="titlebar">
+    <div class="tab tab--active"><span>搜索：夜景</span><button class="tab__close">×</button></div>
+    <div class="tab"><span>项目 A</span><button class="tab__close">×</button></div>
+    <button class="iconbtn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 3v10M3 8h10"/></svg></button>
+    <div class="titlebar__spacer"></div>
+    <button class="winbtn">─</button><button class="winbtn">□</button><button class="winbtn">✕</button>
+  </div>
+
+  <div class="body">
+    <aside class="sidebar">
+      <div class="sidebar__group">快速访问</div>
+      <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg>项目 A</button>
+      <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg>素材</button>
+      <div class="sidebar__group">保存的搜索</div>
+      <button class="sidebar__item sidebar__item--active"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>夜景<span class="sidebar__count">12</span></button>
+      <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>待定稿<span class="sidebar__count">8</span></button>
+      <div class="sidebar__group">此电脑</div>
+      <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2"/></svg>oleen</button>
+      <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="4" width="12" height="8" rx="1.2"/><circle cx="8" cy="8" r="1.6"/></svg>D:</button>
+    </aside>
+
+    <div class="main">
+      <div class="searchbar">
+        <button class="iconbtn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3L5 8l5 5"/></svg></button>
+        <div class="searchinput">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+          <input value="夜景" />
+          <span class="kbd">Esc</span>
+        </div>
+        <button class="iconbtn" title="搜索范围">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4h10M5 8h6M7 12h2"/></svg>
+        </button>
+      </div>
+
+      <div class="filters">
+        <button class="chip chip--on">全部<span class="chip__n">12</span></button>
+        <button class="chip">文件名<span class="chip__n">5</span></button>
+        <button class="chip">内容<span class="chip__n">4</span></button>
+        <button class="chip">知识库<span class="chip__n">3</span></button>
+        <button class="chip">图片<span class="chip__n">6</span></button>
+        <button class="chip">最近 7 天</button>
+        <button class="chip">含标签：待整理</button>
+      </div>
+
+      <div class="results">
+        <div class="group"><span>文件名匹配</span><div class="group__line"></div><span>5</span></div>
+
+        <div class="hit hit--sel">
+          <div class="hit__icon"><svg class="ico-img" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.5" cy="6.5" r="1.2"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/></svg></div>
+          <div class="hit__body">
+            <div class="hit__title">城市<mark>夜景</mark>-01.jpg <span class="badge badge--kb">已索引</span></div>
+            <div class="hit__path">D:\work\素材\2026-12\城市夜景-01.jpg</div>
+          </div>
+          <div class="hit__side">3.4 MB<br />12-05 20:31</div>
+        </div>
+
+        <div class="hit">
+          <div class="hit__icon"><svg class="ico-img" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.5" cy="6.5" r="1.2"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/></svg></div>
+          <div class="hit__body">
+            <div class="hit__title">城市<mark>夜景</mark>-02.jpg <span class="badge badge--kb">已索引</span></div>
+            <div class="hit__path">D:\work\素材\2026-12\城市夜景-02.jpg</div>
+          </div>
+          <div class="hit__side">3.1 MB<br />12-05 20:31</div>
+        </div>
+
+        <div class="hit">
+          <div class="hit__icon"><svg class="ico-doc" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg></div>
+          <div class="hit__body">
+            <div class="hit__title">拍摄计划-<mark>夜景</mark>.md</div>
+            <div class="hit__path">D:\work\素材\拍摄计划-夜景.md</div>
+          </div>
+          <div class="hit__side">4 KB<br />12-04 09:02</div>
+        </div>
+
+        <div class="group"><span>内容匹配（知识库）</span><div class="group__line"></div><span>3</span></div>
+
+        <div class="hit">
+          <div class="hit__icon"><svg class="ico-doc" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg></div>
+          <div class="hit__body">
+            <div class="hit__title">素材清单.md <span class="badge badge--kb">第 3 段</span></div>
+            <div class="hit__path">D:\work\素材\素材清单.md</div>
+            <div class="hit__snippet">…城市<mark>夜景</mark> 2 张（待整理），蓝调时段拍摄，霓虹反光明显，建议优先用于封面…</div>
+          </div>
+          <div class="hit__side">8 KB<br />12-01 10:22</div>
+        </div>
+
+        <div class="hit">
+          <div class="hit__icon"><svg class="ico-doc" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg></div>
+          <div class="hit__body">
+            <div class="hit__title">会议纪要-1205.md <span class="badge badge--kb">第 1 段</span></div>
+            <div class="hit__path">D:\work\项目 A\会议纪要-1205.md</div>
+            <div class="hit__snippet">…确认封面用<mark>夜景</mark>那张，交付前需要重新导出 2 倍图…</div>
+          </div>
+          <div class="hit__side">4 KB<br />12-05 15:02</div>
+        </div>
+
+        <div class="hit">
+          <div class="hit__icon"><svg class="ico-img" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.5"/></svg></div>
+          <div class="hit__body">
+            <div class="hit__title">首页-暗色.png <span class="badge badge--kb">EXIF 匹配</span></div>
+            <div class="hit__path">D:\work\项目 A\设计稿\首页-暗色.png</div>
+            <div class="hit__snippet">…SONY ILCE-7M4 · 35mm · f/1.8 · 城市<mark>夜景</mark>…</div>
+          </div>
+          <div class="hit__side">842 KB<br />12-05 21:04</div>
+        </div>
+
+        <div class="group"><span>网页（已索引的云文档）</span><div class="group__line"></div><span>2</span></div>
+
+        <div class="hit">
+          <div class="hit__icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12"/></svg></div>
+          <div class="hit__body">
+            <div class="hit__title">视觉规范 v2 · 夜景章节 <span class="badge">飞书</span></div>
+            <div class="hit__path">feishu://docx/visual-spec-v2#夜景</div>
+            <div class="hit__snippet">…<mark>夜景</mark>类素材统一走冷调，饱和度不超过 60%，暗部保留细节…</div>
+          </div>
+          <div class="hit__side">同步于<br />12-05 08:10</div>
+        </div>
+
+        <div class="hit">
+          <div class="hit__icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12"/></svg></div>
+          <div class="hit__body">
+            <div class="hit__title">拍摄复盘 · 城市夜景 <span class="badge">Google Docs</span></div>
+            <div class="hit__path">gdocs://document/d/1a2b3c…</div>
+            <div class="hit__snippet">…这次<mark>夜景</mark>用了三脚架 + 1/60s，噪点控制比上次好…</div>
+          </div>
+          <div class="hit__side">同步于<br />12-04 22:40</div>
+        </div>
+
+        <div class="emptyhint">
+          搜索覆盖：本地文件名 · 本地内容 · 知识库 · 已同步的云文档。按 <b>Enter</b> 打开选中项，<b>Ctrl+Enter</b> 在助手面板里追问。
+        </div>
+      </div>
+
+      <div class="statusbar">
+        <span>12 条结果 · 用时 42 ms</span>
+        <div class="statusbar__right">
+          <span><span class="dot"></span>知识库 128 项已索引</span>
+          <span>索引更新于 2 分钟前</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

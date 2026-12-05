@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Weave — 主界面</title>
+<link rel="stylesheet" href="_shared.css" />
+<style>
+  /* 主界面专属：三栏 + 左下角助手 */
+  .workspace { display: flex; flex: 1; min-height: 0; }
+</style>
+</head>
+<body>
+<nav class="mocknav">
+  <a href="mockup-1-main.html" class="on">1 主界面</a>
+  <a href="mockup-2-views.html">2 五种视图</a>
+  <a href="mockup-3-assistant.html">3 助手浮层</a>
+  <a href="mockup-4-search.html">4 搜索结果</a>
+  <a href="mockup-5-settings.html">5 设置</a>
+</nav>
+
+<div class="app">
+  <!-- 标题栏 -->
+  <div class="titlebar">
+    <div class="tab tab--active">
+      <span>项目 A</span>
+      <button class="tab__close">×</button>
+    </div>
+    <div class="tab">
+      <span>素材库</span>
+      <button class="tab__close">×</button>
+    </div>
+    <div class="tab">
+      <span>gsmarena.com</span>
+      <button class="tab__close">×</button>
+    </div>
+    <button class="iconbtn" title="新建标签页">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 3v10M3 8h10"/></svg>
+    </button>
+    <div class="titlebar__spacer"></div>
+    <button class="winbtn">─</button>
+    <button class="winbtn">□</button>
+    <button class="winbtn">✕</button>
+  </div>
+
+  <div class="body">
+    <!-- 侧栏 -->
+    <aside class="sidebar">
+      <div class="sidebar__group">快速访问</div>
+      <button class="sidebar__item sidebar__item--active">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12M2 5.5v7a1 1 0 001 1h10a1 1 0 001-1v-7"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4a1 1 0 011 1"/></svg>
+        项目 A
+        <span class="sidebar__count">128</span>
+      </button>
+      <button class="sidebar__item">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12M2 5.5v7a1 1 0 001 1h10a1 1 0 001-1v-7"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4a1 1 0 011 1"/></svg>
+        素材
+        <span class="sidebar__count">2.1k</span>
+      </button>
+      <button class="sidebar__item">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12"/></svg>
+        云端文档
+      </button>
+
+      <div class="sidebar__group">此电脑</div>
+      <button class="sidebar__item">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2"/></svg>
+        oleen
+      </button>
+      <button class="sidebar__item">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="4" width="12" height="8" rx="1.2"/><circle cx="8" cy="8" r="1.6"/></svg>
+        C:
+      </button>
+      <button class="sidebar__item">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="4" width="12" height="8" rx="1.2"/><circle cx="8" cy="8" r="1.6"/></svg>
+        D:
+      </button>
+
+      <div class="sidebar__group">工作区</div>
+      <button class="sidebar__item">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2.5 4.5h4l1.2 1.6h5.8v6.4H2.5z"/></svg>
+        素材 → 项目 → 交付
+      </button>
+      <button class="sidebar__item">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2.5 4.5h4l1.2 1.6h5.8v6.4H2.5z"/></svg>
+        写稿环境
+      </button>
+
+      <div class="sidebar__group">标签</div>
+      <button class="sidebar__item">
+        <span style="width:7px;height:7px;border-radius:50%;background:#4c8dff;flex-shrink:0"></span>
+        待整理
+        <span class="sidebar__count">37</span>
+      </button>
+      <button class="sidebar__item">
+        <span style="width:7px;height:7px;border-radius:50%;background:#4ec97f;flex-shrink:0"></span>
+        已定稿
+        <span class="sidebar__count">64</span>
+      </button>
+    </aside>
+
+    <!-- 主区 -->
+    <div class="main">
+      <div class="toolbar">
+        <button class="iconbtn" title="后退">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3L5 8l5 5"/></svg>
+        </button>
+        <button class="iconbtn" title="前进" style="opacity:.4">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 3l5 5-5 5"/></svg>
+        </button>
+        <button class="iconbtn" title="上一级">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 12V4M4 7l4-3 4 3"/></svg>
+        </button>
+
+        <div class="addr">
+          <span class="addr__icon">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg>
+          </span>
+          <span class="addr__path">
+            <span class="crumb">D:</span><span class="crumb__sep">›</span>
+            <span class="crumb">work</span><span class="crumb__sep">›</span>
+            <span class="crumb">项目 A</span><span class="crumb__sep">›</span>
+            <span class="crumb crumb--last">设计稿</span>
+          </span>
+          <span class="addr__hint">输入路径或搜索</span>
+        </div>
+
+        <div class="seg">
+          <button class="seg__btn seg__btn--on" title="详细信息">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+          </button>
+          <button class="seg__btn" title="图标">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>
+          </button>
+          <button class="seg__btn" title="列表">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M5 4h9M5 8h9M5 12h9"/><circle cx="2.5" cy="4" r=".9" fill="currentColor"/><circle cx="2.5" cy="8" r=".9" fill="currentColor"/><circle cx="2.5" cy="12" r=".9" fill="currentColor"/></svg>
+          </button>
+          <button class="seg__btn" title="内容">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M5 6h6M5 9h6M5 12h3"/></svg>
+          </button>
+          <button class="seg__btn" title="照片墙">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="5" height="5" rx="1"/><rect x="9" y="3" width="5" height="5" rx="1"/><rect x="2" y="9.5" width="5" height="3.5" rx="1"/><rect x="9" y="9.5" width="5" height="3.5" rx="1"/></svg>
+          </button>
+        </div>
+
+        <button class="iconbtn" title="排序">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 3v10M4 13l-2-2M4 13l2-2M9 4h5M9 8h4M9 12h3"/></svg>
+        </button>
+      </div>
+
+      <div class="listwrap">
+        <div class="filelist">
+          <div class="head">
+            <span>名称</span>
+            <span>大小</span>
+            <span>修改时间</span>
+            <span>标签</span>
+          </div>
+
+          <div class="row">
+            <div class="row__name">
+              <svg class="ico-dir" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg>
+              移动端
+            </div>
+            <div class="row__num">—</div>
+            <div class="row__num">2026-12-03 14:22</div>
+            <div></div>
+          </div>
+
+          <div class="row row--sel">
+            <div class="row__name">
+              <svg class="ico-img" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.5" cy="6.5" r="1.2"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/></svg>
+              首页-暗色.png
+            </div>
+            <div class="row__num">842 KB</div>
+            <div class="row__num">2026-12-05 21:04</div>
+            <div><span class="row__tag row__tag--accent">待整理</span></div>
+          </div>
+
+          <div class="row">
+            <div class="row__name">
+              <svg class="ico-img" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.5" cy="6.5" r="1.2"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/></svg>
+              首页-亮色.png
+            </div>
+            <div class="row__num">806 KB</div>
+            <div class="row__num">2026-12-05 21:03</div>
+            <div><span class="row__tag row__tag--accent">待整理</span></div>
+          </div>
+
+          <div class="row">
+            <div class="row__name">
+              <svg class="ico-img" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.5" cy="6.5" r="1.2"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/></svg>
+              窗格布局-三栏.png
+            </div>
+            <div class="row__num">1.2 MB</div>
+            <div class="row__num">2026-12-04 18:40</div>
+            <div><span class="row__tag">已定稿</span></div>
+          </div>
+
+          <div class="row">
+            <div class="row__name">
+              <svg class="ico-doc" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg>
+              交互说明.md
+            </div>
+            <div class="row__num">12 KB</div>
+            <div class="row__num">2026-12-05 19:12</div>
+            <div><span class="row__tag">已定稿</span></div>
+          </div>
+
+          <div class="row">
+            <div class="row__name">
+              <svg class="ico-doc" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg>
+              需求清单.xlsx
+            </div>
+            <div class="row__num">48 KB</div>
+            <div class="row__num">2026-12-02 09:31</div>
+            <div></div>
+          </div>
+
+          <div class="row">
+            <div class="row__name">
+              <svg class="ico-code" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M6 4L2.5 8 6 12M10 4l3.5 4L10 12"/></svg>
+              tokens.css
+            </div>
+            <div class="row__num">6 KB</div>
+            <div class="row__num">2026-12-05 16:08</div>
+            <div></div>
+          </div>
+
+          <div class="row">
+            <div class="row__name">
+              <svg class="ico-video" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3.5" width="9" height="9" rx="1.5"/><path d="M11 7l3-2v6l-3-2z"/></svg>
+              原型演示.mp4
+            </div>
+            <div class="row__num">28.4 MB</div>
+            <div class="row__num">2026-12-01 11:20</div>
+            <div></div>
+          </div>
+
+          <div class="row">
+            <div class="row__name">
+              <svg class="ico-zip" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="3" y="2" width="10" height="12" rx="1.2"/><path d="M8 2v2M8 5v2M8 8v2"/></svg>
+              交付包-v3.zip
+            </div>
+            <div class="row__num">156 MB</div>
+            <div class="row__num">2026-11-28 17:45</div>
+            <div></div>
+          </div>
+
+          <div class="row">
+            <div class="row__name">
+              <svg class="ico-doc" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg>
+              会议纪要-1205.md
+            </div>
+            <div class="row__num">4 KB</div>
+            <div class="row__num">2026-12-05 15:02</div>
+            <div><span class="row__tag">已定稿</span></div>
+          </div>
+        </div>
+
+        <!-- 右侧详情 -->
+        <aside class="detail">
+          <div class="detail__title">首页-暗色.png</div>
+          <div class="detail__preview">图片预览</div>
+
+          <div class="kv"><span class="kv__k">类型</span><span class="kv__v">PNG 图像</span></div>
+          <div class="kv"><span class="kv__k">尺寸</span><span class="kv__v">2560 × 1440</span></div>
+          <div class="kv"><span class="kv__k">大小</span><span class="kv__v">842 KB</span></div>
+          <div class="kv"><span class="kv__k">修改</span><span class="kv__v">2026-12-05 21:04</span></div>
+          <div class="kv"><span class="kv__k">来源</span><span class="kv__v">Figma 导出</span></div>
+
+          <div class="detail__section">知识库</div>
+          <div class="kv"><span class="kv__k">已索引</span><span class="kv__v"><span class="dot"></span>是</span></div>
+          <div class="kv"><span class="kv__k">相关文档</span><span class="kv__v">3 篇</span></div>
+
+          <div class="detail__section">标签</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <span class="row__tag row__tag--accent">待整理</span>
+            <span class="row__tag">设计稿</span>
+            <button class="row__tag" style="border-style:dashed">+ 添加</button>
+          </div>
+        </aside>
+      </div>
+
+      <div class="statusbar">
+        <span>10 项 · 选中 1 项</span>
+        <span>842 KB</span>
+        <div class="statusbar__right">
+          <span><span class="dot"></span>知识库已索引</span>
+          <span><span class="dot dot--warn"></span>1 个站点待预热</span>
+          <span>DSH 已连接</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 左下角助手浮层 -->
+<div class="assistant">
+  <div class="assistant__head">
+    <div class="assistant__avatar">D</div>
+    <div>
+      <div class="assistant__title">DSH</div>
+      <div class="assistant__meta">已连接 · 上下文：项目 A</div>
+    </div>
+    <div style="margin-left:auto;display:flex;gap:2px">
+      <button class="iconbtn" title="停靠">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.5 10h11"/></svg>
+      </button>
+      <button class="iconbtn" title="收起">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6l4 4 4-4"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="assistant__body">
+    <div class="contextchip">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg>
+      已带上：设计稿/ · 选中 首页-暗色.png
+    </div>
+
+    <div class="msg msg--user">这个文件夹里哪些图还没定稿？顺便把待整理的整理一下</div>
+
+    <div class="msg msg--ai">有 2 张图还没定稿：首页-暗色.png、首页-亮色.png。我可以先按「日期 + 页面名」批量重命名，再移到 `待整理/`。</div>
+
+    <div class="toolcard">
+      <div class="toolcard__head">
+        <span class="toolcard__status">✓</span>
+        <span class="toolcard__name">weave_list_dir</span>
+        <span style="color:var(--text-faint)">10 项</span>
+      </div>
+    </div>
+
+    <div class="toolcard">
+      <div class="toolcard__head">
+        <span class="toolcard__status">✓</span>
+        <span class="toolcard__name">weave_run_action</span>
+        <span style="color:var(--text-faint)">preview · 待确认</span>
+      </div>
+      <div class="toolcard__result">
+        2 项将被移动 → 待整理/<br />
+        [确认] [取消]
+      </div>
+    </div>
+  </div>
+
+  <div class="assistant__composer">
+    <input class="assistant__input" placeholder="问点什么，或直接说「整理这个文件夹」" />
+    <button class="assistant__send">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 8h11M9 4l4 4-4 4"/></svg>
+    </button>
+  </div>
+</div>
+</body>
+</html>

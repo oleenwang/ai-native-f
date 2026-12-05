@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Weave — 形态提案</title>
+<link rel="stylesheet" href="_shared.css" />
+<style>
+  .wrap { max-width: 720px; margin: 0 auto; padding: 48px 24px 80px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .sub { color: var(--text-faint); font-size: 13px; margin-bottom: 32px; line-height: 1.7; }
+  .item {
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-lg);
+    background: var(--bg-panel); margin-bottom: 10px; text-decoration: none; color: inherit;
+  }
+  .item:hover { border-color: var(--accent); background: var(--bg-raised); }
+  .item__n {
+    width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0;
+    background: var(--accent-soft); color: var(--accent);
+    display: grid; place-items: center; font-size: 13px; font-weight: 600;
+  }
+  .item__body { flex: 1; }
+  .item__t { font-size: 13.5px; color: var(--text); }
+  .item__d { font-size: 11.5px; color: var(--text-faint); margin-top: 3px; line-height: 1.55; }
+  .item__arrow { color: var(--text-faint); }
+  .note { margin-top: 28px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; color: var(--text-dim); line-height: 1.75; }
+  .note b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Weave 形态提案</h1>
+  <p class="sub">
+    5 个可点页面。请直接点开看，指出哪里不对 —— 定稿后我才开始写实现。
+    <br />方向参考 Pulse 的信息密度与视觉克制，不是照搬它的具体设计。
+  </p>
+
+  <a class="item" href="mockup-1-main.html">
+    <div class="item__n">1</div>
+    <div class="item__body">
+      <div class="item__t">主界面</div>
+      <div class="item__d">多窗格、常驻地址栏、文件列表、详情栏、状态栏、左下角助手浮层</div>
+    </div>
+    <div class="item__arrow">→</div>
+  </a>
+
+  <a class="item" href="mockup-2-views.html">
+    <div class="item__n">2</div>
+    <div class="item__body">
+      <div class="item__t">五种视图（可点切换）</div>
+      <div class="item__d">详细信息 / 图标 / 列表 / 内容 / 照片墙 —— 点击顶部图标实时切换</div>
+    </div>
+    <div class="item__arrow">→</div>
+  </a>
+
+  <a class="item" href="mockup-3-assistant.html">
+    <div class="item__n">3</div>
+    <div class="item__body">
+      <div class="item__t">助手启动器</div>
+      <div class="item__d">检测本机助手、交接语境、三种接入方式、内嵌 DSH 的预览</div>
+    </div>
+    <div class="item__arrow">→</div>
+  </a>
+
+  <a class="item" href="mockup-4-search.html">
+    <div class="item__n">4</div>
+    <div class="item__body">
+      <div class="item__t">搜索结果</div>
+      <div class="item__d">文件名 / 内容 / 知识库 / 云文档统一检索，带筛选与片段高亮</div>
+    </div>
+    <div class="item__arrow">→</div>
+  </a>
+
+  <a class="item" href="mockup-5-settings.html">
+    <div class="item__n">5</div>
+    <div class="item__body">
+      <div class="item__t">设置</div>
+      <div class="item__d">外观与密度、浏览器与自动化、知识库与预算、权限、快捷键、插件</div>
+    </div>
+    <div class="item__arrow">→</div>
+  </a>
+
+  <div class="note">
+    <b>请重点看这几处，它们是我最没把握的地方：</b><br />
+    ① 行高与信息密度 —— 是不是太挤 / 太松<br />
+    ② 左侧栏宽度 208px 够不够放中文目录名<br />
+    ③ 详情栏 268px 是否占太多，是否该可折叠<br />
+    ④ 左下角助手浮层 420×480 是否合适<br />
+    ⑤ 强调色 #4c8dff 是否太亮<br />
+    ⑥ 五种视图里哪些是真正会用到的
+  </div>
+</div>
+</body>
+</html>
