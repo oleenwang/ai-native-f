@@ -123,6 +123,21 @@ $env:GITHUB_TOKEN = "ghp_xxx"; node weave/tools/push.mjs
 **Token 要求**：经典 PAT（classic），勾选 `repo` 权限，`ghp_` 开头共 40 字符。
 生成地址 https://github.com/settings/tokens 。用完请撤销。
 
+### 推送：两条通道
+
+```powershell
+node weave/tools/push.mjs        # 先试 git 协议，失败自动降级到 API
+node weave/tools/push-api.mjs    # 只用 GitHub REST API
+```
+
+`push.mjs` 优先走 git；当 git-over-HTTPS 被重置或连不上 443 时，自动改用 REST API
+（blobs → tree → commit → ref），两者推送的是同一批内容。
+
+> **已知限制**：API 通道推送后，本地 `refs/remotes/origin/main` 不会前进
+>（那个 commit 对象只存在于服务端），所以 `git status` 会显示 `ahead N`。
+> 这不代表内容没推上去 —— `push-api.mjs` 结尾会比对**本地 HEAD 的 tree 与远端 commit 的 tree**，
+> 一致就说明文件完全相同。等网络允许时跑一次 `git fetch origin` 即可让 ref 归位。
+
 ---
 
 ## 许可

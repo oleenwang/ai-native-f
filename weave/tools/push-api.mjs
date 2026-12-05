@@ -207,13 +207,26 @@ async function main() {
   }
 
   // Keep the local remote-tracking ref honest so status stops saying "ahead".
+  // This only works when the commit object exists locally (i.e. a real fetch
+  // happened); after an API-only push it does not, which is why the content
+  // check below matters.
   try {
     git(['update-ref', `refs/remotes/origin/${branch}`, commit.sha])
   } catch {
-    /* best effort */
+    /* best effort — the object lives only on the server */
   }
 
+  // Content-level verification: the commit we just created should carry the
+  // exact tree of local HEAD. That is a stronger statement than "refs match".
+  const localTree = git(['rev-parse', `${headSha}^{tree}`])
+  const remoteCommit = await api(`/repos/${owner}/${repo}/git/commits/${commit.sha}`)
+  const inSync = remoteCommit.tree.sha === localTree
+
   console.log(`\n已通过 API 推送 ${branch} -> ${commit.sha.slice(0, 7)}`)
+  console.log(`  本地 HEAD tree  : ${localTree}`)
+  console.log(`  远端 commit tree: ${remoteCommit.tree.sha}`)
+  console.log(`  内容一致性      : ${inSync ? 'OK（本地与远端文件完全一致）' : '不一致，请检查'}`)
+  if (!inSync) process.exit(1)
 }
 
 main().catch((error) => {
