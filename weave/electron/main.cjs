@@ -20,6 +20,7 @@ const browserDriver = require('./browser-driver.cjs')
 const mcpTools = require('./mcp-tools.cjs')
 const mcpBridge = require('./mcp-bridge.cjs')
 const pluginHost = require('./plugin-host.cjs')
+const searchService = require('./search-service.cjs')
 const { applySecurity } = require('./security.cjs')
 
 const isDev = process.env.WEAVE_DEV === '1'
@@ -262,6 +263,24 @@ app.whenReady().then(() => {
   ipcMain.handle('weave:fs:undo', () => fsService.undoLast())
   ipcMain.handle('weave:fs:undoDepth', () => fsService.undoDepth())
   ipcMain.handle('weave:fs:readBinary', (_e, target, max) => fsService.readBinary(target, max))
+
+  // File search streams hits back as events so results appear while walking.
+  ipcMain.handle('weave:fs:search', (event, request) => {
+    const sender = event.sender
+    return searchService.start({
+      id: request?.id,
+      root: request?.root,
+      query: request?.query,
+      maxResults: request?.maxResults,
+      onHit: (entry) => {
+        if (!sender.isDestroyed()) sender.send('weave:fs:searchHit', { id: request?.id, entry })
+      },
+      onDone: (summary) => {
+        if (!sender.isDestroyed()) sender.send('weave:fs:searchDone', summary)
+      },
+    })
+  })
+  ipcMain.handle('weave:fs:searchCancel', (_e, id) => searchService.cancel(id))
 
   // Browser driver: the renderer maps panes to their guest webContents, and the
   // main process drives those guests. Same page the user sees, no second browser.

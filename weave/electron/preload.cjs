@@ -40,6 +40,22 @@ contextBridge.exposeInMainWorld('weave', {
     undoDepth: () => ipcRenderer.invoke('weave:fs:undoDepth'),
   },
 
+  /** Recursive search: hits stream in, the walk is cancellable. */
+  search: {
+    start: (request) => ipcRenderer.invoke('weave:fs:search', request),
+    cancel: (id) => ipcRenderer.invoke('weave:fs:searchCancel', id),
+    onHit: (handler) => {
+      const listener = (_event, payload) => handler(payload)
+      ipcRenderer.on('weave:fs:searchHit', listener)
+      return () => ipcRenderer.removeListener('weave:fs:searchHit', listener)
+    },
+    onDone: (handler) => {
+      const listener = (_event, payload) => handler(payload)
+      ipcRenderer.on('weave:fs:searchDone', listener)
+      return () => ipcRenderer.removeListener('weave:fs:searchDone', listener)
+    },
+  },
+
   /**
    * Driver for the pages shown in web panes. The agent acts on the same guest
    * the user is looking at, which is the whole point of the fusion.

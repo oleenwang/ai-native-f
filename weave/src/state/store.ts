@@ -62,6 +62,34 @@ export interface PendingConfirm {
   resolve: (approved: boolean) => void
 }
 
+/** Which engine an unrecognised address-bar query goes to. */
+export type SearchEngine = 'bing' | 'google' | 'baidu' | 'custom'
+
+export interface PaneSearch {
+  query: string
+  root: string
+  results: FileEntry[]
+  running: boolean
+  done: boolean
+  total: number
+  reason?: string
+}
+
+/** Build the URL for a query using the configured engine. */
+export function searchUrlFor(engine: SearchEngine, customUrl: string, query: string): string {
+  const q = encodeURIComponent(query)
+  switch (engine) {
+    case 'google':
+      return `https://www.google.com/search?q=${q}`
+    case 'baidu':
+      return `https://www.baidu.com/s?wd=${q}`
+    case 'custom':
+      return customUrl.includes('%s') ? customUrl.replace('%s', q) : customUrl || `https://www.bing.com/search?q=${q}`
+    default:
+      return `https://www.bing.com/search?q=${q}`
+  }
+}
+
 export interface AppState {
   tabs: Tab[]
   activeTabId: string
@@ -86,6 +114,11 @@ export interface AppState {
   commandPaletteOpen: boolean
   settingsOpen: boolean
   permissions: PermissionState
+  /** Where an unrecognised address-bar query goes. */
+  searchEngine: SearchEngine
+  searchEngineUrl: string
+  /** Per-pane search results, keyed by pane id. */
+  searches: Record<string, PaneSearch>
   renameDialogOpen: boolean
   pendingConfirm: PendingConfirm | null
   toast: { text: string; kind: 'info' | 'warn' } | null
@@ -151,7 +184,7 @@ function initialState(): AppState {
     ],
     activeWorkspaceId: 'w1',
     assistantOpen: true,
-    assistantDock: 'bottom',
+    assistantDock: 'float',
     assistantHeight: 300,
     assistantMode: DEFAULT_ASSISTANT.mode,
     assistantUrl: DEFAULT_ASSISTANT.url,
@@ -160,6 +193,9 @@ function initialState(): AppState {
     commandPaletteOpen: false,
     settingsOpen: false,
     permissions: defaultPermissions(),
+    searchEngine: 'bing',
+    searchEngineUrl: '',
+    searches: {},
     renameDialogOpen: false,
     pendingConfirm: null,
     toast: null,
@@ -557,6 +593,23 @@ class Store {
     this.set({ permissions: { ...this.state.permissions, [group]: value } })
   }
 
+  setSearchEngine(engine: SearchEngine, url?: string): void {
+    this.set({ searchEngine: engine, ...(url === undefined ? {} : { searchEngineUrl: url }) })
+  }
+
+  /** Replace a pane's search state; used for start, streaming hits and finish. */
+  setPaneSearch(paneId: string, next: PaneSearch | null): void {
+    const searches = { ...this.state.searches }
+    if (next === null) delete searches[paneId]
+    else searches[paneId] = next
+    this.set({ searches })
+  }
+
+  appendSearchHits(paneId: string, entries: FileEntry[]): void {
+    const current = this.state.searches[paneId]
+    if (!current) return
+    this.setPaneSearch(paneId, { ...current, results: [...current.results, ...entries] })
+  }
   setSettingsOpen(open: boolean): void {
     this.set({ settingsOpen: open })
   }

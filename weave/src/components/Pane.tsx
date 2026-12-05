@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { store, useStoreSnapshot } from '../state/store'
+import { store, useStoreSnapshot, searchUrlFor } from '../state/store'
 import { createUrlShortcut, moveEntry } from '../mock/fs'
 import { isElectron, listDirectory } from '../core/fs-bridge'
 import { registerWebview, webviewBack, webviewForward } from '../core/webview-bridge'
@@ -65,7 +65,7 @@ export function FilePane({ pane }: { pane: PaneState }) {
   const activePane = state.activePaneId === pane.id
 
   // Listing is async: real disk over IPC in Electron, the mock in a browser.
-  const [entries, setEntries] = useState<FileEntry[]>([])
+  const [listing, setListing] = useState<FileEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [mocked, setMocked] = useState(false)
@@ -76,7 +76,7 @@ export function FilePane({ pane }: { pane: PaneState }) {
     void listDirectory(path)
       .then((result) => {
         if (cancelled) return
-        setEntries(result.entries)
+        setListing(result.entries)
         setMocked(result.mocked)
         setLoadError(result.ok ? null : (result.error ?? '无法读取目录'))
       })
@@ -91,6 +91,13 @@ export function FilePane({ pane }: { pane: PaneState }) {
     }
   }, [path, state.fsRevision])
 
+  /* ---- search mode -------------------------------------------------------
+   * A search result set replaces the listing in this pane. Keeping it as a
+   * derived value means every downstream feature (selection, preview, virtual
+   * scrolling) works on results without special cases.
+   * ---------------------------------------------------------------------- */
+  const search = state.searches[pane.id]
+  const entries = search ? search.results : listing
   /* ---- virtual scrolling -------------------------------------------------
    * Large directories must not create one DOM node per entry. Above the
    * threshold only the visible window (plus overscan) is rendered, inside a
@@ -487,44 +494,67 @@ export function WebPane({ pane }: { pane: PaneState }) {
   )
 }
 
-/** Unified location bar: one field that accepts a path or a URL. */
+/**
+ * The address bar.
+ *
+ * Always an editable field, like a browser's: the current path or URL is the
+ * value, and typing replaces it. It accepts three kinds of input and decides
+ * what was meant, rather than making the user pick a mode first:
+ *
+ *   C:\Users\me            an existing path
+ *   example.com            a website
+ *   年度报告               a search (files first, then the web)
+ */
 export function LocationBar({ pane }: { pane: PaneState }) {
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState('')
+  const state = useStoreSnapshot()
+  const current = pane.kind === 'web' ? pane.web?.url ?? '' : pane.files?.path ?? ''
+  const [draft, setDraft] = useState(current)
+  const [focused, setFocused] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
 
-  const crumbs = useMemo(() => {
-    if (pane.kind === 'web') {
-      return urlSegments(pane.web?.url ?? '').map((s) => ({
-        label: s.label,
-        onClick: () => store.openWeb(s.url, pane.id),
-      }))
-    }
-    const segments = pathSegments(pane.files?.path ?? '')
-    // Show at most the last few segments so the bar stays narrow.
-    const trimmed = segments.length > 4 ? segments.slice(-4) : segments
-    return trimmed.map((s) => ({
-      label: s.label,
-      onClick: () => store.openPath(s.path, pane.id),
-    }))
-  }, [pane])
+  // Keep the field in step with navigation while the user is not typing in it.
+  useEffect(() => {
+    if (!focused) setDraft(current)
+  }, [current, focused])
 
-  const current =
-    pane.kind === 'web' ? pane.web?.url ?? '' : pane.files?.path ?? ''
+  const isUrl = /^https?:\/\//i.test(draft.trim())
+  const isHost = /^([a-z0-9-]+\.)+[a-z]{2,}(\/|$)/i.test(draft.trim())
+  const isPathLike =
+    /^[a-zA-Z]:[\\/]/.test(draft.trim()) ||
+    /^[\\/]/.test(draft.trim()) ||
+    /^\.{1,2}[\\/]/.test(draft.trim())
+  const pending = draft.trim() && draft.trim() !== current
+  const willSearch = pending && !isUrl && !isHost && !isPathLike
 
-  const commit = () => {
-    setEditing(false)
+  const commit = (forceSearch = false) => {
     const text = draft.trim()
-    if (!text) return
-    const location = resolve(text)
-    if (location.kind === 'web') store.openWeb(location.url, pane.id)
-    else store.openPath(location.path, pane.id)
-  }
-
-  const resolve = (text: string) => {
-    if (/^https?:\/\//i.test(text) || /^([a-z0-9-]+\.)+[a-z]{2,}(\/|$)/i.test(text)) {
-      return { kind: 'web' as const, url: toUrl(text) }
+    if (!text) {
+      setDraft(current)
+      inputRef.current?.blur()
+      return
     }
-    return { kind: 'file' as const, path: text.replace(/\//g, '\\') }
+
+    if (!forceSearch && (isUrl || isHost)) {
+      store.openWeb(isUrl ? text : `https://${text}`, pane.id)
+      inputRef.current?.blur()
+      return
+    }
+
+    if (!forceSearch && (isPathLike || /^[a-zA-Z]:$/.test(text))) {
+      store.openPath(text.replace(/\//g, '\\'), pane.id)
+      inputRef.current?.blur()
+      return
+    }
+
+    // Not a path or an address: search.
+    if (pane.kind === 'files') {
+      const root = pane.files?.path ?? ''
+      if (root) void runSearch(pane.id, root, text)
+    } else {
+      const url = searchUrlFor(state.searchEngine, state.searchEngineUrl, text)
+      store.openWeb(url, pane.id)
+    }
+    inputRef.current?.blur()
   }
 
   return (
@@ -533,8 +563,6 @@ export function LocationBar({ pane }: { pane: PaneState }) {
         className="iconbtn"
         title="后退 (Ctrl+←)"
         onClick={() => {
-          // A webview owns real browser history; fall back to the store's
-          // directory/URL stack only when it cannot go back.
           if (pane.kind === 'web' && isElectron() && webviewBack(pane.id)) return
           store.navigateHistory(-1)
         }}
@@ -559,44 +587,136 @@ export function LocationBar({ pane }: { pane: PaneState }) {
         {pane.kind === 'files' ? '🌐' : '📁'}
       </button>
 
-      {editing ? (
+      <div className={`location__field${focused ? ' location__field--focus' : ''}`}>
+        <span className="location__icon">{pane.kind === 'web' ? '🌐' : '📁'}</span>
         <input
+          ref={inputRef}
           className="location__input"
-          autoFocus
           value={draft}
-          placeholder="输入路径或网址，例如 C:\Users\... 或 https://example.com"
+          spellCheck={false}
+          placeholder={
+            pane.kind === 'web'
+              ? '输入网址，或搜索词'
+              : '输入路径，或搜索文件名（回车搜索）'
+          }
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
+          onFocus={(e) => {
+            setFocused(true)
+            e.target.select()
+          }}
+          onBlur={() => {
+            setFocused(false)
+            setDraft(current)
+          }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') commit()
-            if (e.key === 'Escape') setEditing(false)
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commit()
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              setDraft(current)
+              inputRef.current?.blur()
+            }
           }}
         />
-      ) : (
-        <div className="location__crumbs">
-          {crumbs.map((crumb, index) => (
-            <span key={`${crumb.label}-${index}`} style={{ display: 'flex', alignItems: 'center' }}>
-              {index > 0 && <span className="location__sep">›</span>}
-              <button
-                className={`location__crumb${index === crumbs.length - 1 ? ' location__crumb--last' : ''}`}
-                onClick={crumb.onClick}
-              >
-                {crumb.label}
-              </button>
-            </span>
-          ))}
+        {willSearch && (
           <button
-            className="location__crumb"
-            title="编辑地址"
-            onClick={() => {
-              setDraft(current)
-              setEditing(true)
-            }}
+            className="location__hint"
+            title="搜索这个名称"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => commit(true)}
           >
-            ✎
+            ⏎ 搜索
           </button>
-        </div>
+        )}
+      </div>
+
+      {pane.kind === 'files' && state.searches[pane.id] && (
+        <button
+          className="iconbtn"
+          title="退出搜索结果"
+          onClick={() => {
+            store.setPaneSearch(pane.id, null)
+            store.refresh()
+          }}
+        >
+          ✕
+        </button>
       )}
     </div>
   )
+}
+
+/** Start a file search and stream its hits into the store. */
+export async function runSearch(paneId: string, root: string, query: string): Promise<void> {
+  const id = `search-${paneId}-${Date.now()}`
+  store.setPaneSearch(paneId, {
+    query,
+    root,
+    results: [],
+    running: true,
+    done: false,
+    total: 0,
+  })
+
+  const bridge = window.weave?.search
+  if (!bridge) {
+    // Browser prototype: filter the mock listing instead of walking a disk.
+    const entries = listDirectory(root).filter((entry) =>
+      entry.name.toLowerCase().includes(query.toLowerCase()),
+    )
+    store.setPaneSearch(paneId, {
+      query,
+      root,
+      results: entries,
+      running: false,
+      done: true,
+      total: entries.length,
+      reason: 'mock',
+    })
+    return
+  }
+
+  const buffer: FileEntry[] = []
+  let flushTimer = 0
+  const flush = () => {
+    if (!buffer.length) return
+    store.appendSearchHits(paneId, buffer.splice(0, buffer.length))
+  }
+
+  const offHit = bridge.onHit((payload) => {
+    if (payload?.id !== id || !payload.entry) return
+    buffer.push({
+      name: payload.entry.name,
+      path: payload.entry.path,
+      type: payload.entry.type === 'directory' ? 'directory' : 'file',
+      parent: payload.entry.parent,
+    })
+    // Coalesce so a fast walk does not re-render per file.
+    if (!flushTimer) {
+      flushTimer = window.setTimeout(() => {
+        flushTimer = 0
+        flush()
+      }, 80)
+    }
+  })
+
+  const offDone = bridge.onDone((summary) => {
+    if (summary?.id !== id) return
+    flush()
+    const current = store.getSnapshot().searches[paneId]
+    if (current) {
+      store.setPaneSearch(paneId, {
+        ...current,
+        running: false,
+        done: true,
+        total: summary.total ?? current.results.length,
+        reason: summary.reason,
+      })
+    }
+    offHit()
+    offDone()
+  })
+
+  await bridge.start({ id, root, query })
 }

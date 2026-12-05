@@ -49,6 +49,8 @@ export interface FileEntry {
   type: 'file' | 'directory' | 'other'
   size?: number
   modified?: number
+  /** Present for search hits: the directory the entry was found in. */
+  parent?: string
   /** Present for .url / .webloc entries so the UI can open them in place. */
   url?: string
   mime?: string

@@ -21,7 +21,13 @@ export default function AssistantPanel({
   const [tab, setTab] = useState<'panel' | 'artifacts' | 'activity' | 'settings'>('panel')
 
   const dockClass =
-    state.assistantDock === 'left' ? ' assistant--left' : state.assistantDock === 'right' ? ' assistant--right' : ''
+    state.assistantDock === 'left'
+      ? ' assistant--left'
+      : state.assistantDock === 'right'
+        ? ' assistant--right'
+        : state.assistantDock === 'float'
+          ? ' assistant--float'
+          : ''
 
   const startResize = (event: React.PointerEvent) => {
     event.preventDefault()
@@ -81,8 +87,8 @@ export default function AssistantPanel({
           className="iconbtn"
           title="停靠位置"
           onClick={() => {
-            const order = ['bottom', 'left', 'right'] as const
-            const index = order.indexOf(state.assistantDock === 'float' ? 'bottom' : state.assistantDock)
+            const order = ['float', 'bottom', 'left', 'right'] as const
+            const index = order.indexOf(state.assistantDock as (typeof order)[number])
             store.setAssistantDock(order[(index + 1) % order.length])
           }}
         >
