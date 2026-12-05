@@ -83,7 +83,35 @@ SourceAdapter（契约）
 }
 ```
 
-**新增一个文档源 = 加一份 JSON，不改一行代码。** 这是这个加载点的全部价值。
+**新增一个文档源 = 加一份 JSON，不改一行代码。** 这是这个加载点的价值 —— **但只对"静态/半静态 DOM 站点"成立。**
+
+#### ⚠️ 修正：这个说法对目标站点不成立（两份评审都指出）
+
+原版示例用了 `.kix-page-content-wrapper` / `.kix-lineview-text-block` / `[data-doc-revision]`。
+核实结果：
+
+- **Google Docs 已是 canvas 渲染，正文不在 DOM 里**；`.kix-*` 是旧版 DOM 的残留
+- `[data-doc-revision]` 这个属性**不存在**；权威版本要走 Drive API 的 `revisionId` / `modifiedTime`
+- 腾讯文档的渲染方式需实测，不能照抄 Google Docs 的结论
+
+于是出现一个反转：
+
+> **需要 ChromiumAdapter 的站点（canvas 自绘编辑器），恰恰最不能用选择器抽；
+> 能用选择器抽的站点，多半有 API。**
+
+所以"API 为主、Chromium 为辅"对目标站点不成立 —— "辅"实际成了主路径。
+
+#### 修正后的三级模型
+
+| 级别 | 适用 | 手段 |
+|---|---|---|
+| **ApiAdapter** | 有开放 API（飞书、Notion、Google Drive） | 权威 ID / revision / 分页 / ACL |
+| **ChromiumAdapter（规则）** | 静态或半静态 DOM 站点 | JSON 规则 + 选择器 |
+| **SitePlugin（代码）** | canvas / 虚拟 DOM / 特殊登录（Google Docs、腾讯文档） | 导出、剪贴板、网络拦截、必要 OCR；**必须有站点级 fixture 与回归** |
+
+**"一份 JSON 通吃"是错的。** 正确表述：规则覆盖长尾静态站点，主流云文档需要站点插件。
+
+另外：1106 字节/页是**视口快照**，不等于整篇正文；长文档要滚动拼装。
 
 而且规则可以**由 AI 生成**：让 DSH 打开目标页面、读快照、试抽、把规则写出来，人只审 diff。
 这和 Pulse 的"站点改版改 JSON"是同一个思路，只是这里连写 JSON 都能委托出去。
@@ -237,13 +265,31 @@ Pulse 的 20 个 HTML mockup 是它 UI 好看的根本原因。nativefile.md 的
 **如果 `.folder/` 在文件夹里，而这个文件夹通过 OneDrive / 坚果云 / iCloud 同步，
 索引文件会被同步到别的设备，两边同时写就会损坏。**
 
-必须定：
+#### ⚠️ 修正：我原版提的解法不存在
 
-- `.folder/` 默认**排除同步**（生成 `.onedriveignore` / 类似标记，并在 UI 提示）
-- 或者 `.folder/` 放应用数据目录 + 用文件夹指纹关联（牺牲"随目录迁移"）
-- 二选一，必须选，不能含糊
+原版写"生成 `.onedriveignore` / 类似标记"。核实结果：
 
-我倾向**前者**：保留"知识属于文件夹"的语义，同时明确排除同步。
+- **OneDrive 没有 `.onedriveignore`**
+- 也不支持对同步根下的任意子目录单独排除（只能在根上"选择文件夹"）
+- Dropbox / 坚果云 / iCloud 同样没有通用机制
+
+更根本的矛盾：**"排除同步"恰好让"知识随文件夹迁移"在主路径上失效** ——
+用户换机靠的就是同步，知识却留在旧机。
+
+而且 `.folder/` 里 chunk 是**正文明文**，文件夹被共享或打包发给同事时一并泄露；
+落在 git 仓库里还会被提交。
+
+#### 真正可行的三选一（必须选，写进非目标）
+
+| 方案 | 优点 | 代价 |
+|---|---|---|
+| **A. AppData + 文件夹指纹关联** | 不参与同步、不泄露 | 失去"知识随文件夹迁移" |
+| **B. `.folder/` 只存事件与元数据，向量可重建** | 体积小、泄露面小 | 换机后需重建向量（花钱花时间） |
+| **C. 显式"导出知识包"** | 迁移可控、可加密 | 多一步操作，用户可能不点 |
+
+**我倾向 B + C 组合**：事件与元数据随目录走（小、可加密），向量本地重建，需要迁移时显式导出。
+
+另外必须定义：云占位文件默认**不触发 hydrate**（否则索引会拉全量下载）、只读目录只索引不写。
 
 ### 3.4 索引成本模型缺失
 
@@ -309,62 +355,103 @@ Pulse 有 l10n CI（`catalog.tsv` → 代码生成 + 拦截手写字符串）。
 
 ## 四、必须解决的冲突：Electron vs "全机一个 Chrome"
 
-这是这次评审最重要的发现。
+> ⚠️ **本节已按两份独立评审修订（2026-12-05）。原版有一处严重错误，见 4.0。**
 
-| | Electron（我上一版） | Tauri 2.0 + 系统 Chrome（nativefile.md） |
+### 4.0 我先承认一个错误
+
+本文件原版在这里写"系统 Chrome 承载：**网页窗格**"，并称"真实损失只有 Electron 主进程 + webview 窗格"。
+
+**这是错的，而且是性质最坏的一种错：我把 nativefile.md 自己诚实承认的代价删掉了。**
+
+nativefile.md 原文（§2.5 / §六）：
+
+> "**窗口编排替代嵌入**"
+> "窗口融合感弱于 CEF 嵌入——**两个协作窗口而非一个混合窗口**，这是约束 1 的定价"
+
+也就是说：**选了系统 Chrome，网页就不在窗格里，而是在另一个 OS 窗口里。**
+"文件与网页互相看见"这个唯一差异点，在 Tauri + 系统 Chrome 下**不存在**。
+
+我不该把它写成"网页窗格"。
+
+### 4.1 "全机一份"必须拆成三个命题
+
+原版把"全机 1 份"当成结论，实际它只在一种读法下成立：
+
+| 命题 | Electron | Tauri + 系统 Chrome | 说明 |
+|---|---|---|---|
+| ① 安装包是否携带内核 | ❌ 携带（358 MB） | ✅ 不携带 | 唯一真正满足的读法 |
+| ② 运行期内核实例数 | 2（应用 + 日常 Chrome） | **2**（WebView2 + Chrome） | WebView2 也是 Chromium 内核 |
+| ③ 是否复用用户已有 profile | 是（同一 Electron 分区） | **否**（专属 profile = 全部重新登录） | 见 4.2 |
+
+**"全机一个 Chromium 在跑"这个更强的命题，Tauri 也不满足。**
+
+### 4.2 专属 profile 与"借用户登录态"互斥
+
+Chrome 136+ 禁止在**默认 profile** 上开 CDP。所以：
+
+- 能开 CDP 的 profile ⇒ 一定是干净 profile ⇒ 飞书/Google/内部系统**全部重新登录**
+- 要复用日常登录态 ⇒ 必须让托管 Chrome **成为日常浏览器**（nativefile.md 把它列为前置决断）
+
+这不是"借用户登录态"，是**换一个日常浏览器**。原版漏了这条前置决策。
+
+### 4.3 真实的迁移代价（原版系统性低估）
+
+原版说"真实损失只有两样"。实际可数的耦合：
+
+| 组件 | 规模 | Tauri 下 |
 |---|---|---|
-| 应用 UI | Chromium（捆绑 358 MB） | 系统 WebView2（不捆绑） |
-| 自动化底座 | 应用内的 Chromium | **系统 Chrome** |
-| 全机 Chromium 数量 | **2 份**（应用内 + 日常 Chrome） | **1 份**（系统 Chrome，WebView2 是系统自带） |
-| 你的约束 1 | ❌ 违反 | ✅ 满足 |
+| `preload.cjs` IPC 通道 | **40 个 invoke** | 全部重做成 Tauri commands |
+| `src/core/fs-bridge.ts` | 9.7 KB | 重写 |
+| `webview-bridge.ts` | 全量 | **无对应物** |
+| `Pane.tsx` | 26 KB（`<webview>` 生命周期） | 重写 |
+| `browser-driver.cjs` | 快照/抽取/表格全依赖 `webContents` | **改为 CDP，全部重验** |
+| `tools/verify-electron.mjs` | **61 KB / 99 项** | 作废，重写一套 |
+| Node sidecar | — | 需自带 Node 运行时（SEA/打包），与 nativefile"不内嵌 Node"冲突 |
 
-**结论：在"全机一个 Chrome"这条宪法下，Electron 出局。**
+**迁移应单列 4–6 周，不是 0。**
 
-但我要说清楚代价与可保留的部分 —— 这比我上一轮"换语言就全丢"的判断乐观：
+### 4.4 结论：这是二选一，不能出混合体
 
-| 资产 | Tauri 2.0 下 |
-|---|---|
-| React UI 组件 | ✅ **保留**（Tauri 前端也是 webview + 任意前端） |
-| MCP Server（Node） | ✅ **保留**，作为 Node sidecar |
-| 抓取管道 / 规则文件化 | ✅ 保留（sidecar） |
-| 语义快照 | ✅ 保留（sidecar） |
-| 权限门 / 审计 | ✅ 保留（sidecar） |
-| 能力插件（MCP 进程） | ✅ 保留 |
-| Electron 主进程 | ❌ 换成 Rust |
-| `<webview>` 窗格 | ❌ 换成"托管 Chrome 标签 + 窗口编排" |
-| fs-service | 🟡 移到 Rust（为原生性能） |
+| 选择 | 得到 | 失去 |
+|---|---|---|
+| **要融合** | 网页真在窗格里（`<webview>` / CEF 嵌入） | 违反"不捆绑 Chromium"，全机两份 |
+| **要一个 Chrome** | 不捆绑、内核实例最少 | **失去融合**，退化为两个协作窗口 + 原生 UI（React UI 也保不住） |
 
-**所以真实损失是：Electron 主进程 + webview 窗格。** 其余大部分以 Node sidecar 形式存活。
+**第三条路（Win32 `SetParent` 把外部 Chrome 窗口塞进 Tauri 窗口）需要先做 2 周 spike** 验证裁剪、焦点、airspace 合成、无障碍，否则不能写进方案。
 
-这也解释了 nativefile.md 为什么说"Tauri 2.0 稳定版即可" —— 它不需要 CEF，
-因为浏览器由**系统 Chrome** 承担，应用只需要一个普通 webview 画 UI。
+**原版"Electron 出局"这个结论下得太快 —— 它默认了"一个 Chrome"比"融合"更重要。这应该由你决定，不是我替你定。**
 
 ---
 
-## 五、修正后的架构
+## 五、修正后的架构（**前提：你选了"一个 Chrome"**）
+
+> 如果你选"要融合"，本节作废，回到 Electron/CEF 方案。见 4.4。
 
 ```
-系统 Chrome（全机唯一 = 日常浏览器）
+系统 Chrome（受控实例，专属 profile）
   专属 --user-data-dir + --remote-debugging-port=0
-  承载：网页窗格 / 文档站 / 助手 Web UI
+  承载：文档站 / 助手 Web UI
+  ⚠️ 是【独立 OS 窗口】，不是窗格内嵌（窗口编排，非嵌入）
         │
         │ CDP（回环 + 端点经 stdin + 不进前端）
+        │ 优先尝试 --remote-debugging-pipe（fd 3/4，无端口，无同用户进程窃听面）
         ▼
 Tauri 2.0 控制面（Rust）
-├── 文件管理 UI（webview + React —— 我们已有的组件）
+├── 文件管理 UI（WebView2 + React —— 组件可复用，IPC 全改）
 ├── 能力层（.folder/ 随目录落盘）
 │     events.log（哈希链脊柱）
-│     DuckDB（元数据/chunk/血缘）+ LanceDB（向量）+ Kuzu（图谱，后置）
+│     DuckDB（元数据/chunk/血缘）+ LanceDB（向量，后置）+ Kuzu（图谱，更后置）
 │     增量索引引擎（独立 worker，不占 UI 线程）
+│     ⚠️ 必须定义"唯一写者进程 + 其他进程如何只读访问"
 ├── 契约 A：MCP Server  ←── DSH / Claude / 任意客户端
-├── 契约 B：源适配器宿主 ←── 飞书 / gdocs / 腾讯文档 插件
-└── 契约 C：CDP 稳定子集 ←→ 系统 Chrome
+├── 契约 B：源适配器宿主 ←── 飞书 / gdocs / 腾讯文档 插件（独立进程）
+└── 契约 C：CDP 适配层 + 能力探针（不是"稳定子集"，CDP 无版本承诺）
         │
-        └── Node sidecar（保留已验证代码）
+        └── Node sidecar（改写而非保留）
               weave-mcp / 抓取管道 / 语义快照 / 权限门
+              ⚠️ 需自带 Node 运行时，与"不内嵌 Node"约束冲突，需决策
         │
-        └── Skill（skills/weave-folder）
-              教 DSH/Claude 怎么管文件夹、怎么建知识库
+        └── Skill（DSH 专用适配，不是跨客户端协议）
 ```
 
 ---
