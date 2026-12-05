@@ -1,4 +1,4 @@
-// Tool catalogue for the Weave MCP server.
+// Tool catalogue and dispatcher for the Weave MCP server.
 //
 // This is the vendor-neutral surface: any MCP client (Claude Desktop, Qoder,
 // Cursor, WorkBuddy, DSH, a homegrown agent) sees exactly these tools. Nothing
@@ -7,19 +7,22 @@
 // Each tool maps onto machinery that already exists in the app:
 //   file tools    -> fs-service (allowlisted)
 //   browser tools -> browser-driver (the same page the user is looking at)
-//   context/action-> state the renderer pushes up, and the shared action table
+//   context/action-> state the renderer publishes, and the shared action table
 
 const fsService = require('./fs-service.cjs')
 const browserDriver = require('./browser-driver.cjs')
 
-/** Set by main.cjs from the renderer's pushed state. */
+/** Set by main.cjs from the renderer's published state. */
 let contextProvider = () => ({})
 /** Set by main.cjs; runs an action id through the shared action table. */
 let actionRunner = null
+/** Set by main.cjs; receives one record per tool call for the activity view. */
+let activitySink = null
 
-function bind({ getContext, runAction }) {
+function bind({ getContext, runAction, onActivity }) {
   if (typeof getContext === 'function') contextProvider = getContext
   if (typeof runAction === 'function') actionRunner = runAction
+  if (typeof onActivity === 'function') activitySink = onActivity
 }
 
 function text(value) {
@@ -115,8 +118,7 @@ const TOOLS = [
   },
   {
     name: 'weave_browser_save',
-    description:
-      '把当前网页（html 或 text）保存成工作区文件，落在 <Documents>/Weave/data/<host>/ 下。',
+    description: '把当前网页（html 或 text）保存成工作区文件，落在 <Documents>/Weave/data/<host>/ 下。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -151,7 +153,7 @@ function resolvePane(args) {
   return null
 }
 
-async function dispatch(name, args) {
+async function dispatchInner(name, args) {
   const input = args ?? {}
 
   // The forwarder asks for the catalogue so there is one definition of the
@@ -243,6 +245,50 @@ async function dispatch(name, args) {
     default:
       return failure(`未知工具：${name}`)
   }
+}
+
+function summariseArgs(args) {
+  if (!args || typeof args !== 'object') return ''
+  const encoded = JSON.stringify(args)
+  return encoded.length > 160 ? encoded.slice(0, 157) + '...' : encoded
+}
+
+function firstLine(result) {
+  const value = result?.content?.[0]?.text
+  if (typeof value !== 'string') return ''
+  return value.replace(/\s+/g, ' ').slice(0, 120)
+}
+
+/**
+ * Dispatch a tool call and record it for the activity view.
+ *
+ * The activity record is the vendor-neutral form of a "tool call card": it does
+ * not depend on any client's event format, because the call arrived via MCP.
+ */
+async function dispatch(name, args) {
+  const startedAt = Date.now()
+  let result
+  try {
+    result = await dispatchInner(name, args)
+  } catch (error) {
+    result = failure(String(error.message))
+  }
+
+  if (activitySink && name !== '__list_tools__') {
+    try {
+      activitySink({
+        tool: name,
+        args: summariseArgs(args),
+        ok: !result?.isError,
+        at: startedAt,
+        durationMs: Date.now() - startedAt,
+        preview: firstLine(result),
+      })
+    } catch {
+      /* activity is best-effort */
+    }
+  }
+  return result
 }
 
 module.exports = { TOOLS, dispatch, bind }

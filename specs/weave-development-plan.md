@@ -441,14 +441,33 @@
   - 踩坑：`executeJavaScript` 里若返回 Promise，主进程拿到的是未展开的值 ——
     用 `(async () => (expr))()` 包一层，并在工具侧 `await` 提供方
   - **回归**：浏览器原型 35/35、Electron 70/70
-- [ ] **P3.2** 助手面板可插拔（provider 化）
-  - 保留既有 `AssistantProvider` 接口，实现三种：
-    - `WebEmbedProvider` —— 面板内嵌**任意 URL**（DSH Web GUI、WorkBuddy、Qoder…），零适配
-    - `ExternalProvider` —— 不内嵌，用户用他自己的客户端，Weave 只提供 MCP；
-      面板显示"由外部客户端驱动"
-    - `NullProvider` —— 无助手，纯文件管理器 + 浏览器
-  - 设置里选 provider 并填 URL/命令；配置持久化
-  - 验收：切换三种 provider 都能正确渲染；外部模式下 MCP 仍可用
+- [x] **P3.2** 助手面板可插拔（provider 化）✅ 2026-12-05 **完成**
+  - `weave/src/core/assistant-providers.ts` 定义四种 provider，面板只做宿主：
+    | provider | 行为 |
+    |---|---|
+    | `embed` | 内嵌**任意 URL** 的助手 Web 界面（独立 webview + `persist:weave-assistant` 分区） |
+    | `external` | 不内嵌，用户用**自己的客户端**经 MCP 驱动；面板显示配置片段与实时活动 |
+    | `mock` | 内置演示，不接任何 AI |
+    | `null` | 不启用助手，纯文件管理器 + 浏览器 |
+  - 设置页可切换 provider、填 URL；配置进持久化（`assistantMode` / `assistantUrl`）
+  - **厂商中立的落点**：`external` 模式展示的 MCP 配置对**所有客户端完全相同**，
+    没有一行代码提到 DSH
+  - **验收**（含在 76/76 里）：
+    | 检查 | 结果 |
+    |---|---|
+    | `null` 显示"助手已关闭" | ✅ |
+    | `external` 显示通用 MCP 片段 | ✅ 含 `weave-mcp.cjs` |
+    | `external` 报告桥接状态 | ✅ |
+    | **`embed` 挂载任意 URL** | ✅ `partition=persist:weave-assistant` |
+- [x] **P3.4** 工具调用可视化 ✅ 2026-12-05 **完成**
+  - 主进程为每次 MCP 调用记录一条活动：工具名、参数摘要、成败、耗时、结果首行（环形缓冲 50 条）
+  - 通过 `weave:mcp:activity` 拉取 + `weave:mcp:activity` 事件推送，面板「活动」页与
+    `external` 模式实时展示
+  - **这是"工具卡片"的厂商中立版本**：记录的是 MCP 调用本身，不依赖任何客户端的事件格式
+  - **验收**：真实 MCP 调用后活动日志出现该记录（`status=200 records=1`）
+  - 同时修掉一个真实竞态：桥接原本在渲染层加载完成前就绪，导致早期的
+    `weave_get_context` / `weave_run_action` 拿到"界面尚未就绪"。
+    改为**等 `did-finish-load` 后再启动桥接**，连跑两次均 11/11
 - [ ] **P3.3** `run_action` 桥接
   - AI 通过 MCP 调 `weave_run_action` 即走同一张动作表
   - 验收：AI 执行的动作在 UI 上等价于用户点击

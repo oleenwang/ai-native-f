@@ -156,6 +156,10 @@ app.whenReady().then(() => {
     }
   }
 
+  // Recent MCP tool calls, shown in the assistant panel so the user can see what
+  // an external assistant is doing. Vendor-neutral: it is just the call log.
+  const mcpActivity = []
+
   mcpTools.bind({
     getContext: async () => {
       const context = await runInRenderer('window.__weaveGetContext ? window.__weaveGetContext() : null')
@@ -172,7 +176,23 @@ app.whenReady().then(() => {
       )
       return result ?? { ok: false, message: '界面尚未就绪，无法执行动作' }
     },
+    onActivity: (record) => {
+      mcpActivity.unshift(record)
+      if (mcpActivity.length > 50) mcpActivity.length = 50
+      // Push to the panel when it is open.
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('weave:mcp:activity', record)
+      }
+    },
   })
+
+  ipcMain.handle('weave:mcp:activity', () => mcpActivity)
+  ipcMain.handle('weave:mcp:config', () => ({
+    // The snippet any client pastes; identical for every vendor.
+    scriptPath: path.join(__dirname, '..', 'weave-mcp.cjs'),
+    enabled: Boolean(mcpBridgeHandle),
+    port: mcpBridgeHandle?.port ?? null,
+  }))
 
   // The renderer asks for file data over these channels; it never touches Node.
   // Every handler resolves through fs-service, which enforces the root allowlist.
@@ -222,9 +242,11 @@ app.whenReady().then(() => {
 
   createWindow()
 
-  // Start the MCP bridge once the window exists, so tools that need renderer
-  // context can reach it. The descriptor file is what the forwarder reads.
-  if (process.env.WEAVE_MCP !== '0') {
+  // Start the MCP bridge only after the renderer has loaded: several tools need
+  // the action table and UI context, which the renderer publishes on mount.
+  // Starting earlier makes the first calls race the boot.
+  const startBridge = () => {
+    if (process.env.WEAVE_MCP === '0') return
     void mcpBridge
       .start({ userDataPath: app.getPath('userData'), dispatch: mcpTools.dispatch })
       .then((bridge) => {
@@ -234,6 +256,12 @@ app.whenReady().then(() => {
       .catch((error) => {
         console.error(`MCP bridge failed to start: ${error.message}`)
       })
+  }
+
+  if (mainWindow && mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.once('did-finish-load', startBridge)
+  } else {
+    startBridge()
   }
 
   app.on('activate', () => {

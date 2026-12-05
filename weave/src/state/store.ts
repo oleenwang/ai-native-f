@@ -24,6 +24,8 @@ import type {
 import { basename, joinPath } from '../core/location'
 import { listDirectory, MOCK_ROOT, MOCK_TREE } from '../mock/fs'
 import { loadPersisted, savePersisted } from './persist'
+import type { AssistantMode } from '../core/assistant-providers'
+import { DEFAULT_ASSISTANT } from '../core/assistant-providers'
 import type { ActionResult } from '../core/actions'
 
 export interface Message {
@@ -75,6 +77,8 @@ export interface AppState {
   assistantOpen: boolean
   assistantDock: AssistantDock
   assistantHeight: number
+  assistantMode: AssistantMode
+  assistantUrl: string
   messages: Message[]
   assistantConnected: boolean
 
@@ -146,6 +150,8 @@ function initialState(): AppState {
     assistantOpen: true,
     assistantDock: 'bottom',
     assistantHeight: 300,
+    assistantMode: DEFAULT_ASSISTANT.mode,
+    assistantUrl: DEFAULT_ASSISTANT.url,
     messages: [],
     assistantConnected: true,
     commandPaletteOpen: false,
@@ -175,6 +181,8 @@ function initialState(): AppState {
     assistantOpen: restored.assistantOpen,
     assistantDock: restored.assistantDock,
     assistantHeight: restored.assistantHeight,
+    assistantMode: restored.assistantMode ?? base.assistantMode,
+    assistantUrl: restored.assistantUrl ?? base.assistantUrl,
     theme: restored.theme,
   }
 }
@@ -222,6 +230,8 @@ class Store {
         assistantOpen: this.state.assistantOpen,
         assistantDock: this.state.assistantDock,
         assistantHeight: this.state.assistantHeight,
+        assistantMode: this.state.assistantMode,
+        assistantUrl: this.state.assistantUrl,
         theme: this.state.theme,
         bookmarks: this.state.bookmarks,
         workspaces: this.state.workspaces,
@@ -516,6 +526,11 @@ class Store {
 
   setAssistantDock(dock: AssistantDock): void {
     this.set({ assistantDock: dock })
+  }
+
+  /** Choose which assistant the panel hosts. See assistant-providers.ts. */
+  setAssistantProvider(mode: AssistantMode, url?: string): void {
+    this.set({ assistantMode: mode, ...(url === undefined ? {} : { assistantUrl: url }) })
   }
 
   toggleAssistant(): void {

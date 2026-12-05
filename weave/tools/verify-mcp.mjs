@@ -213,6 +213,11 @@ async function main() {
   }
 
   const passed = results.filter((r) => r.ok).length
+  const failed = results.filter((r) => !r.ok)
+  if (failed.length) {
+    console.error('\nfailed checks:')
+    for (const item of failed) console.error(`  - ${item.name}: ${item.detail}`)
+  }
   console.log(`\n${passed}/${results.length} MCP checks passed`)
   fs.writeFileSync(path.join(outDir, 'mcp-report.json'), JSON.stringify({ results, at: new Date().toISOString() }, null, 2))
   process.exit(passed === results.length ? 0 : 1)

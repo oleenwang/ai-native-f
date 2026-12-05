@@ -68,4 +68,15 @@ contextBridge.exposeInMainWorld('weave', {
     set: (next) => ipcRenderer.invoke('weave:policy:set', next),
     check: (url) => ipcRenderer.invoke('weave:policy:check', url),
   },
+
+  /** MCP activity and the snippet any client needs to connect. */
+  mcp: {
+    activity: () => ipcRenderer.invoke('weave:mcp:activity'),
+    config: () => ipcRenderer.invoke('weave:mcp:config'),
+    onActivity: (handler) => {
+      const listener = (_event, record) => handler(record)
+      ipcRenderer.on('weave:mcp:activity', listener)
+      return () => ipcRenderer.removeListener('weave:mcp:activity', listener)
+    },
+  },
 })

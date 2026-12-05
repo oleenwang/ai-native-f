@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { store, useStoreSnapshot } from '../state/store'
 import type { ToolCall } from '../core/types'
+import { PROVIDERS, isValidAssistantUrl, mcpConfigSnippet, providerFor } from '../core/assistant-providers'
+import { isElectron } from '../core/fs-bridge'
 
 /**
- * The DSH assistant panel.
+ * The assistant panel: a host, not a product.
  *
- * The provider is pluggable; the prototype uses a mock that streams text,
- * tool cards and artifacts. The real provider talks to DSH over MCP.
+ * The panel renders whatever the user configured (see assistant-providers.ts).
+ * `embed` shows any assistant's own web UI; `external` shows the MCP snippet and
+ * live activity from whatever client the user runs. Nothing here names a vendor.
  */
 export default function AssistantPanel({
   onOpenArtifact,
@@ -14,25 +17,17 @@ export default function AssistantPanel({
   onOpenArtifact: (path: string) => void
 }) {
   const state = useStoreSnapshot()
-  const [draft, setDraft] = useState('')
-  const [tab, setTab] = useState<'session' | 'artifacts' | 'log' | 'settings'>('session')
-  const logRef = useRef<HTMLDivElement>(null)
+  const mode = state.assistantMode
+  const [tab, setTab] = useState<'panel' | 'artifacts' | 'activity' | 'settings'>('panel')
 
-  const allArtifacts = state.messages.flatMap((m) => m.artifacts)
+  const dockClass =
+    state.assistantDock === 'left' ? ' assistant--left' : state.assistantDock === 'right' ? ' assistant--right' : ''
 
-  useEffect(() => {
-    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
-  }, [state.messages])
-
-  // Drag the top edge to resize the docked panel.
   const startResize = (event: React.PointerEvent) => {
     event.preventDefault()
     const startY = event.clientY
     const startHeight = state.assistantHeight
-
-    const onMove = (moveEvent: PointerEvent) => {
-      store.setAssistantHeight(startHeight - (moveEvent.clientY - startY))
-    }
+    const onMove = (moveEvent: PointerEvent) => store.setAssistantHeight(startHeight - (moveEvent.clientY - startY))
     const onUp = () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
@@ -41,46 +36,29 @@ export default function AssistantPanel({
     window.addEventListener('pointerup', onUp)
   }
 
-  const send = () => {
-    const text = draft.trim()
-    if (!text) return
-    setDraft('')
-    const messageId = `m${Date.now()}`
-    store.pushMessage({ id: messageId, role: 'user', text, tools: [], artifacts: [] })
-    const replyId = `${messageId}-r`
-    store.pushMessage({ id: replyId, role: 'assistant', text: '', tools: [], artifacts: [] })
-    // The prototype dispatches through the action table, exactly as the real
-    // assistant would.
-    void (async () => {
-      const { assistantBridge } = await import('./assistantBridge')
-      await assistantBridge.send(text, replyId)
-    })()
-  }
-
   return (
     <section
-      className={`assistant${
-        state.assistantDock === 'left' ? ' assistant--left' : state.assistantDock === 'right' ? ' assistant--right' : ''
-      }`}
+      className={`assistant${dockClass}`}
       style={state.assistantDock === 'bottom' ? { height: state.assistantHeight } : undefined}
     >
       {state.assistantDock === 'bottom' && (
         <div className="assistant__resize" onPointerDown={startResize} title="拖动调整高度" />
       )}
+
       <header className="assistant__header">
         <button className="iconbtn" title="折叠/展开" onClick={() => store.toggleAssistant()}>
           ▾
         </button>
-        <span className="assistant__title">DSH 助手</span>
+        <span className="assistant__title">{providerFor(mode).label}</span>
 
         <div className="assistant__tabs">
-          {(['session', 'artifacts', 'log', 'settings'] as const).map((key) => (
+          {(['panel', 'artifacts', 'activity', 'settings'] as const).map((key) => (
             <button
               key={key}
               className={`assistant__tab${tab === key ? ' assistant__tab--active' : ''}`}
               onClick={() => setTab(key)}
             >
-              {key === 'session' ? '会话' : key === 'artifacts' ? '产物' : key === 'log' ? '日志' : '设置'}
+              {key === 'panel' ? '助手' : key === 'artifacts' ? '产物' : key === 'activity' ? '活动' : '设置'}
             </button>
           ))}
         </div>
@@ -89,7 +67,7 @@ export default function AssistantPanel({
 
         <div className="assistant__status">
           <span className="assistant__dot" />
-          {state.assistantConnected ? '已连接' : '未连接'}
+          {mode === 'external' ? 'MCP' : mode === 'embed' ? '内嵌' : mode === 'mock' ? '演示' : '关闭'}
         </div>
         <button
           className="iconbtn"
@@ -104,117 +82,282 @@ export default function AssistantPanel({
         </button>
       </header>
 
-      {tab === 'session' && (
+      {tab === 'panel' && (
         <>
-          <div className="assistant__log" ref={logRef}>
-            {state.messages.length === 0 && (
+          {mode === 'embed' && <EmbeddedAssistant url={state.assistantUrl} />}
+          {mode === 'external' && <ExternalAssistant />}
+          {mode === 'null' && (
+            <div className="assistant__log">
               <div className="hint">
-                试试：<b>抓取 example.com 的套餐列表，存成 csv</b>
+                助手已关闭。这是一个纯文件管理器 + 浏览器。
                 <br />
-                助手会调用浏览器工具，把结果落盘成文件，并在这里给出产物卡片。
+                需要时到「设置」里换回其他模式。
               </div>
-            )}
-            {state.messages.map((message) => (
-              <div key={message.id} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {message.role === 'user' ? (
-                  <div className="msg msg--user">{message.text}</div>
-                ) : (
-                  <>
-                    {message.text && <div className="msg msg--assistant">{message.text}</div>}
-                    {message.tools.map((tool) => (
-                      <ToolCallCard key={tool.id} tool={tool} />
-                    ))}
-                    {message.artifacts.map((artifact) => (
-                      <div key={artifact.id} className="artifact">
-                        <span className="artifact__icon">📄</span>
-                        <div className="artifact__body">
-                          <div>{artifact.note ?? artifact.path.split(/[\\/]/).pop()}</div>
-                          <div className="artifact__path">{artifact.path}</div>
-                        </div>
-                        <button className="iconbtn" onClick={() => onOpenArtifact(artifact.path)}>
-                          打开
-                        </button>
-                      </div>
-                    ))}
-                  </>
-                )}
-              </div>
-            ))}
-          </div>
-
-          <div className="assistant__composer">
-            <textarea
-              className="assistant__input"
-              placeholder="给 DSH 发消息…"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  send()
-                }
-              }}
-            />
-            <button className="assistant__send" onClick={send} disabled={!draft.trim()}>
-              发送
-            </button>
-          </div>
+            </div>
+          )}
+          {mode === 'mock' && <MockAssistant onOpenArtifact={onOpenArtifact} />}
         </>
       )}
 
-      {tab === 'artifacts' && (
-        <div className="assistant__log">
-          {allArtifacts.length === 0 && <div className="hint">还没有产物。</div>}
-          {allArtifacts.map((artifact) => (
-            <div key={artifact.id} className="artifact">
-              <span className="artifact__icon">📄</span>
-              <div className="artifact__body">
-                <div>{artifact.note ?? artifact.path.split(/[\\/]/).pop()}</div>
-                <div className="artifact__path">{artifact.path}</div>
-              </div>
-              <button className="iconbtn" onClick={() => onOpenArtifact(artifact.path)}>
-                打开
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {tab === 'log' && (
-        <div className="assistant__log">
-          <div className="hint">
-            活动记录：每次工具调用都会写进本机日志，不记录文件内容。
-            <br />
-            原型阶段未实现。
-          </div>
-        </div>
-      )}
-
-      {tab === 'settings' && (
-        <div className="assistant__log">
-          <div className="hint">
-            助手引擎可替换：DSH（MCP）、任意 MCP 客户端、或未配置。
-            <br />
-            权限分组沿用统一动作表的风险分级。
-          </div>
-          <div className="detailbar__row" style={{ padding: '6px 0' }}>
-            <span className="detailbar__key">当前引擎</span>
-            <span className="detailbar__val">DSH（原型为 mock provider）</span>
-          </div>
-          <div className="detailbar__row" style={{ padding: '6px 0' }}>
-            <span className="detailbar__key">停靠位置</span>
-            <span className="detailbar__val">{state.assistantDock}</span>
-          </div>
-        </div>
-      )}
+      {tab === 'artifacts' && <ArtifactsTab onOpenArtifact={onOpenArtifact} />}
+      {tab === 'activity' && <ActivityTab />}
+      {tab === 'settings' && <SettingsTab />}
     </section>
+  )
+}
+
+/* --------------------------------------------------------------------------
+ * embed: any assistant that ships a web UI
+ * ------------------------------------------------------------------------ */
+
+function EmbeddedAssistant({ url }: { url: string }) {
+  const hostRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host || !isValidAssistantUrl(url) || !isElectron()) return
+
+    // Same reasoning as the website pane: a webview is a separate document with
+    // its own session, and JSX cannot render the tag in this setup.
+    const element = document.createElement('webview') as HTMLElement
+    element.setAttribute('src', url.trim())
+    element.setAttribute('partition', 'persist:weave-assistant')
+    element.className = 'assistant__embed'
+    host.replaceChildren(element)
+
+    return () => host.replaceChildren()
+  }, [url])
+
+  if (!isValidAssistantUrl(url)) {
+    return (
+      <div className="assistant__log">
+        <div className="hint">
+          还没有填写助手地址。
+          <br />
+          到「设置」里选一个 provider，填入它的 Web 地址即可 —— DSH、WorkBuddy、Qoder 或任何提供网页界面的助手。
+        </div>
+      </div>
+    )
+  }
+
+  if (!isElectron()) {
+    return (
+      <div className="assistant__log">
+        <div className="hint">
+          浏览器原型里不内嵌外部助手。
+          <br />
+          地址：{url}
+        </div>
+      </div>
+    )
+  }
+
+  return <div className="assistant__embedhost" ref={hostRef} />
+}
+
+/* --------------------------------------------------------------------------
+ * external: the user runs their own MCP client
+ * ------------------------------------------------------------------------ */
+
+interface McpConfig {
+  scriptPath: string
+  enabled: boolean
+  port: number | null
+}
+
+interface ActivityRecord {
+  tool: string
+  args: string
+  ok: boolean
+  at: number
+  durationMs: number
+  preview: string
+}
+
+function ExternalAssistant() {
+  const [config, setConfig] = useState<McpConfig | null>(null)
+
+  useEffect(() => {
+    void window.weave?.mcp?.config?.().then(setConfig)
+  }, [])
+
+  const snippet = useMemo(
+    () => (config ? mcpConfigSnippet(config.scriptPath) : ''),
+    [config],
+  )
+
+  return (
+    <div className="assistant__log">
+      <div className="hint">
+        外部客户端模式：Weave 不内嵌任何 AI 界面。用你自己的客户端（Claude Desktop、Qoder、
+        WorkBuddy、Cursor 或自建 agent）通过 MCP 驱动 Weave。
+      </div>
+
+      <div className="detailbar__row">
+        <span className="detailbar__key">桥接状态</span>
+        <span className="detailbar__val">
+          {config ? (config.enabled ? `已启用 · 端口 ${config.port}` : '未启用') : '读取中…'}
+        </span>
+      </div>
+
+      {snippet && (
+        <>
+          <div className="detailbar__key" style={{ marginTop: 6 }}>
+            把这段配置贴进你的客户端
+          </div>
+          <pre className="preview__code" style={{ maxHeight: 140, overflow: 'auto' }}>
+            {snippet}
+          </pre>
+          <div className="hint">所有客户端用的是同一段配置 —— 这是「不绑定某个产品」的意思。</div>
+        </>
+      )}
+
+      <div className="detailbar__key" style={{ marginTop: 6 }}>
+        最近调用
+      </div>
+      <ActivityList />
+    </div>
+  )
+}
+
+function ActivityList() {
+  const [items, setItems] = useState<ActivityRecord[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    const load = () => {
+      void window.weave?.mcp?.activity?.().then((list) => {
+        if (!cancelled) setItems(Array.isArray(list) ? list : [])
+      })
+    }
+    load()
+    const unsubscribe = window.weave?.mcp?.onActivity?.(() => load())
+    const timer = window.setInterval(load, 3000)
+    return () => {
+      cancelled = true
+      unsubscribe?.()
+      window.clearInterval(timer)
+    }
+  }, [])
+
+  if (!items.length) return <div className="hint">还没有外部调用。</div>
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      {items.slice(0, 12).map((item, index) => (
+        <div key={`${item.at}-${index}`} className="toolcard">
+          <div className="toolcard__head" style={{ cursor: 'default' }}>
+            <span className={`toolcard__status toolcard__status--${item.ok ? 'ok' : 'error'}`}>
+              {item.ok ? '✓' : '✕'}
+            </span>
+            <span className="toolcard__name">{item.tool}</span>
+            <span className="toolcard__summary">{item.preview}</span>
+            <span className="detailbar__key">{item.durationMs}ms</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ActivityTab() {
+  return (
+    <div className="assistant__log">
+      <div className="hint">外部客户端通过 MCP 调用 Weave 的记录。不依赖任何厂商的事件格式。</div>
+      <ActivityList />
+    </div>
+  )
+}
+
+/* --------------------------------------------------------------------------
+ * mock: the built-in demo
+ * ------------------------------------------------------------------------ */
+
+function MockAssistant({ onOpenArtifact }: { onOpenArtifact: (path: string) => void }) {
+  const state = useStoreSnapshot()
+  const [draft, setDraft] = useState('')
+  const logRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
+  }, [state.messages])
+
+  const send = () => {
+    const text = draft.trim()
+    if (!text) return
+    setDraft('')
+    const messageId = `m${Date.now()}`
+    store.pushMessage({ id: messageId, role: 'user', text, tools: [], artifacts: [] })
+    const replyId = `${messageId}-r`
+    store.pushMessage({ id: replyId, role: 'assistant', text: '', tools: [], artifacts: [] })
+    void (async () => {
+      const { assistantBridge } = await import('./assistantBridge')
+      await assistantBridge.send(text, replyId)
+    })()
+  }
+
+  return (
+    <>
+      <div className="assistant__log" ref={logRef}>
+        {state.messages.length === 0 && (
+          <div className="hint">
+            演示模式：工具卡片与产物都是模拟的。
+            <br />
+            要接真实 AI，到「设置」里换成「内嵌」或「外部客户端」。
+          </div>
+        )}
+        {state.messages.map((message) => (
+          <div key={message.id} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {message.role === 'user' ? (
+              <div className="msg msg--user">{message.text}</div>
+            ) : (
+              <>
+                {message.text && <div className="msg msg--assistant">{message.text}</div>}
+                {message.tools.map((tool) => (
+                  <ToolCallCard key={tool.id} tool={tool} />
+                ))}
+                {message.artifacts.map((artifact) => (
+                  <div key={artifact.id} className="artifact">
+                    <span className="artifact__icon">📄</span>
+                    <div className="artifact__body">
+                      <div>{artifact.note ?? artifact.path.split(/[\\/]/).pop()}</div>
+                      <div className="artifact__path">{artifact.path}</div>
+                    </div>
+                    <button className="iconbtn" onClick={() => onOpenArtifact(artifact.path)}>
+                      打开
+                    </button>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="assistant__composer">
+        <textarea
+          className="assistant__input"
+          placeholder="演示模式：给模拟助手发消息…"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              send()
+            }
+          }}
+        />
+        <button className="assistant__send" onClick={send} disabled={!draft.trim()}>
+          发送
+        </button>
+      </div>
+    </>
   )
 }
 
 function ToolCallCard({ tool }: { tool: ToolCall }) {
   const [open, setOpen] = useState(false)
-  const statusLabel =
-    tool.status === 'ok' ? '✓' : tool.status === 'error' ? '✕' : '⋯'
+  const statusLabel = tool.status === 'ok' ? '✓' : tool.status === 'error' ? '✕' : '⋯'
 
   return (
     <div className="toolcard">
@@ -223,11 +366,80 @@ function ToolCallCard({ tool }: { tool: ToolCall }) {
         <span className="toolcard__name">{tool.name}</span>
         <span className="toolcard__summary">{tool.summary ?? tool.error ?? ''}</span>
       </button>
-      {open && (
-        <div className="toolcard__body">
-          {tool.args ? JSON.stringify(tool.args, null, 2) : '（无参数）'}
+      {open && <div className="toolcard__body">{tool.args ? JSON.stringify(tool.args, null, 2) : '（无参数）'}</div>}
+    </div>
+  )
+}
+
+/* --------------------------------------------------------------------------
+ * artifacts + settings
+ * ------------------------------------------------------------------------ */
+
+function ArtifactsTab({ onOpenArtifact }: { onOpenArtifact: (path: string) => void }) {
+  const state = useStoreSnapshot()
+  const all = state.messages.flatMap((m) => m.artifacts)
+
+  return (
+    <div className="assistant__log">
+      {all.length === 0 && <div className="hint">还没有产物。外部助手用 weave_browser_save 保存的文件会出现在这里。</div>}
+      {all.map((artifact) => (
+        <div key={artifact.id} className="artifact">
+          <span className="artifact__icon">📄</span>
+          <div className="artifact__body">
+            <div>{artifact.note ?? artifact.path.split(/[\\/]/).pop()}</div>
+            <div className="artifact__path">{artifact.path}</div>
+          </div>
+          <button className="iconbtn" onClick={() => onOpenArtifact(artifact.path)}>
+            打开
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function SettingsTab() {
+  const state = useStoreSnapshot()
+  const [url, setUrl] = useState(state.assistantUrl)
+
+  return (
+    <div className="assistant__log">
+      <div className="detailbar__key">选择助手来源</div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+        {PROVIDERS.map((provider) => (
+          <button
+            key={provider.id}
+            className={`palette__row${state.assistantMode === provider.id ? ' palette__row--active' : ''}`}
+            style={{ borderRadius: 6, border: '1px solid var(--wg-border)' }}
+            onClick={() => store.setAssistantProvider(provider.id)}
+          >
+            <span className="palette__title">{provider.label}</span>
+            <span className="palette__group">{state.assistantMode === provider.id ? '当前' : '切换'}</span>
+          </button>
+        ))}
+      </div>
+
+      {providerFor(state.assistantMode).needsUrl && (
+        <div style={{ marginTop: 10 }}>
+          <div className="detailbar__key">助手 Web 地址</div>
+          <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+            <input
+              className="location__input"
+              placeholder="http://127.0.0.1:56858/"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
+            <button className="iconbtn iconbtn--accent" onClick={() => store.setAssistantProvider('embed', url)}>
+              保存
+            </button>
+          </div>
+          {url && !isValidAssistantUrl(url) && <div className="hint">只接受 http(s) 地址。</div>}
         </div>
       )}
+
+      <div className="hint" style={{ marginTop: 10 }}>
+        {providerFor(state.assistantMode).hint}
+      </div>
     </div>
   )
 }

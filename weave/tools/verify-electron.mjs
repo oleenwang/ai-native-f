@@ -904,6 +904,122 @@ async function main() {
     recordMetric('scroll fps in a 10000-entry directory', `${virtual.fps} fps (avg frame ${virtual.avgFrameMs}ms)`)
     check('scrolling stays above 50 fps', virtual.fps >= 50, `${virtual.fps} fps`)
     await page.screenshot({ path: path.join(outDir, '23-virtual-scroll.png') })
+
+    // --- P3.2 + P3.4: pluggable assistant provider and activity ----------
+    // The panel must host whatever the user picks, not a fixed vendor.
+    // P1.7 hid the panel to make room for the detail bar, so bring it back.
+    if ((await page.locator('.assistant').count()) === 0) {
+      await page.keyboard.press('Control+j')
+      await page.waitForTimeout(700)
+    }
+    check('assistant panel is open for the provider checks', (await page.locator('.assistant').count()) > 0)
+
+    const openSettings = async () => {
+      await page.locator('.assistant__tab', { hasText: '设置' }).first().click()
+      await page.waitForTimeout(300)
+    }
+    const pickProvider = async (label) => {
+      await openSettings()
+      await page.locator('.assistant .palette__row', { hasText: label }).first().click()
+      await page.waitForTimeout(300)
+      // Selection happens in Settings; assertions read the assistant tab.
+      await page.locator('.assistant__tab', { hasText: '助手' }).first().click()
+      await page.waitForTimeout(400)
+    }
+
+    await pickProvider('不启用助手')
+    const nullState = await page.evaluate(() => ({
+      title: document.querySelector('.assistant__title')?.textContent ?? '',
+      text: document.querySelector('.assistant__log')?.textContent ?? '',
+    }))
+    check(
+      'null provider renders "assistant off"',
+      nullState.title.includes('不启用') && nullState.text.includes('助手已关闭'),
+      nullState.title,
+    )
+
+    await pickProvider('外部客户端')
+    const externalState = await page.evaluate(() => ({
+      title: document.querySelector('.assistant__title')?.textContent ?? '',
+      hasSnippet: (document.querySelector('.assistant__log pre')?.textContent ?? '').includes('weave-mcp.cjs'),
+      body: document.querySelector('.assistant__log')?.textContent ?? '',
+    }))
+    check(
+      'external provider shows the generic MCP snippet',
+      externalState.title.includes('外部客户端') && externalState.hasSnippet,
+      externalState.title,
+    )
+    check(
+      'external provider reports bridge status',
+      /已启用|未启用/.test(externalState.body),
+      (externalState.body.match(/已启用[^，。]*|未启用/) ?? [''])[0],
+    )
+
+    // An MCP call must surface in the activity view — the vendor-neutral
+    // equivalent of a tool-call card.
+    const descriptorPath = path.join(userData, 'mcp.json')
+    if (fs.existsSync(descriptorPath)) {
+      const descriptor = JSON.parse(fs.readFileSync(descriptorPath, 'utf8'))
+      const callStatus = await new Promise((resolve) => {
+        const payload = JSON.stringify({ tool: 'weave_get_context', args: {} })
+        const request = http.request(
+          {
+            host: '127.0.0.1',
+            port: descriptor.port,
+            path: '/call',
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'content-length': Buffer.byteLength(payload),
+              'x-weave-token': descriptor.token,
+            },
+          },
+          (response) => {
+            response.resume()
+            resolve(response.statusCode)
+          },
+        )
+        request.on('error', () => resolve(0))
+        request.write(payload)
+        request.end()
+      })
+
+      await page.waitForTimeout(800)
+      const activity = await page.evaluate(() => window.weave?.mcp?.activity?.() ?? [])
+      check(
+        'an MCP call appears in the activity log',
+        Array.isArray(activity) && activity.some((entry) => entry.tool === 'weave_get_context'),
+        `status=${callStatus} records=${Array.isArray(activity) ? activity.length : 0}`,
+      )
+    } else {
+      check('an MCP call appears in the activity log', false, 'mcp.json missing')
+    }
+
+    // embed mode must mount the configured URL in a webview.
+    await pickProvider('内嵌任意 AI 界面')
+    await openSettings()
+    await page.locator('.assistant .location__input').first().fill('http://127.0.0.1:1/')
+    await page.locator('.assistant .iconbtn--accent').first().click()
+    await page.waitForTimeout(400)
+    await page.locator('.assistant__tab', { hasText: '助手' }).first().click()
+    await page.waitForTimeout(1200)
+    const embedState = await page.evaluate(() => {
+      const element = document.querySelector('.assistant__embedhost webview')
+      return {
+        present: Boolean(element),
+        src: element ? element.getAttribute('src') : null,
+        partition: element ? element.getAttribute('partition') : null,
+      }
+    })
+    check(
+      'embed provider mounts an arbitrary URL in a webview',
+      embedState.present === true && String(embedState.src).includes('127.0.0.1'),
+      `${embedState.src} partition=${embedState.partition}`,
+    )
+
+    // Restore the demo provider so the final screenshot looks familiar.
+    await pickProvider('内置演示')
+
     // Assigning location.href leaves a pending navigation that blocks further
     // Playwright actions, so nothing may follow this check.
     const startUrl = page.url()

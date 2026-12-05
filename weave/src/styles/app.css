@@ -782,6 +782,22 @@ input {
   flex-shrink: 0;
 }
 
+/* Embedded assistant (any vendor's web UI) */
+.assistant__embedhost {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: var(--wg-bg-sunken);
+}
+
+.assistant__embedhost webview,
+webview.assistant__embed {
+  flex: 1;
+  border: none;
+  width: 100%;
+  background: #fff;
+}
+
 .assistant__input {
   flex: 1;
   min-height: 32px;

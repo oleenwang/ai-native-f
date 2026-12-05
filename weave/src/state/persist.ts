@@ -31,6 +31,8 @@ export interface PersistedState {
   assistantOpen: boolean
   assistantDock: AssistantDock
   assistantHeight: number
+  assistantMode?: 'embed' | 'external' | 'mock' | 'null'
+  assistantUrl?: string
   theme: 'dark' | 'light'
   bookmarks: { id: string; label: string; location: Location }[]
   workspaces: Workspace[]
@@ -96,6 +98,10 @@ export function loadPersisted(): PersistedState | null {
       ? data.assistantDock
       : 'bottom',
     assistantHeight: Number.isFinite(data.assistantHeight) ? data.assistantHeight : 300,
+    assistantMode: (['embed', 'external', 'mock', 'null'] as const).includes(data.assistantMode)
+      ? data.assistantMode
+      : undefined,
+    assistantUrl: typeof data.assistantUrl === 'string' ? data.assistantUrl : undefined,
     theme: data.theme === 'light' ? 'light' : 'dark',
     bookmarks: Array.isArray(data.bookmarks)
       ? data.bookmarks.filter(
