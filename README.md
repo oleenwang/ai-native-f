@@ -60,6 +60,24 @@ node tools/serve.mjs     # http://127.0.0.1:5184/
 
 ---
 
+## 开发环境备忘
+
+这台机器原本没有 git。仓库用便携版 MinGit 管理，**未加入 PATH**：
+
+```
+.tools/mingit/cmd/git.exe
+```
+
+建议加入 PATH 或建别名：
+
+```powershell
+$env:PATH = "C:\Users\oleen\Documents\deepseek-harness\default-workspace\.tools\mingit\cmd;$env:PATH"
+```
+
+同样地，这台机器没有 npm / pnpm 可用，依赖安装走 `weave/tools/install-deps.mjs`（直连 registry 解 tarball）。
+
+---
+
 ## 许可
 
 待定。

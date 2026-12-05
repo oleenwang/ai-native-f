@@ -74,10 +74,11 @@
 - [ ] **P0.4** `<webview>` 登录态 → Playwright `storageState` 复用
   - 在 webview 登录某站 → 导出 cookie → Playwright 复用
   - 验收：Playwright 带 cookie 访问需要登录的页面成功
-- [ ] **P0.5** 版本控制落地（**硬阻塞**）
-  - 本机无 git。安装便携版 git 或改用可用的 VCS
-  - 初始化仓库、`.gitignore`（排除 `node_modules/`、`dist/`、`shots/`、`.cache/`）
-  - 验收：`git status` 正常，首次提交完成
+- [x] **P0.5** 版本控制落地（**硬阻塞**）✅ 2026-12-05（本地完成，远端待建）
+  - 本机无 git → 下载便携版 MinGit 2.56.1 到 `.tools/mingit/`（GitHub CDN 不可达，走 npmmirror 镜像）
+  - 仓库根 = 工作区根，白名单式 `.gitignore` 只纳入 `weave/` + `specs/weave-*.md` + 根 README
+  - 首提交：59 个文件，`node_modules`/`.tools`/`dist` 已排除
+  - **未完成**：GitHub 远端 `ai-native-f` 尚未创建（Token 失效，见 R10）
 - [x] **P0.6** 自动化验收基线 ✅ 2026-12-05
   - `tools/check.mjs` 一条命令：构建 → 起临时服务 → 跑 verify → 关服务 → 返回退出码
   - 验收：成功退出 0；**已做负向验证**——把 `newTab()` 改成空操作后，构建通过、`F1b` 两项 FAIL、退出 1
@@ -203,6 +204,7 @@
 | R7 | Electron 内存过高 | 中 | 中 | 标签页按需渲染 | P6.2 |
 | R8 | 插件生态冷启动 | 高 | 低 | 首版只求 2 个示例 | P5 |
 | R9 | 权限门被误认为安全沙箱 | 中 | 中 | 文档明确"是 UX 门不是沙箱" | P3.6 |
+| R10 | **GitHub Token 失效**,远端仓库无法创建 | **已发生** | 中 | 重新签发 Token;本地仓库已就绪,拿到后一条命令推送 | 现在 |
 
 ---
 
