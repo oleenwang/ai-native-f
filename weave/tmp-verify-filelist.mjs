@@ -1,4 +1,6 @@
-﻿// 涓存椂鍔熻兘楠屾敹锛圥laywright + 绯荤粺 Chrome锛夛細閿洏瀵艰埅銆佽櫄鎷熸粴鍔ㄣ€侀€夋嫨璇箟銆佺┖鎬併€佷簲涓鍥俱€?// 浣嶄簬 weave/ 鐨勪复鏃舵枃浠讹紝璺戝畬鍒犻櫎銆?import { chromium } from 'playwright-core'
+// 临时功能验收（Playwright + 系统 Chrome）：虚拟滚动、键盘、选择语义、空态、五视图。
+// 临时文件，跑完删除。
+import { chromium } from 'playwright-core'
 import fs from 'node:fs'
 
 const root = 'D:/work/ai-native-f'
@@ -52,55 +54,61 @@ const inDom = (path) =>
     path,
   )
 
-// ---- 1. 璇︾粏瑙嗗浘鍙覆鏌撶獥鍙ｏ紙500 鏉★級 ---------------------------------
+// ---- 1. 详细视图虚拟滚动（500 条） ----------------------------------
 const initialRows = await optionCount()
 const spacerHeight = await page
   .locator('[data-view="detail"] .filelist')
   .evaluate((el) => el.style.height)
-check('铏氭嫙婊氬姩锛氬彧娓叉煋绐楀彛琛?, initialRows < 60, `${initialRows} 琛?/ 鍏?500`)
-check('铏氭嫙婊氬姩锛氬崰浣嶉珮搴?= 琛屾暟 脳 琛岄珮', spacerHeight === '13000px', spacerHeight)
+check('detail 虚拟滚动：只渲染窗口行', initialRows < 60, `${initialRows} 行 / 共 500`)
+check('detail 虚拟滚动：占位高度 = 500 × 26px', spacerHeight === '13000px', spacerHeight)
 
-// ---- 2. 閿洏涓婁笅閫夋嫨 + Enter 鎵撳紑 ------------------------------------
+// ---- 2. 键盘上下选择 + Enter 打开 ------------------------------------
 await listbox.focus()
 await page.keyboard.press('ArrowDown')
 let s = await state()
-check('閿洏锛欰rrowDown 閫変腑绗竴椤?, s.selected.length === 1 && s.selected[0].endsWith('鏉＄洰-0.txt'), JSON.stringify(s.selected))
+check('键盘 ArrowDown：选中第一项', s.selected.length === 1 && s.selected[0].endsWith('条目-0.txt'), JSON.stringify(s.selected))
 await page.keyboard.press('ArrowDown')
 await page.keyboard.press('ArrowDown')
 s = await state()
-check('閿洏锛氳繛缁?ArrowDown 绉诲姩閫夋嫨', s.selected.length === 1 && s.selected[0].endsWith('鏉＄洰-2.txt'), JSON.stringify(s.selected))
+check('键盘 ArrowDown：连续移动', s.selected.length === 1 && s.selected[0].endsWith('条目-2.txt'), JSON.stringify(s.selected))
 await page.keyboard.press('ArrowUp')
 s = await state()
-check('閿洏锛欰rrowUp 鍥為€€', s.selected[0].endsWith('鏉＄洰-1.txt'), JSON.stringify(s.selected))
+check('键盘 ArrowUp：回退', s.selected[0].endsWith('条目-1.txt'), JSON.stringify(s.selected))
 await page.keyboard.press('Enter')
 s = await state()
-check('閿洏锛欵nter 鎵撳紑褰撳墠閫変腑', s.opened.length === 1 && s.opened[0].endsWith('鏉＄洰-1.txt'), JSON.stringify(s.opened))
+check('键盘 Enter：打开选中项', s.opened.length === 1 && s.opened[0].endsWith('条目-1.txt'), JSON.stringify(s.opened))
 
-// 閿洏璧板埌绐楀彛澶栨椂绐楀彛瑕佽窡鐫€婊氾紝閫変腑鐨勮蹇呴』鍦?DOM 閲?for (let i = 0; i < 40; i += 1) await page.keyboard.press('ArrowDown')
-await page.waitForTimeout(120)
+for (let i = 0; i < 40; i += 1) await page.keyboard.press('ArrowDown')
+await page.waitForTimeout(150)
 s = await state()
 const translate = await page
   .locator('[data-view="detail"] .filelist > div')
   .evaluate((el) => el.style.transform)
-check('閿洏锛氱Щ鍑虹獥鍙ｅ悗閫変腑琛屼粛琚覆鏌?, await inDom(s.selected[0]), `selected=${s.selected[0]}`)
-check('铏氭嫙婊氬姩锛氱獥鍙ｈ窡闅忛€夋嫨涓嬬Щ', /translateY\((\d+)px\)/.test(translate) && Number(/translateY\((\d+)px\)/.exec(translate)[1]) > 0, translate)
+check('键盘走到窗口外：选中行仍被渲染', await inDom(s.selected[0]), `selected=${s.selected[0]}`)
+check(
+  '虚拟滚动：窗口跟随选择下移',
+  /translateY\((\d+)px\)/.test(translate) && Number(/translateY\((\d+)px\)/.exec(translate)[1]) > 0,
+  translate,
+)
 
-// ---- 3. 閫夋嫨璇箟锛堝湪鍥炬爣瑙嗗浘閲屾祴锛?00 鏉￠兘鍦?DOM 涓級 -----------------
+// ---- 3. 选择语义（图标视图 500 条全在 DOM） --------------------------
 await page.locator('[data-mode="icons"]').click()
 await page.waitForTimeout(150)
-const iconsRows = await optionCount()
-const iconsSvgs = await page.locator('[role="listbox"] svg').count()
-check('鍥炬爣瑙嗗浘锛?00 鏉?+ 鍐呰仈 SVG 鍥炬爣', iconsRows === 500 && iconsSvgs > 0, `${iconsRows} 琛? ${iconsSvgs} 涓?svg`)
+check(
+  'icons：500 条 + 内联 SVG 图标',
+  (await optionCount()) === 500 && (await page.locator('[role="listbox"] svg').count()) > 0,
+  `${await optionCount()} 行`,
+)
 
-await optionByText('鏉＄洰-45.txt').click()
-await optionByText('鏉＄洰-46.txt').click({ modifiers: ['Control'] })
+await optionByText('条目-045.txt').click()
+await optionByText('条目-046.txt').click({ modifiers: ['Control'] })
 s = await state()
-check('鐐瑰嚮锛欳trl 鐐瑰嚮杩藉姞閫夋嫨锛坅dditive=true锛?, s.selected.length === 2, JSON.stringify(s.selected))
-await optionByText('鏉＄洰-47.txt').click()
+check('点击 Ctrl：追加选择（additive=true）', s.selected.length === 2, JSON.stringify(s.selected))
+await optionByText('条目-047.txt').click()
 s = await state()
-check('鐐瑰嚮锛氭櫘閫氱偣鍑绘浛鎹㈤€夋嫨', s.selected.length === 1 && s.selected[0].endsWith('鏉＄洰-47.txt'), JSON.stringify(s.selected))
+check('点击：普通点击替换选择', s.selected.length === 1 && s.selected[0].endsWith('条目-47.txt'), JSON.stringify(s.selected))
 
-// ---- 4. 鍏朵綑瑙嗗浘锛氶兘鑳藉垏銆侀兘鏈夊浘鏍囥€侀兘鏀寔閿洏 ------------------------
+// ---- 4. 其余视图：切换、图标、键盘 ----------------------------------
 for (const mode of ['list', 'content', 'wall']) {
   await page.locator(`[data-mode="${mode}"]`).click()
   await page.waitForTimeout(150)
@@ -109,24 +117,22 @@ for (const mode of ['list', 'content', 'wall']) {
   await listbox.focus()
   await page.keyboard.press('ArrowDown')
   const after = await state()
-  check(`瑙嗗浘 ${mode}锛氭覆鏌?+ 鍐呰仈 SVG 鍥炬爣`, count === 500 && svgs > 0, `${count} 琛? ${svgs} 涓?svg`)
-  check(`瑙嗗浘 ${mode}锛氶敭鐩樺彲閫塦, after.selected.length === 1 && after.mode === mode, JSON.stringify(after.selected))
+  check(`视图 ${mode}：渲染 + 内联 SVG 图标`, count === 500 && svgs > 0, `${count} 行, ${svgs} 个 svg`)
+  check(`视图 ${mode}：键盘可选`, after.selected.length === 1 && after.mode === mode, JSON.stringify(after.selected))
 }
 
-// ---- 5. 绌虹洰褰曞崰浣?--------------------------------------------------
+// ---- 5. 空目录占位 --------------------------------------------------
 for (const mode of ['detail', 'icons', 'list', 'content', 'wall']) {
   await page.locator(`[data-mode="${mode}"]`).click()
   await page.locator('[data-load="empty"]').click()
   await page.waitForTimeout(120)
   const text = (await page.locator('[role="listbox"]').innerText()).trim()
-  check(`瑙嗗浘 ${mode}锛氱┖鐩綍鍗犱綅`, /绌虹洰褰?.test(text) && (await optionCount()) === 0, text.replace(/\s+/g, ' ').slice(0, 40))
+  check(`视图 ${mode}：空目录占位`, /空目录/.test(text) && (await optionCount()) === 0, text.replace(/\s+/g, ' ').slice(0, 30))
 }
 
-check('鏃犻〉闈?鎺у埗鍙伴敊璇?, errors.length === 0, errors.join(' | ').slice(0, 200))
+check('无页面 / 控制台错误', errors.length === 0, errors.join(' | ').slice(0, 200))
 
 await browser.close()
-
 const passed = results.filter((r) => r.ok).length
-console.log(`\n${passed}/${results.length} 閫氳繃`)
+console.log(`\n${passed}/${results.length} 通过`)
 process.exit(passed === results.length ? 0 : 1)
-
