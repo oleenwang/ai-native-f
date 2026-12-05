@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { store, useStoreSnapshot } from '../state/store'
 import { joinPath } from '../core/location'
 import { MOCK_ROOT } from '../mock/fs'
+import { moveEntries } from '../core/fs-bridge'
 import { browseRoots, isElectron } from '../core/fs-bridge'
 import Sidebar, { sidebarIcons, type SidebarGroup, type SidebarState } from './Sidebar'
 
@@ -62,6 +63,7 @@ export default function NavTree() {
                 id: bookmark.id,
                 label: bookmark.label,
                 icon: sidebarIcons.folder,
+                dropPath: bookmark.location.path,
                 active: isActiveFile(bookmark.location.path),
                 title: bookmark.location.path,
                 onClick: () => store.openPath(bookmark.location.path),
@@ -76,6 +78,7 @@ export default function NavTree() {
           id: `root-${root.path}`,
           label: root.label,
           icon: sidebarIcons.disk,
+          dropPath: root.path,
           active: isActiveFile(root.path),
           title: root.path,
           onClick: () => store.openPath(root.path),
@@ -85,18 +88,21 @@ export default function NavTree() {
             id: 'mock-素材',
             label: '素材',
             icon: sidebarIcons.folder,
+            dropPath: joinPath(MOCK_ROOT, '素材'),
             onClick: () => store.openPath(joinPath(MOCK_ROOT, '素材')),
           },
           {
             id: 'mock-项目A',
             label: '项目A',
             icon: sidebarIcons.folder,
+            dropPath: joinPath(MOCK_ROOT, '项目A'),
             onClick: () => store.openPath(joinPath(MOCK_ROOT, '项目A')),
           },
           {
             id: 'mock-交付',
             label: '交付',
             icon: sidebarIcons.folder,
+            dropPath: joinPath(MOCK_ROOT, '交付'),
             onClick: () => store.openPath(joinPath(MOCK_ROOT, '交付')),
           },
         ]
@@ -147,6 +153,19 @@ export default function NavTree() {
         )
       }
       onSearch={() => store.setCommandPalette(true)}
+      onItemDrop={(item, payload) => {
+        // The item carries its own path, so a drop moves the file instead of
+        // just toasting.
+        const target = item.dropPath
+        const source = payload[0]
+        if (!target || !source || source === target) return
+        if (moveEntries([source], target)) {
+          store.showToast(`已移动到 ${target.split(/[\\/]/).pop()}`)
+          store.refresh()
+        } else {
+          store.showToast('无法移动到那里', 'warn')
+        }
+      }}
       onStagingDrop={(paths) => store.showToast(`暂存 ${paths.length} 项`)}
     />
   )

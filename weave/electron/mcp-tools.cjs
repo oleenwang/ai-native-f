@@ -9,9 +9,15 @@
 //   browser tools -> browser-driver (the same page the user is looking at)
 //   context/action-> state the renderer publishes, and the shared action table
 
+const fs = require('node:fs')
+const path = require('node:path')
 const fsService = require('./fs-service.cjs')
 const browserDriver = require('./browser-driver.cjs')
 const pluginHost = require('./plugin-host.cjs')
+// 知识层的两个模块是纯 Node、不含 electron 依赖，所以能直接在这里复用：
+// MCP 工具面只做参数校验与错误翻译，真正的读写逻辑全在 folder-core 里。
+const eventsLog = require('./events-log.cjs')
+const folderCore = require('./folder-core.cjs')
 
 /** Set by main.cjs from the renderer's published state. */
 let contextProvider = () => ({})
@@ -42,6 +48,39 @@ function failure(message) {
   return { content: [{ type: 'text', text: message }], isError: true }
 }
 
+/** 知识库的磁盘标志：schema_version 在，库就算建好了。 */
+// 为什么不问 folder-core 要 isInitialized：那是能力层内部状态的判断，没有导出；
+// 而 schema_version 是写进文件夹的公开契约（版本迁移也认它），直接探测它比绕道
+// 引一个未导出函数更稳，也不会因为能力层重构而静默失配。
+const KNOWLEDGE_SCHEMA_FILE = 'schema_version'
+
+function isKnowledgeInitialized(folder) {
+  return fs.existsSync(path.join(folder, eventsLog.FOLDER_DIR, KNOWLEDGE_SCHEMA_FILE))
+}
+
+/**
+ * 校验 MCP 客户端传来的目录参数。
+ *
+ * 外部进程不能因为"这只是本地知识库工具"就绕过 allowlist：知识层能写到哪里，必须
+ * 和界面里能浏览到哪里一致，否则任何一个连上的客户端都能借它往任意路径落文件。
+ *
+ * 绝对路径单独先查：相对路径随进程 cwd 漂移，同一个调用在两次运行里会写到不同
+ * 位置，出问题时根本无从复现。
+ */
+function resolveFolderArg(raw) {
+  const value = String(raw ?? '').trim()
+  if (!value) return { ok: false, error: '需要文件夹的绝对路径（path）' }
+  if (!path.isAbsolute(value)) return { ok: false, error: `文件夹必须是绝对路径：${value}` }
+  const safe = fsService.resolveSafe(value)
+  if (!safe.ok) return { ok: false, error: safe.reason ?? '路径不在允许浏览的根目录内' }
+  return { ok: true, path: safe.path }
+}
+
+/** 未建库时给调用方的同一句话，避免 status / search 各说各的。 */
+function notInitializedMessage(folder) {
+  return `文件夹 ${folder} 还没有知识库（缺少 .folder/${KNOWLEDGE_SCHEMA_FILE}）。调用 weave_folder_init 即可创建；它只在本机建索引，不依赖任何 AI 产品。`
+}
+
 const TOOLS = [
   {
     name: 'weave_get_context',
@@ -67,6 +106,73 @@ const TOOLS = [
         path: { type: 'string', description: '绝对路径' },
         limit: { type: 'number', description: '最多返回字节数，默认 200000' },
       },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_folder_init',
+    description:
+      '为一个文件夹建立自带的本地知识库（在该文件夹内写 .folder/：事件日志、schema 版本、投影缓存）。这是文件夹自带的索引，不依赖任何 AI 产品：建完以后任何 MCP 客户端都能读它，卸载 Weave 也不会丢。路径必须是绝对路径且落在允许浏览的根目录内。',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: '文件夹的绝对路径' } },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_folder_status',
+    description:
+      '查询一个文件夹自带知识库的状态：是否已建库、schema 版本、日志头 seq、Merkle 根、各类事件计数。这是文件夹自带的索引，不依赖任何 AI 产品。数据全部现场从事件日志重算，不是读缓存。未建库时返回 initialized:false 和提示，不报错。',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: '文件夹的绝对路径' } },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_folder_record',
+    description:
+      '往文件夹自带的知识库追加一条事件（如 file.created / file.updated / file.deleted / file.moved，或你自己的业务事件类型）。这是文件夹自带的索引，不依赖任何 AI 产品。事件进哈希链，事后可校验有没有被改过。目录未建库时会自动建库。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件夹的绝对路径' },
+        type: { type: 'string', description: '事件类型，例如 file.created' },
+        payload: {
+          type: 'object',
+          description: '事件内容对象，原样进哈希；file.* 事件常用 { path, size, mtime }',
+          additionalProperties: true,
+        },
+      },
+      required: ['path', 'type'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_folder_search',
+    description:
+      '在文件夹自带的知识库里按路径子串检索（大小写不敏感）。这是文件夹自带的索引，不依赖任何 AI 产品，也不联网。默认过滤已删除项（tombstone），includeDeleted:true 可以看到历史。检索读的是投影缓存，缓存只由"通过链校验的重建"写出；要确认历史没被改过，用 weave_folder_verify。未建库时返回空结果和提示，不报错。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件夹的绝对路径' },
+        query: { type: 'string', description: '检索词（匹配文件路径子串）' },
+        includeDeleted: { type: 'boolean', description: '是否包含已删除项的 tombstone，默认 false' },
+      },
+      required: ['path', 'query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_folder_verify',
+    description:
+      '校验文件夹知识库的事件哈希链：返回 ok、事件数、日志头 seq 与 Merkle 根；断裂时给出 brokenAt（第几条）与 reason（unparsable / shape / seq / payloadHash / prevHash）。这是文件夹自带的索引，不依赖任何 AI 产品：纯本地算法，不需要密钥、不联网，用来发现历史被人改过或被截断。',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: '文件夹的绝对路径' } },
       required: ['path'],
       additionalProperties: false,
     },
@@ -297,6 +403,178 @@ async function dispatchInner(name, args) {
       return text(result.text ?? '')
     }
 
+    /* ---- 文件夹知识库域 -------------------------------------------------
+     * 所有路径先过 resolveFolderArg（绝对路径 + allowlist），再交给
+     * folder-core / events-log。这里不重新实现哈希链或投影：知识层的正确性
+     * 只该有一个出处，工具层只负责把异常翻译成调用方能读懂的答复。
+     * ------------------------------------------------------------------ */
+
+    case 'weave_folder_init': {
+      const target = resolveFolderArg(input.path)
+      if (!target.ok) return failure(target.error)
+
+      // 只给真实存在的目录建库：外部客户端把路径写错一个字母就凭空造出一串
+      // 目录，比直接报错难收拾得多。
+      if (!fs.existsSync(target.path)) return failure(`目录不存在：${target.path}`)
+      if (!fs.statSync(target.path).isDirectory()) return failure(`不是目录：${target.path}`)
+
+      const result = folderCore.initFolder(target.path)
+      return text({
+        ok: true,
+        folder: result.folder,
+        schemaVersion: result.schemaVersion,
+        created: result.created,
+        headSeq: result.headSeq,
+        merkleRoot: result.merkleRoot,
+        note: '知识库写在文件夹内的 .folder/。它是这个文件夹自带的索引，不依赖任何 AI 产品。',
+      })
+    }
+
+    case 'weave_folder_status': {
+      const target = resolveFolderArg(input.path)
+      if (!target.ok) return failure(target.error)
+
+      if (!isKnowledgeInitialized(target.path)) {
+        // 未建库是正常状态而不是错误：调用方（尤其是自动化的 AI 客户端）需要
+        // 一个能直接读的答案，而不是一条异常。
+        return text({
+          folder: target.path,
+          initialized: false,
+          schemaVersion: null,
+          headSeq: 0,
+          merkleRoot: eventsLog.ZERO_HASH,
+          counts: { created: 0, updated: 0, deleted: 0, moved: 0, other: 0, total: 0, live: 0 },
+          message: notInitializedMessage(target.path),
+        })
+      }
+
+      try {
+        const state = folderCore.folderState(target.path)
+        return text({ folder: target.path, initialized: true, ok: true, ...state })
+      } catch (error) {
+        // 链断了也要回答"现在是什么状况"：告诉调用方断在哪，比抛一个笼统的
+        // 错误、让人以为路径写错更有用。ok:false 明确表示状态不可信。
+        return text({
+          folder: target.path,
+          initialized: true,
+          ok: false,
+          brokenAt: error.brokenAt ?? null,
+          reason: error.reason ?? 'unknown',
+          message: error.message,
+        })
+      }
+    }
+
+    case 'weave_folder_record': {
+      const target = resolveFolderArg(input.path)
+      if (!target.ok) return failure(target.error)
+
+      const type = String(input.type ?? '').trim()
+      if (!type) return failure('需要事件类型（type），例如 file.created')
+
+      // payload 必须是对象：哈希链对 JSON 序列化结果求哈希，标量会让不同调用
+      // 产生难以预料的序列化差异。
+      const payload =
+        input.payload && typeof input.payload === 'object' && !Array.isArray(input.payload)
+          ? input.payload
+          : {}
+
+      let event
+      try {
+        event = folderCore.recordEvent(target.path, type, payload)
+      } catch (error) {
+        // folder-core 负责"事件能落地"（读取失败、JSON 坏行都会在这里抛）；
+        // 链的完整性由 weave_folder_verify 负责，工具层不重复全量校验——
+        // 每次追加都扫一遍日志，日志一长就变成平方复杂度。
+        return failure(`写入失败：${error.message}`)
+      }
+
+      return text({
+        ok: true,
+        folder: target.path,
+        event: {
+          seq: event.seq,
+          at: event.at,
+          type: event.type,
+          payloadHash: event.payloadHash,
+          prevHash: event.prevHash,
+        },
+      })
+    }
+
+    case 'weave_folder_search': {
+      const target = resolveFolderArg(input.path)
+      if (!target.ok) return failure(target.error)
+
+      const query = String(input.query ?? '').trim()
+      if (!query) return failure('需要检索词（query）')
+
+      if (!isKnowledgeInitialized(target.path)) {
+        return text({
+          folder: target.path,
+          initialized: false,
+          query,
+          includeDeleted: false,
+          count: 0,
+          results: [],
+          message: notInitializedMessage(target.path),
+        })
+      }
+
+      const includeDeleted = input.includeDeleted === true
+      let results
+      try {
+        results = folderCore.searchFiles(target.path, query, { includeDeleted })
+      } catch (error) {
+        // 检索要读投影，而重建投影的前提是链可信；链坏了就明确失败，不给
+        // 一份可能已被篡改"洗白"的结果。
+        return failure(`检索失败：${error.message}`)
+      }
+
+      return text({
+        folder: target.path,
+        initialized: true,
+        query,
+        includeDeleted,
+        count: results.length,
+        // 工具结果要有上限：一次 MCP 调用不该把几万条路径塞进模型上下文。
+        results: results.slice(0, 200),
+      })
+    }
+
+    case 'weave_folder_verify': {
+      const target = resolveFolderArg(input.path)
+      if (!target.ok) return failure(target.error)
+
+      if (!isKnowledgeInitialized(target.path)) {
+        return text({
+          folder: target.path,
+          initialized: false,
+          ok: true,
+          count: 0,
+          headSeq: 0,
+          merkleRoot: eventsLog.ZERO_HASH,
+          message: '尚未建库，没有事件日志可校验。',
+        })
+      }
+
+      const report = eventsLog.verify(target.path)
+      return text({
+        folder: target.path,
+        initialized: true,
+        ok: report.ok,
+        count: report.count,
+        headSeq: report.headSeq,
+        merkleRoot: report.merkleRoot,
+        ...(report.ok
+          ? {}
+          : { brokenAt: report.brokenAt, reason: report.reason, detail: report.detail ?? null }),
+        note: report.ok
+          ? '哈希链完整：每条事件的 payload 与链接都对得上。'
+          : `第 ${report.brokenAt} 条事件与链对不上：历史被改过或被截断，状态不可信。`,
+      })
+    }
+
     case 'weave_browser_open': {
       const paneId = resolvePane(input)
       if (!paneId) return failure('没有可用的网站窗格，请先在 Weave 里打开一个网页窗格')
@@ -453,6 +731,10 @@ async function dispatchInner(name, args) {
           'weave_get_context',
           'weave_list_dir',
           'weave_read_file',
+          // 知识库里只有读操作不需要确认；init / record 会写文件夹，不在此列。
+          'weave_folder_status',
+          'weave_folder_search',
+          'weave_folder_verify',
           'weave_browser_snapshot',
           'weave_browser_extract',
           'weave_browser_table',

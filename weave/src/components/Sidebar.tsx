@@ -13,6 +13,8 @@ export interface SidebarItem {
   active?: boolean
   /** Tooltip; falls back to the label. */
   title?: string
+  /** Absolute path this item points at, when it is a drop target. */
+  dropPath?: string
   onClick?: () => void
 }
 
@@ -39,6 +41,8 @@ export interface SidebarProps {
   /** Advance expanded -> rail -> hidden. Omit to make the toggle inert. */
   onCycleState?: () => void
   onSearch?: () => void
+  /** A file dropped on a specific sidebar item: (itemId, payload). */
+  onItemDrop?: (item: SidebarItem, payload: string[]) => void
   /** Staging area at the bottom: receives the paths or text dropped on it. */
   onStagingDrop?: (payload: string[]) => void
   stagingLabel?: string
@@ -225,6 +229,7 @@ export default function Sidebar({
   onToggleGroup,
   onCycleState,
   onSearch,
+  onItemDrop,
   onStagingDrop,
   stagingLabel = '暂存区 — 拖文件到这里',
 }: SidebarProps) {
@@ -345,21 +350,47 @@ export default function Sidebar({
 
               {open && group.items.length > 0 && (
                 <div className="shell-sgroup__body">
-                  {group.items.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`shell-item${item.active ? ' shell-item--active' : ''}`}
-                      aria-label={item.label}
-                      aria-current={item.active ? 'page' : undefined}
-                      title={item.title ?? item.label}
-                      onClick={item.onClick}
-                    >
-                      <span className="shell-item__icon">{item.icon}</span>
-                      <span className="shell-item__label">{item.label}</span>
-                      {item.count !== undefined && <span className="shell-item__count">{item.count}</span>}
-                    </button>
-                  ))}
+                  {group.items.map((item) => {
+                    // Every item that points at a folder is a drop target, so a
+                    // file can be moved into a sidebar folder without opening
+                    // the destination first.
+                    const dropProps = onItemDrop
+                      ? {
+                          onDragOver: (event: DragEvent<HTMLButtonElement>) => {
+                            if (!event.dataTransfer.types.includes(WEAVE_DRAG_MIME)) return
+                            event.preventDefault()
+                            event.stopPropagation()
+                            event.dataTransfer.dropEffect = 'move'
+                          },
+                          onDrop: (event: DragEvent<HTMLButtonElement>) => {
+                            if (!event.dataTransfer.types.includes(WEAVE_DRAG_MIME)) return
+                            event.preventDefault()
+                            event.stopPropagation()
+                            const raw = event.dataTransfer.getData(WEAVE_DRAG_MIME)
+                            if (!raw) return
+                            onItemDrop(item, [raw])
+                          },
+                        }
+                      : {}
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`shell-item${item.active ? ' shell-item--active' : ''}`}
+                        aria-label={item.label}
+                        aria-current={item.active ? 'page' : undefined}
+                        title={item.title ?? item.label}
+                        onClick={item.onClick}
+                        {...dropProps}
+                      >
+                        <span className="shell-item__icon">{item.icon}</span>
+                        <span className="shell-item__label">{item.label}</span>
+                        {item.count !== undefined && (
+                          <span className="shell-item__count">{item.count}</span>
+                        )}
+                      </button>
+                    )
+                  })}
                 </div>
               )}
             </div>
