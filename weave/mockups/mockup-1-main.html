@@ -16,6 +16,7 @@
   <a href="mockup-3-assistant.html">3 助手浮层</a>
   <a href="mockup-4-search.html">4 搜索结果</a>
   <a href="mockup-5-settings.html">5 设置</a>
+  <a href="mockup-6-sidebar.html">6 侧栏形态</a>
 </nav>
 
 <div class="app">
@@ -44,58 +45,96 @@
 
   <div class="body">
     <!-- 侧栏 -->
+    <!-- 侧栏：分组可折叠 / 可加项 / 插件分组 / 底部暂存区 -->
     <aside class="sidebar">
-      <div class="sidebar__group">快速访问</div>
-      <button class="sidebar__item sidebar__item--active">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12M2 5.5v7a1 1 0 001 1h10a1 1 0 001-1v-7"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4a1 1 0 011 1"/></svg>
-        项目 A
-        <span class="sidebar__count">128</span>
-      </button>
-      <button class="sidebar__item">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12M2 5.5v7a1 1 0 001 1h10a1 1 0 001-1v-7"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4a1 1 0 011 1"/></svg>
-        素材
-        <span class="sidebar__count">2.1k</span>
-      </button>
-      <button class="sidebar__item">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12"/></svg>
-        云端文档
-      </button>
+      <div class="sidebar__top">
+        <button class="iconbtn" style="width:22px;height:22px" title="折叠侧栏">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 3L4 8l5 5"/></svg>
+        </button>
+        <div class="sbsearch">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="width:12px;height:12px"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+          搜索
+        </div>
+      </div>
 
-      <div class="sidebar__group">此电脑</div>
-      <button class="sidebar__item">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2"/></svg>
-        oleen
-      </button>
-      <button class="sidebar__item">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="4" width="12" height="8" rx="1.2"/><circle cx="8" cy="8" r="1.6"/></svg>
-        C:
-      </button>
-      <button class="sidebar__item">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="4" width="12" height="8" rx="1.2"/><circle cx="8" cy="8" r="1.6"/></svg>
-        D:
-      </button>
+      <div class="sidebar__scroll">
+        <div class="sgroup">
+          <div class="sgroup__head">
+            <svg class="sgroup__chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>
+            <span class="sgroup__title">收藏</span>
+          </div>
+          <div class="sgroup__body">
+            <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.2 4.4 13l.7-4L2.2 6.3l4-.6z"/></svg><span>星标</span><span class="sidebar__count">12</span></button>
+          </div>
+        </div>
 
-      <div class="sidebar__group">工作区</div>
-      <button class="sidebar__item">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2.5 4.5h4l1.2 1.6h5.8v6.4H2.5z"/></svg>
-        素材 → 项目 → 交付
-      </button>
-      <button class="sidebar__item">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2.5 4.5h4l1.2 1.6h5.8v6.4H2.5z"/></svg>
-        写稿环境
-      </button>
+        <div class="sgroup">
+          <div class="sgroup__head">
+            <svg class="sgroup__chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>
+            <span class="sgroup__title">快速访问</span>
+            <span class="sgroup__count">3</span>
+            <button class="sgroup__add">+</button>
+          </div>
+          <div class="sgroup__body">
+            <button class="sidebar__item sidebar__item--active"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg><span>项目 A</span><span class="sidebar__count">128</span></button>
+            <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg><span>素材</span><span class="sidebar__count">2.1k</span></button>
+            <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/></svg><span>云端文档</span></button>
+          </div>
+        </div>
 
-      <div class="sidebar__group">标签</div>
-      <button class="sidebar__item">
-        <span style="width:7px;height:7px;border-radius:50%;background:#4c8dff;flex-shrink:0"></span>
-        待整理
-        <span class="sidebar__count">37</span>
-      </button>
-      <button class="sidebar__item">
-        <span style="width:7px;height:7px;border-radius:50%;background:#4ec97f;flex-shrink:0"></span>
-        已定稿
-        <span class="sidebar__count">64</span>
-      </button>
+        <div class="sgroup">
+          <div class="sgroup__head">
+            <svg class="sgroup__chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>
+            <span class="sgroup__title">工作区</span>
+            <span class="sgroup__count">2</span>
+            <button class="sgroup__add">+</button>
+          </div>
+          <div class="sgroup__body">
+            <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6 3v10"/></svg><span>素材→项目→交付</span></button>
+            <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6 3v10"/></svg><span>写稿环境</span></button>
+          </div>
+        </div>
+
+        <div class="sgroup">
+          <div class="sgroup__head">
+            <svg class="sgroup__chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>
+            <span class="sgroup__title">标签</span>
+            <span class="sgroup__count">2</span>
+            <button class="sgroup__add">+</button>
+          </div>
+          <div class="sgroup__body">
+            <button class="sidebar__item"><span style="width:7px;height:7px;border-radius:50%;background:#4c8dff;flex-shrink:0"></span><span>待整理</span><span class="sidebar__count">37</span></button>
+            <button class="sidebar__item"><span style="width:7px;height:7px;border-radius:50%;background:#4ec97f;flex-shrink:0"></span><span>已定稿</span><span class="sidebar__count">64</span></button>
+          </div>
+        </div>
+
+        <div class="sgroup sgroup--plugin">
+          <div class="sgroup__head">
+            <svg class="sgroup__chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>
+            <span class="sgroup__title">CSV 工具</span>
+          </div>
+          <div class="sgroup__body">
+            <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3.5" width="11" height="9" rx="1.2"/><path d="M2.5 7h11M6.5 7v5.5"/></svg><span>汇总表</span></button>
+            <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 12V5M8 12V3M12 12V8"/></svg><span>趋势图</span></button>
+          </div>
+        </div>
+
+        <div class="sgroup">
+          <div class="sgroup__head">
+            <svg class="sgroup__chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>
+            <span class="sgroup__title">此电脑</span>
+          </div>
+          <div class="sgroup__body">
+            <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2"/></svg><span>oleen</span></button>
+            <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="4" width="12" height="8" rx="1.2"/><circle cx="8" cy="8" r="1.6"/></svg><span>D:</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="staging">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 10.5V13a1 1 0 001 1h10a1 1 0 001-1v-2.5"/><path d="M8 2v8M5 7l3 3 3-3"/></svg>
+        <span>暂存区 — 拖文件到这里</span>
+      </div>
     </aside>
 
     <!-- 主区 -->
@@ -282,12 +321,16 @@
       </div>
 
       <div class="statusbar">
+        <button class="ai-entry" title="打开助手 (Ctrl+J)">
+          <span class="ai-entry__dot">D</span>
+          DSH
+        </button>
         <span>10 项 · 选中 1 项</span>
         <span>842 KB</span>
         <div class="statusbar__right">
           <span><span class="dot"></span>知识库已索引</span>
           <span><span class="dot dot--warn"></span>1 个站点待预热</span>
-          <span>DSH 已连接</span>
+          <span>Ctrl+J 助手</span>
         </div>
       </div>
     </div>
@@ -295,7 +338,7 @@
 </div>
 
 <!-- 左下角助手浮层 -->
-<div class="assistant">
+<!-- 助手入口在状态栏左侧，见下 --><div class="assistant" style="display:none">
   <div class="assistant__head">
     <div class="assistant__avatar">D</div>
     <div>

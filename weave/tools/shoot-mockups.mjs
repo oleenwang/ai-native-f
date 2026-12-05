@@ -17,6 +17,7 @@ const PAGES = [
   ['mockup-3-assistant.html', 'mockup-3-assistant'],
   ['mockup-4-search.html', 'mockup-4-search'],
   ['mockup-5-settings.html', 'mockup-5-settings'],
+  ['mockup-6-sidebar.html', 'mockup-6-sidebar'],
 ]
 
 const toUrl = (file) => 'file:///' + path.join(mockupDir, file).split(path.sep).join('/')

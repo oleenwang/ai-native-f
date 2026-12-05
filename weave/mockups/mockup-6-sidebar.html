@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Weave — 侧栏形态（展开 / 图标栏 / 隐藏）</title>
+<link rel="stylesheet" href="_shared.css" />
+<style>
+  .demo { display: flex; flex-direction: column; gap: 18px; padding: 18px 20px 40px; overflow-y: auto; }
+  .demo__h { font-size: 13px; color: var(--text); margin: 0 0 2px; }
+  .demo__d { font-size: 11.5px; color: var(--text-faint); margin: 0 0 10px; line-height: 1.6; }
+  .frame {
+    display: flex; height: 360px; border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg); overflow: hidden; background: var(--bg);
+  }
+  .frame__main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .frame__content { flex: 1; padding: 12px 14px; overflow: hidden; }
+  .frame__bar {
+    display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+    border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--text-faint);
+  }
+  .fake-row { height: 26px; display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: 12px; }
+  .fake-row svg { width: 14px; height: 14px; }
+  .badge-note {
+    display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 8px;
+    border: 1px solid var(--accent-dim); color: var(--accent); background: var(--accent-soft);
+    margin-left: 6px; vertical-align: 1px;
+  }
+</style>
+</head>
+<body>
+<nav class="mocknav">
+  <a href="mockup-1-main.html">1 主界面</a>
+  <a href="mockup-2-views.html">2 五种视图</a>
+  <a href="mockup-3-assistant.html">3 助手浮层</a>
+  <a href="mockup-4-search.html">4 搜索结果</a>
+  <a href="mockup-5-settings.html">5 设置</a>
+  <a href="mockup-6-sidebar.html" class="on">6 侧栏形态</a>
+</nav>
+
+<div class="demo">
+  <div>
+    <h2 class="demo__h">侧栏三种状态 <span class="badge-note">Pulse 有，我之前漏了</span></h2>
+    <p class="demo__d">
+      侧栏是插件的主要挂载点之一：插件可以加分组、加图标、加底部工具。
+      三种状态之间切换由左侧顶部按钮控制，状态随工作区记忆。
+    </p>
+  </div>
+
+  <!-- 状态 1：展开 -->
+  <div>
+    <h3 class="demo__h">① 展开（208px）—— 默认</h3>
+    <p class="demo__d">分组可折叠；每组右侧 <b>+</b> 是"添加到这里"；带"插件"标记的是插件贡献的分组。</p>
+    <div class="frame">
+      <aside class="sidebar">
+        <div class="sidebar__top">
+          <button class="iconbtn" style="width:22px;height:22px">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 3L4 8l5 5"/></svg>
+          </button>
+          <div class="sbsearch">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="width:12px;height:12px"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+            搜索
+          </div>
+        </div>
+        <div class="sidebar__scroll">
+          <div class="sgroup">
+            <div class="sgroup__head">
+              <svg class="sgroup__chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>
+              <span class="sgroup__title">收藏</span>
+            </div>
+            <div class="sgroup__body">
+              <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.2 4.4 13l.7-4L2.2 6.3l4-.6z"/></svg><span>星标</span><span class="sidebar__count">12</span></button>
+            </div>
+          </div>
+
+          <div class="sgroup">
+            <div class="sgroup__head">
+              <svg class="sgroup__chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>
+              <span class="sgroup__title">快速访问</span>
+              <span class="sgroup__count">3</span>
+              <button class="sgroup__add">+</button>
+            </div>
+            <div class="sgroup__body">
+              <button class="sidebar__item sidebar__item--active"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg><span>项目 A</span><span class="sidebar__count">128</span></button>
+              <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg><span>素材</span><span class="sidebar__count">2.1k</span></button>
+              <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/></svg><span>云端文档</span></button>
+            </div>
+          </div>
+
+          <div class="sgroup">
+            <div class="sgroup__head">
+              <svg class="sgroup__chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>
+              <span class="sgroup__title">工作区</span>
+              <span class="sgroup__count">2</span>
+              <button class="sgroup__add">+</button>
+            </div>
+            <div class="sgroup__body">
+              <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6 3v10"/></svg><span>素材→项目→交付</span></button>
+              <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6 3v10"/></svg><span>写稿环境</span></button>
+            </div>
+          </div>
+
+          <div class="sgroup">
+            <div class="sgroup__head">
+              <svg class="sgroup__chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>
+              <span class="sgroup__title">标签</span>
+              <span class="sgroup__count">2</span>
+              <button class="sgroup__add">+</button>
+            </div>
+            <div class="sgroup__body">
+              <button class="sidebar__item"><span style="width:7px;height:7px;border-radius:50%;background:#4c8dff;flex-shrink:0"></span><span>待整理</span><span class="sidebar__count">37</span></button>
+              <button class="sidebar__item"><span style="width:7px;height:7px;border-radius:50%;background:#4ec97f;flex-shrink:0"></span><span>已定稿</span><span class="sidebar__count">64</span></button>
+            </div>
+          </div>
+
+          <!-- 插件分组 -->
+          <div class="sgroup sgroup--plugin">
+            <div class="sgroup__head">
+              <svg class="sgroup__chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>
+              <span class="sgroup__title">CSV 工具</span>
+            </div>
+            <div class="sgroup__body">
+              <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3.5" width="11" height="9" rx="1.2"/><path d="M2.5 7h11M6.5 7v5.5"/></svg><span>汇总表</span></button>
+              <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 12V5M8 12V3M12 12V8"/></svg><span>趋势图</span></button>
+            </div>
+          </div>
+
+          <div class="sgroup">
+            <div class="sgroup__head">
+              <svg class="sgroup__chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>
+              <span class="sgroup__title">此电脑</span>
+            </div>
+            <div class="sgroup__body">
+              <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2"/></svg><span>oleen</span></button>
+              <button class="sidebar__item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="4" width="12" height="8" rx="1.2"/><circle cx="8" cy="8" r="1.6"/></svg><span>D:</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="staging">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 10.5V13a1 1 0 001 1h10a1 1 0 001-1v-2.5"/><path d="M8 2v8M5 7l3 3 3-3"/></svg>
+          <span>暂存区 — 拖文件到这里</span>
+        </div>
+      </aside>
+      <div class="frame__main">
+        <div class="frame__bar">
+          <span>D: › work › 项目 A</span>
+        </div>
+        <div class="frame__content">
+          <div class="fake-row"><svg class="ico-dir" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/></svg>设计稿</div>
+          <div class="fake-row"><svg class="ico-doc" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 2h5l3 3v9H4z"/></svg>交互说明.md</div>
+          <div class="fake-row"><svg class="ico-img" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.5"/></svg>首页-暗色.png</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 状态 2：图标栏 -->
+  <div>
+    <h3 class="demo__h">② 图标栏（46px）—— 助手展开时自动切到这个</h3>
+    <p class="demo__d">
+      每个分组变成一组图标，悬停显示名称。插件图标也在这里出现 —— 这是"侧栏可加载插件"的关键形态。
+    </p>
+    <div class="frame">
+      <aside class="sidebar sidebar--rail">
+        <div class="sidebar__top">
+          <button class="iconbtn" style="width:22px;height:22px">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 3l5 5-5 5"/></svg>
+          </button>
+        </div>
+        <div class="sidebar__scroll">
+          <div class="sgroup">
+            <button class="sidebar__item" title="星标"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.2 4.4 13l.7-4L2.2 6.3l4-.6z"/></svg></button>
+          </div>
+          <div class="sgroup">
+            <button class="sidebar__item sidebar__item--active" title="项目 A"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/><path d="M2 5.5l1.6-2.2h3.2l1.2 1.4h4.4"/></svg></button>
+            <button class="sidebar__item" title="素材"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.5" cy="6.5" r="1.2"/></svg></button>
+            <button class="sidebar__item" title="云端文档"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/></svg></button>
+          </div>
+          <div class="sgroup">
+            <button class="sidebar__item" title="工作区"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6 3v10"/></svg></button>
+          </div>
+          <div class="sgroup">
+            <button class="sidebar__item" title="标签"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2.5 8.5V3h5.5l5 5-5.5 5.5z"/><circle cx="5.5" cy="6" r="1"/></svg></button>
+          </div>
+          <div class="sgroup sgroup--plugin">
+            <button class="sidebar__item" title="CSV 汇总（插件）"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2.5" y="3.5" width="11" height="9" rx="1.2"/><path d="M2.5 7h11M6.5 7v5.5"/></svg></button>
+            <button class="sidebar__item" title="趋势图（插件）"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 12V5M8 12V3M12 12V8"/></svg></button>
+          </div>
+          <div class="sgroup">
+            <button class="sidebar__item" title="此电脑"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="4" width="12" height="8" rx="1.2"/><circle cx="8" cy="8" r="1.6"/></svg></button>
+          </div>
+        </div>
+        <div class="staging" title="暂存区">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 10.5V13a1 1 0 001 1h10a1 1 0 001-1v-2.5"/><path d="M8 2v8M5 7l3 3 3-3"/></svg>
+        </div>
+      </aside>
+      <div class="frame__main">
+        <div class="frame__bar"><span>侧栏折叠后，主区获得 162px 额外宽度</span></div>
+        <div class="frame__content">
+          <div class="fake-row"><svg class="ico-dir" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/></svg>设计稿</div>
+          <div class="fake-row"><svg class="ico-doc" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 2h5l3 3v9H4z"/></svg>交互说明.md</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 状态 3：隐藏 -->
+  <div>
+    <h3 class="demo__h">③ 完全隐藏 —— 鼠标移到左边缘才出现</h3>
+    <p class="demo__d">适合小屏或专注浏览。状态随工作区记忆，不会每次重开都恢复成展开。</p>
+    <div class="frame">
+      <div class="frame__main" style="position:relative">
+        <div class="frame__bar"><span>D: › work › 项目 A</span><span style="margin-left:auto">鼠标移到左边缘 → 侧栏滑出</span></div>
+        <div class="frame__content">
+          <div class="fake-row"><svg class="ico-dir" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 5.5h12v7a1 1 0 01-1 1H3a1 1 0 01-1-1v-7z"/></svg>设计稿</div>
+          <div class="fake-row"><svg class="ico-doc" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 2h5l3 3v9H4z"/></svg>交互说明.md</div>
+          <div class="fake-row"><svg class="ico-img" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="3" width="12" height="10" rx="1.5"/></svg>首页-暗色.png</div>
+        </div>
+        <div style="position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent);opacity:.5"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 插件挂载点说明 -->
+  <div>
+    <h3 class="demo__h">插件在侧栏的三个挂载点</h3>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:8px">
+      <div class="card" style="background:var(--bg-panel);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px">
+        <div style="font-size:12px;color:var(--text);margin-bottom:6px">① 分组</div>
+        <div style="font-size:11.5px;color:var(--text-faint);line-height:1.7">
+          插件声明一个分组，里面可以有若干条目。带"插件"标记，用户可以单独折叠或隐藏。
+        </div>
+      </div>
+      <div class="card" style="background:var(--bg-panel);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px">
+        <div style="font-size:12px;color:var(--text);margin-bottom:6px">② 图标</div>
+        <div style="font-size:11.5px;color:var(--text-faint);line-height:1.7">
+          插件提供一个图标，折叠成图标栏时仍然可见 —— 这是"侧栏可加载插件"最有用的形态。
+        </div>
+      </div>
+      <div class="card" style="background:var(--bg-panel);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px">
+        <div style="font-size:12px;color:var(--text);margin-bottom:6px">③ 底部工具</div>
+        <div style="font-size:11.5px;color:var(--text-faint);line-height:1.7">
+          暂存区上方的固定区域，插件可以放一个状态灯或快捷入口。
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
