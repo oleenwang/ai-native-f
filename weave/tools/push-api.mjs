@@ -69,6 +69,19 @@ async function main() {
   const { owner, repo } = splitRepo()
   console.log(`repo: ${owner}/${repo}`)
 
+  // This tool uploads file contents from disk but builds the tree from git's
+  // view of the delta. With uncommitted changes the two disagree, and the push
+  // would silently publish work-in-progress while claiming to push HEAD.
+  // Refuse instead.
+  const dirty = git(['status', '--porcelain'])
+  if (dirty) {
+    console.error('工作区有未提交的改动，push-api 会推送与 HEAD 不一致的内容，已中止。')
+    console.error('先提交（git add -A && git commit），再重试。')
+    console.error('---')
+    console.error(dirty.split('\n').slice(0, 10).join('\n'))
+    process.exit(1)
+  }
+
   const branch = git(['branch', '--show-current']) || 'main'
   const headSha = git(['rev-parse', 'HEAD'])
 
