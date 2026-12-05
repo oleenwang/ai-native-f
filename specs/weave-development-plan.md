@@ -32,9 +32,9 @@
 
 | 假设 | 影响 | 验证阶段 |
 |---|---|---|
-| Electron `<webview>` 可被 Playwright 附加 | 决定网站窗格与采集器能否合体 | **P0.1** |
+| ~~Electron `<webview>` 可被 Playwright 附加~~ | ~~决定网站窗格与采集器能否合体~~ | ✅ **P0.1 已验证：可合体** |
 | DSH 可作为 MCP Server 被外部连接 | 决定助手面板能否自绘 | **P0.2** |
-| `<webview>` 登录态可导出给 Playwright | 决定能否共用登录 | **P0.4** |
+| `<webview>` 登录态可导出给 Playwright | 决定能否共用登录 | P0.4（P0.1 后已简化：同一浏览器，无需导出） |
 
 ---
 
@@ -61,10 +61,19 @@
 
 ### P0 — 技术验证与地基（阻塞后续一切）
 
-- [ ] **P0.1** Electron `<webview>` 能否被 Playwright 附加
-  - 起最小 Electron 应用 + `<webview>`，尝试 `webContents.debugger.attach` 与 CDP 连接
-  - 验收：能给页面发 `Page.navigate` 并读回 `document.title`
-  - **若失败**：走 storageState 同步方案（已验证可行），网站窗格与采集器分开
+- [x] **P0.1** Electron `<webview>` 能否被 Playwright 附加 ✅ 2026-12-05 **结论：可行**
+  - 环境：Electron 45.6.1（内置 Chrome 156.0.8078.129）+ `webviewTag: true` + `--remote-debugging-port`
+  - **关键结论：网站窗格与采集器可以是同一个浏览器**（走"同源方案"，不走 storageState 兜底）
+  - 证据：
+    - CDP 目标清单里 guest 是独立 target：`webview  https://example.com/`
+    - 从中读取 `document.title` → `Example Domain`
+    - `Page.navigate` 到 example.org 后读回 `Example Domain|https://example.org/` ✅
+  - **重要限制**：Playwright 的 `connectOverCDP` **不**把 webview guest 暴露成 Page（只列出宿主窗口）。
+    因此 guest 必须走**原生 CDP 会话**驱动，Playwright 的高层 Locator/自动等待用不上，
+    这也意味着 `read_page` 语义快照要自己实现（本来就是自研）。
+  - **环境陷阱**：本 DSH 会话导出 `ELECTRON_RUN_AS_NODE=1`，会让 electron.exe 退化成普通 Node、
+    `require('electron')` 解析到 npm 包而报错。启动 Electron 时必须 `delete env.ELECTRON_RUN_AS_NODE`。
+  - 复用物：`weave/tools/spike-webview/`（main.cjs + index.html + probe.mjs）、`tools/install-electron.mjs`
 - [ ] **P0.2** DSH 能否作为 MCP Server 被外部连接
   - 检查 DSH 是否有 server 侧能力；若无，评估 `api-remotes` 自绘方案
   - 验收：外部进程能连上并拿到会话列表

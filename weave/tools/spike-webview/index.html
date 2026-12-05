@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Weave webview spike</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #14161a; }
+      webview { width: 100%; height: 100%; display: inline-flex; }
+    </style>
+  </head>
+  <body>
+    <webview id="view" src="https://example.com/" allowpopups></webview>
+    <script>
+      // The query carries the URL the probe wants loaded.
+      const target = new URLSearchParams(location.search).get('url')
+      const view = document.getElementById('view')
+      if (target) view.setAttribute('src', target)
+
+      // Surface guest lifecycle on the console so the probe can observe it.
+      view.addEventListener('did-finish-load', () => console.log('GUEST_LOADED'))
+      view.addEventListener('dom-ready', () => console.log('GUEST_DOM_READY'))
+      view.addEventListener('did-fail-load', (e) => console.log('GUEST_FAILED ' + e.errorDescription))
+    </script>
+  </body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "results": [
+    {
+      "name": "a webview guest target exists",
+      "ok": true,
+      "detail": "webview https://example.com/"
+    },
+    {
+      "name": "playwright connectOverCDP surfaces the webview guest",
+      "informational": true,
+      "detail": "no — drive the guest over a raw CDP session instead"
+    },
+    {
+      "name": "can read the guest document title",
+      "ok": true,
+      "detail": "Example Domain"
+    },
+    {
+      "name": "can navigate the guest and read back the new title",
+      "ok": true,
+      "detail": "Example Domain|https://example.org/"
+    }
+  ],
+  "at": "2026-12-05T06:23:14.703Z"
+}
