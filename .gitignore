@@ -18,6 +18,7 @@
 !/docs/
 !/specs/ai-native-fusion-*.md
 !/specs/pulse-*.md
+!/specs/nativefile-*.md
 
 # 依赖与构建产物
 weave/node_modules/
