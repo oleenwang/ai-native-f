@@ -85,7 +85,7 @@ export function FilePane({ pane }: { pane: PaneState }) {
 
   // Hover preview: a short dwell before the card appears, and it follows the
   // pointer so it never covers the row being read.
-  const [hover, setHover] = useState<{ name: string; x: number; y: number } | null>(null)
+  const [hover, setHover] = useState<{ name: string; path: string; x: number; y: number } | null>(null)
   const hoverTimer = useRef<number | null>(null)
 
   const clearHover = () => {
@@ -241,12 +241,15 @@ export function FilePane({ pane }: { pane: PaneState }) {
                 if (!previewable) return
                 if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current)
                 const name = entry.name
+                const entryPath = entry.path
                 hoverTimer.current = window.setTimeout(() => {
-                  setHover({ name, x: event.clientX + 16, y: event.clientY + 12 })
+                  setHover({ name, path: entryPath, x: event.clientX + 16, y: event.clientY + 12 })
                 }, 550)
               }}
               onMouseMove={(event) => {
-                if (hover) setHover({ name: hover.name, x: event.clientX + 16, y: event.clientY + 12 })
+                if (hover) {
+                  setHover({ name: hover.name, path: hover.path, x: event.clientX + 16, y: event.clientY + 12 })
+                }
               }}
               onMouseLeave={clearHover}
               title={entry.path}
@@ -272,7 +275,7 @@ export function FilePane({ pane }: { pane: PaneState }) {
           }}
         >
           <div className="hovercard__title">{hover.name}</div>
-          <FilePreview name={hover.name} compact onOpenWeb={(url) => store.openWeb(url)} />
+          <FilePreview name={hover.name} path={hover.path} compact onOpenWeb={(url) => store.openWeb(url)} />
         </div>
       )}
     </div>

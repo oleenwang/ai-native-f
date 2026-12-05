@@ -173,6 +173,41 @@ async function readText(target, limit = 200_000) {
   }
 }
 
+/** Read a file as base64 so the renderer can show images without file:// access. */
+const IMAGE_MIME = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon',
+  '.avif': 'image/avif',
+}
+
+async function readBinary(target, maxBytes = 12 * 1024 * 1024) {
+  const safe = resolveSafe(target)
+  if (!safe.ok) return { ok: false, error: safe.reason }
+
+  try {
+    const stat = await fsp.lstat(safe.path)
+    if (!stat.isFile()) return { ok: false, error: '不是普通文件' }
+    if (stat.size > maxBytes) return { ok: false, error: '文件过大，暂不预览' }
+
+    const data = await fsp.readFile(safe.path)
+    const ext = path.extname(safe.path).toLowerCase()
+    return {
+      ok: true,
+      path: safe.path,
+      size: stat.size,
+      base64: data.toString('base64'),
+      mime: IMAGE_MIME[ext] ?? 'application/octet-stream',
+    }
+  } catch (error) {
+    return { ok: false, error: error.message }
+  }
+}
+
 module.exports = {
   defaultRoots,
   setRoots,
@@ -180,6 +215,7 @@ module.exports = {
   listDirectory,
   statEntry,
   readText,
+  readBinary,
   resolveSafe,
   createFolder,
   renameEntry,

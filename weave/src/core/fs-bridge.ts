@@ -16,6 +16,10 @@ interface WeaveFsBridge {
   list(path: string): Promise<{ ok: boolean; path: string; entries: FileEntry[]; error?: string }>
   stat(path: string): Promise<{ ok: boolean; entry?: FileEntry; error?: string }>
   read(path: string, limit?: number): Promise<{ ok: boolean; text?: string; size?: number; error?: string }>
+  readBinary(
+    path: string,
+    max?: number,
+  ): Promise<{ ok: boolean; base64?: string; mime?: string; size?: number; error?: string }>
 }
 
 declare global {
@@ -95,6 +99,16 @@ export async function readTextFile(
     return { ok: false, error: '浏览器原型不读取真实文件' }
   }
   return window.weave!.fs.read(path)
+}
+
+/** Read a file as a data URL for image previews. */
+export async function readImageDataUrl(
+  path: string,
+): Promise<{ ok: boolean; dataUrl?: string; error?: string }> {
+  if (!isElectron()) return { ok: false, error: '浏览器原型不读取真实文件' }
+  const result = await window.weave!.fs.readBinary(path)
+  if (!result.ok || !result.base64) return { ok: false, error: result.error ?? '读取失败' }
+  return { ok: true, dataUrl: `data:${result.mime ?? 'application/octet-stream'};base64,${result.base64}` }
 }
 
 /** Suggested starting folders for the navigation tree. */

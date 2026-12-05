@@ -323,6 +323,74 @@ async function main() {
     check('undo reverses the create', write.undo2?.ok === true && write.undoRemovedFolder === true, write.undo2?.label ?? '')
     check('write outside the allowlist is refused', write.escape?.ok === false, write.escape?.error ?? '')
 
+    // --- P1.7: previews read the real file, not the mock ----------------
+    // A side-docked assistant makes the detail bar yield its space, and the
+    // previews live there. Hide the panel so the bar is guaranteed to mount;
+    // the assertion below runs after a selection, when it must exist.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if ((await page.locator('.assistant').count()) === 0) break
+      await page.keyboard.press('Control+j')
+      await page.waitForTimeout(700)
+    }
+
+    const previewDir = path.join(userData, 'preview-fixture')
+    fs.rmSync(previewDir, { recursive: true, force: true })
+    fs.mkdirSync(previewDir, { recursive: true })
+
+    fs.writeFileSync(
+      path.join(previewDir, 'notes.md'),
+      '# 真实文件预览\n\n这是从磁盘读取的 **Markdown**，不是原型数据。\n\n- 列表项\n',
+      'utf8',
+    )
+    // 1x1 transparent PNG.
+    fs.writeFileSync(
+      path.join(previewDir, 'pixel.png'),
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    )
+    fs.writeFileSync(path.join(previewDir, 'blob.bin'), Buffer.from([0, 1, 2, 3, 4, 5]))
+
+    await page.locator('.location__crumb', { hasText: '✎' }).first().click()
+    const previewInput = page.locator('.location__input').first()
+    await previewInput.fill(previewDir)
+    await previewInput.press('Enter')
+    await page.waitForTimeout(900)
+
+    await page.locator('.filerow', { hasText: 'notes.md' }).first().click()
+    await page.waitForTimeout(900)
+    check('detail bar mounts for a selection', (await page.locator('.detailbar').count()) > 0)
+    const mdHeading = await page.locator('.detailbar .preview__md h1').first().textContent().catch(() => null)
+    check(
+      'markdown preview renders real file content',
+      (mdHeading ?? '').includes('真实文件预览'),
+      `${mdHeading ?? 'none'}`,
+    )
+
+    await page.locator('.filerow', { hasText: 'pixel.png' }).first().click()
+    await page.waitForTimeout(1200)
+    const imageSrc = await page
+      .locator('.detailbar .preview__image img')
+      .first()
+      .getAttribute('src')
+      .catch(() => null)
+    check(
+      'image preview loads bytes from disk',
+      Boolean(imageSrc) && imageSrc.startsWith('data:image/png;base64,'),
+      (imageSrc ?? 'none').slice(0, 32),
+    )
+
+    await page.locator('.filerow', { hasText: 'blob.bin' }).first().click()
+    await page.waitForTimeout(700)
+    const binaryNote = await page.locator('.detailbar .preview__empty').first().textContent().catch(() => null)
+    check(
+      'unknown binary shows a clear non-preview state',
+      Boolean(binaryNote) && binaryNote.includes('不预览'),
+      (binaryNote ?? '').replace(/\s+/g, ' ').slice(0, 40),
+    )
+    await page.screenshot({ path: path.join(outDir, '22-real-preview.png') })
+
     // --- navigation guard: strictly last ---------------------------------
     // Assigning location.href leaves a pending navigation that blocks further
     // Playwright actions, so nothing may follow this check.

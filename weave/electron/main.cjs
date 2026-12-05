@@ -1,7 +1,7 @@
 // Weave Electron main process.
 //
 // Three-process layout:
-//   main      this file — window lifecycle, privileged decisions
+//   main      this file 鈥?window lifecycle, privileged decisions
 //   preload   a minimal contextBridge surface, nothing else
 //   renderer  the React app, built by Vite
 //
@@ -149,6 +149,7 @@ app.whenReady().then(() => {
   ipcMain.handle('weave:fs:trash', (_e, paths) => fsService.trashEntries(paths))
   ipcMain.handle('weave:fs:undo', () => fsService.undoLast())
   ipcMain.handle('weave:fs:undoDepth', () => fsService.undoDepth())
+  ipcMain.handle('weave:fs:readBinary', (_e, target, max) => fsService.readBinary(target, max))
 
   createWindow()
 

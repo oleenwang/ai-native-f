@@ -12,6 +12,8 @@ export interface MockFileContent {
   text?: string
   /** For `kind: 'image'`: an inline SVG the renderer can draw. */
   imageSvg?: string
+  /** For `kind: 'image'` read from disk: a ready-to-use data URL. */
+  dataUrl?: string
   language?: string
   size?: number
 }

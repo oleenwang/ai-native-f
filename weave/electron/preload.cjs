@@ -1,8 +1,7 @@
 // Weave preload: the only bridge between the sandboxed renderer and the host.
 //
 // Keep this surface deliberately tiny. Everything exposed here is reachable by
-// any script running in the renderer, so it must be a fixed, non-generic API —
-// never `ipcRenderer` itself, never a way to reach arbitrary paths or modules.
+// any script running in the renderer, so it must be a fixed, non-generic API 鈥?// never `ipcRenderer` itself, never a way to reach arbitrary paths or modules.
 //
 // The filesystem channels are narrow verbs, not a general "invoke this channel"
 // escape hatch, and the main process independently re-checks every path.
@@ -27,6 +26,7 @@ contextBridge.exposeInMainWorld('weave', {
     list: (path) => ipcRenderer.invoke('weave:fs:list', path),
     stat: (path) => ipcRenderer.invoke('weave:fs:stat', path),
     read: (path, limit) => ipcRenderer.invoke('weave:fs:read', path, limit),
+    readBinary: (path, max) => ipcRenderer.invoke('weave:fs:readBinary', path, max),
   },
 
   /** Mutating filesystem operations. The main process re-validates every path. */

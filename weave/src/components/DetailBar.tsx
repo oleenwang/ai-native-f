@@ -153,6 +153,7 @@ export default function DetailBar() {
           <div className="preview preview--detail">
             <FilePreview
               name={entry.name}
+              path={entry.path}
               onOpenWeb={(url) => store.openWeb(url)}
             />
           </div>

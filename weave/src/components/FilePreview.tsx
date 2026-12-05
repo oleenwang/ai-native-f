@@ -1,23 +1,100 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { readMockFile, urlFromShortcut, type MockFileContent } from '../mock/content'
+import { isElectron, readImageDataUrl, readTextFile } from '../core/fs-bridge'
 
 /**
  * File preview.
  *
- * Dispatches on the mock content kind rather than on the extension, so adding
- * a format means adding a renderer, not another `if (name.endsWith(...))`.
+ * Dispatches on a content kind rather than on the extension, so adding a format
+ * means adding a renderer.
+ *
+ * When a real `path` is supplied and the app runs in Electron, content comes
+ * from disk instead of the mock table and the same renderers are reused.
  */
 
 interface Props {
   name: string
+  /** Absolute path. When present in Electron, the file is read from disk. */
+  path?: string
   /** Rendered as the empty state when the file has no renderable content. */
   onOpenWeb?: (url: string) => void
   compact?: boolean
 }
 
-export default function FilePreview({ name, onOpenWeb, compact = false }: Props) {
-  const content = useMemo(() => readMockFile(name), [name])
-  return <PreviewBody content={content} name={name} onOpenWeb={onOpenWeb} compact={compact} />
+const TEXT_EXTENSIONS =
+  /\.(md|markdown|txt|log|json|csv|tsv|js|mjs|cjs|ts|tsx|jsx|css|html|htm|xml|yml|yaml|ini|toml|sh|ps1|py|rs|go|java|c|h|cpp)$/i
+const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp|ico|avif)$/i
+
+function kindFor(name: string): MockFileContent['kind'] {
+  if (/\.(md|markdown)$/i.test(name)) return 'markdown'
+  if (/\.(csv|tsv)$/i.test(name)) return 'csv'
+  if (/\.json$/i.test(name)) return 'json'
+  if (/\.(url|webloc)$/i.test(name)) return 'url'
+  if (IMAGE_EXTENSIONS.test(name)) return 'image'
+  if (TEXT_EXTENSIONS.test(name)) return 'code'
+  return 'binary'
+}
+
+export default function FilePreview({ name, path, onOpenWeb, compact = false }: Props) {
+  const useDisk = Boolean(path) && isElectron()
+  const [disk, setDisk] = useState<{ loading: boolean; content?: MockFileContent; error?: string }>({
+    loading: useDisk,
+  })
+
+  useEffect(() => {
+    if (!useDisk || !path) return
+    let cancelled = false
+    setDisk({ loading: true })
+    const kind = kindFor(name)
+
+    if (kind === 'binary') {
+      setDisk({ loading: false, content: { kind: 'binary' } })
+      return
+    }
+
+    if (kind === 'image') {
+      void readImageDataUrl(path).then((result) => {
+        if (cancelled) return
+        if (result.ok && result.dataUrl) {
+          setDisk({ loading: false, content: { kind: 'image', dataUrl: result.dataUrl } })
+        } else {
+          setDisk({ loading: false, error: result.error ?? '无法读取图片' })
+        }
+      })
+      return () => {
+        cancelled = true
+      }
+    }
+
+    void readTextFile(path).then((result) => {
+      if (cancelled) return
+      if (result.ok) {
+        setDisk({ loading: false, content: { kind, text: result.text ?? '' } })
+      } else {
+        setDisk({ loading: false, error: result.error ?? '无法读取文件' })
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [name, path, useDisk])
+
+  const mockContent = useMemo(() => readMockFile(name), [name])
+
+  if (useDisk) {
+    if (disk.loading) return <div className="preview__empty">正在读取…</div>
+    if (disk.error) return <div className="preview__empty">{disk.error}</div>
+    return (
+      <PreviewBody
+        content={disk.content ?? { kind: 'binary' }}
+        name={name}
+        onOpenWeb={onOpenWeb}
+        compact={compact}
+      />
+    )
+  }
+
+  return <PreviewBody content={mockContent} name={name} onOpenWeb={onOpenWeb} compact={compact} />
 }
 
 function PreviewBody({
@@ -45,7 +122,10 @@ function PreviewBody({
     case 'image':
       return (
         <div className="preview__image">
-          <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(content.imageSvg ?? '')}`} alt={name} />
+          <img
+            src={content.dataUrl ?? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(content.imageSvg ?? '')}`}
+            alt={name}
+          />
         </div>
       )
     case 'url': {
