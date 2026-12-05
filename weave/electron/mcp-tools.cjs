@@ -18,6 +18,8 @@ const pluginHost = require('./plugin-host.cjs')
 // MCP 工具面只做参数校验与错误翻译，真正的读写逻辑全在 folder-core 里。
 const eventsLog = require('./events-log.cjs')
 const folderCore = require('./folder-core.cjs')
+// 摄入管道同样是纯 Node：工具层只触发扫描/开关监视，遍历与差异判断在 ingest.cjs。
+const ingest = require('./ingest.cjs')
 
 /** Set by main.cjs from the renderer's published state. */
 let contextProvider = () => ({})
@@ -173,6 +175,35 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', description: '文件夹的绝对路径' } },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_folder_scan',
+    description:
+      '扫描文件夹，把磁盘上新增 / 修改 / 消失的文件差异写进该文件夹自带的知识库（事件日志 + 可检索投影），返回 created / updated / deleted / unchanged 计数。这是文件夹自带的索引，不依赖任何 AI 产品。幂等：没有变化时不写任何事件；删除只记 tombstone，不物理删文件。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件夹的绝对路径' },
+        maxEntries: { type: 'number', description: '单次扫描的条目上限，默认 20000' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_folder_watch',
+    description:
+      '打开或关闭一个文件夹的轮询监视：默认每 5 秒比对一次文件 size + mtime，有变化就自动扫描一次。这是文件夹自带的索引，不依赖任何 AI 产品。刻意不用 fs.watch —— 网络盘与 OneDrive 的 watcher 会漏事件甚至静默失效，定时比对慢几秒但不会骗人。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件夹的绝对路径' },
+        enabled: { type: 'boolean', description: 'true 打开、false 关闭，默认 true' },
+        intervalMs: { type: 'number', description: '轮询间隔毫秒数，默认 5000' },
+      },
       required: ['path'],
       additionalProperties: false,
     },
@@ -573,6 +604,51 @@ async function dispatchInner(name, args) {
           ? '哈希链完整：每条事件的 payload 与链接都对得上。'
           : `第 ${report.brokenAt} 条事件与链对不上：历史被改过或被截断，状态不可信。`,
       })
+    }
+
+    case 'weave_folder_scan': {
+      const target = resolveFolderArg(input.path)
+      if (!target.ok) return failure(target.error)
+
+      // 与 init 同一条底线：只扫描真实存在的目录。路径写错一个字母就凭空建库，
+      // 比直接报错难收拾得多。
+      if (!fs.existsSync(target.path)) return failure(`目录不存在：${target.path}`)
+      if (!fs.statSync(target.path).isDirectory()) return failure(`不是目录：${target.path}`)
+
+      try {
+        const result = await ingest.scanFolder(target.path, { maxEntries: input.maxEntries })
+        const touched = result.created + result.updated + result.deleted
+        return text({
+          ...result,
+          note:
+            touched > 0
+              ? `已把 ${result.events} 条差异写进 .folder/events.log，并重建了投影。`
+              : '磁盘与投影一致，没有写任何事件（幂等）。',
+        })
+      } catch (error) {
+        // 链断了、目录被拔掉都会走到这里；工具层只翻译，不替能力层决定怎么修。
+        return failure(`扫描失败：${error.message}`)
+      }
+    }
+
+    case 'weave_folder_watch': {
+      const target = resolveFolderArg(input.path)
+      if (!target.ok) return failure(target.error)
+
+      // 关闭不要检查目录是否存在：文件夹可能已经被删/拔掉，此时更要能把监视停掉。
+      const enabled = input.enabled !== false
+      try {
+        if (!enabled) return text(ingest.setWatching(target.path, false))
+        if (!fs.existsSync(target.path)) return failure(`目录不存在：${target.path}`)
+        if (!fs.statSync(target.path).isDirectory()) return failure(`不是目录：${target.path}`)
+        const result = ingest.setWatching(target.path, true, { intervalMs: input.intervalMs })
+        return text({
+          ...result,
+          note: '轮询在 Weave 进程内进行（不用 fs.watch），关闭 Weave 后监视随之停止。',
+        })
+      } catch (error) {
+        return failure(`开关监视失败：${error.message}`)
+      }
     }
 
     case 'weave_browser_open': {

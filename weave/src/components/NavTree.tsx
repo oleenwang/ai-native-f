@@ -5,6 +5,33 @@ import { MOCK_ROOT } from '../mock/fs'
 import { moveEntries } from '../core/fs-bridge'
 import { browseRoots, isElectron } from '../core/fs-bridge'
 import Sidebar, { sidebarIcons, type SidebarGroup, type SidebarState } from './Sidebar'
+import TagPicker from './TagPicker'
+import StagingPanel from './StagingPanel'
+
+/**
+ * A tag glyph coloured by the tag itself.
+ *
+ * `sidebarIcons` holds shared constants, so it cannot express a per-label
+ * colour; drawing the glyph here keeps the stroke language and lets the colour
+ * be data.
+ */
+function TagIcon({ color }: { color: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke={color}
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M2.5 8.5V3h5.5l5 5-5.5 5.5z" />
+      <circle cx="5.5" cy="6" r="1" fill={color} stroke="none" />
+    </svg>
+  )
+}
 
 /**
  * Navigation sidebar.
@@ -130,8 +157,32 @@ export default function NavTree() {
       })
     }
 
+    // 标签：用户定义的标签，计数来自文件映射；点击按标签过滤当前窗格
+    if (state.tags.length > 0) {
+      list.push({
+        id: 'tags',
+        title: '标签',
+        count: state.tags.length,
+        onAdd: () => {
+          const typed = window.prompt('新标签名称', '')
+          const name = typed?.trim()
+          if (!name) return
+          store.addTag(name)
+          store.showToast(`已新建标签「${name}」`)
+        },
+        items: state.tags.map((tag) => ({
+          id: tag.id,
+          label: tag.name,
+          icon: <TagIcon color={tag.color} />,
+          count: store.tagCount(tag.id),
+          title: `${tag.name} · 点击按标签过滤`,
+          onClick: () => void store.openTagFilter(tag.id),
+        })),
+      })
+    }
+
     return list
-  }, [state.bookmarks, state.workspaces, roots, active])
+  }, [state.bookmarks, state.workspaces, state.tags, state.tagAssignments, roots, active])
 
   /* Plugin-contributed sidebar groups.
    *
@@ -141,33 +192,47 @@ export default function NavTree() {
   const pluginGroups = useMemo<SidebarGroup[]>(() => [], [])
 
   return (
-    <Sidebar
-      state={sidebarState}
-      groups={groups}
-      pluginGroups={pluginGroups}
-      collapsed={collapsed}
-      onToggleGroup={(id) => setCollapsed((current) => ({ ...current, [id]: !current[id] }))}
-      onCycleState={() =>
-        setSidebarState((current) =>
-          current === 'expanded' ? 'rail' : current === 'rail' ? 'hidden' : 'expanded',
-        )
-      }
-      onSearch={() => store.setCommandPalette(true)}
-      onItemDrop={(item, payload) => {
-        // The item carries its own path, so a drop moves the file instead of
-        // just toasting.
-        const target = item.dropPath
-        const source = payload[0]
-        if (!target || !source || source === target) return
-        if (moveEntries([source], target)) {
-          store.showToast(`已移动到 ${target.split(/[\\/]/).pop()}`)
-          store.refresh()
-        } else {
-          store.showToast('无法移动到那里', 'warn')
+    <>
+      <Sidebar
+        state={sidebarState}
+        groups={groups}
+        pluginGroups={pluginGroups}
+        collapsed={collapsed}
+        onToggleGroup={(id) => setCollapsed((current) => ({ ...current, [id]: !current[id] }))}
+        onCycleState={() =>
+          setSidebarState((current) =>
+            current === 'expanded' ? 'rail' : current === 'rail' ? 'hidden' : 'expanded',
+          )
         }
-      }}
-      onStagingDrop={(paths) => store.showToast(`暂存 ${paths.length} 项`)}
-    />
+        onSearch={() => store.setCommandPalette(true)}
+        onItemDrop={(item, payload) => {
+          // The item carries its own path, so a drop moves the file instead of
+          // just toasting.
+          const target = item.dropPath
+          const source = payload[0]
+          if (!target || !source || source === target) return
+          if (moveEntries([source], target)) {
+            store.showToast(`已移动到 ${target.split(/[\\/]/).pop()}`)
+            store.refresh()
+          } else {
+            store.showToast('无法移动到那里', 'warn')
+          }
+        }}
+        onStagingDrop={(paths, op) => {
+          const added = store.stagePaths(paths, op)
+          if (added) store.showToast(`已加入暂存区 ${added} 项（${op === 'move' ? '移动' : '复制'}）`)
+        }}
+        stagingCount={state.staging.length}
+        stagingOpen={state.stagingOpen}
+        onStagingClick={() => store.setStagingOpen(!state.stagingOpen)}
+      />
+
+      {/* Overlays owned by the sidebar's data: a tag picker opened from a file
+          row, and the staging panel behind the sidebar's count. Both are
+          position: fixed, so they do not take a slot in the flex row. */}
+      <TagPicker />
+      <StagingPanel />
+    </>
   )
 }
 

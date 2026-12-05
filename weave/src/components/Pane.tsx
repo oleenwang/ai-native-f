@@ -8,6 +8,7 @@ import { basename, pathSegments, urlSegments, toUrl } from '../core/location'
 import FilePreview from './FilePreview'
 import { LocationBar } from './LocationBar'
 import type { FileEntry, PaneState } from '../core/types'
+import type { Tag } from '../state/tags'
 
 /** DataTransfer key used for dragging entries between panes. */
 export const DRAG_MIME = 'application/x-weave-path'
@@ -65,6 +66,19 @@ export function FilePane({ pane }: { pane: PaneState }) {
   const path = pane.files?.path ?? ''
   const selected = pane.files?.selected ?? []
   const activePane = state.activePaneId === pane.id
+
+  /* Tag dots.
+   *
+   * A row shows up to three labels it carries, so the list explains why a file
+   * is worth opening without opening it. Resolving through a Map keeps this
+   * O(1) per row instead of scanning every tag for every entry. */
+  const tagsForEntry = useMemo(() => {
+    const byId = new Map(state.tags.map((tag) => [tag.id, tag]))
+    return (entryPath: string) =>
+      (state.tagAssignments[entryPath] ?? [])
+        .map((id) => byId.get(id))
+        .filter((tag): tag is Tag => Boolean(tag))
+  }, [state.tags, state.tagAssignments])
 
   // Listing is async: real disk over IPC in Electron, the mock in a browser.
   const [listing, setListing] = useState<FileEntry[]>([])
@@ -354,6 +368,24 @@ export function FilePane({ pane }: { pane: PaneState }) {
             >
               <span className="filerow__icon">{iconFor(entry.name, entry.type)}</span>
               <span className="filerow__name">{entry.name}</span>
+              {tagsForEntry(entry.path)
+                .slice(0, 3)
+                .map((tag) => (
+                  <span
+                    key={tag.id}
+                    data-testid="row-tag"
+                    data-tag-name={tag.name}
+                    title={tag.name}
+                    aria-hidden="true"
+                    style={{
+                      width: 5,
+                      height: 5,
+                      borderRadius: '50%',
+                      background: tag.color,
+                      flexShrink: 0,
+                    }}
+                  />
+                ))}
               {entry.url && <span className="badge">网页</span>}
               <span className="filerow__size">
                 {entry.type === 'directory' ? '' : formatSize(entry.size)}

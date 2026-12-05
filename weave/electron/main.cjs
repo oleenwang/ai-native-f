@@ -21,6 +21,7 @@ const mcpTools = require('./mcp-tools.cjs')
 const mcpBridge = require('./mcp-bridge.cjs')
 const pluginHost = require('./plugin-host.cjs')
 const searchService = require('./search-service.cjs')
+const ingest = require('./ingest.cjs')
 const thumbnailService = require('./thumbnail.cjs')
 const previewExtra = require('./preview-extra.cjs')
 const { applySecurity } = require('./security.cjs')
@@ -320,6 +321,33 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('weave:fs:searchCancel', (_e, id) => searchService.cancel(id))
 
+  /* 本地摄入管道：目录 → 事件日志 → 可检索投影。
+   *
+   * 路径先过 fs-service 的 allowlist：渲染层能浏览到哪里，摄入就只能在同一边界内。
+   * 界面与 MCP 若各用一套边界，迟早会分叉成"某个入口能写、另一个不能"。
+   *
+   * handle 可以返回 Promise，扫描是异步入口（内部串行化）；失败翻译成值而不是让
+   * ipcRenderer.invoke 抛一个调用方读不懂的异常。 */
+  ipcMain.handle('weave:ingest:scan', (_e, request) => {
+    const safe = fsService.resolveSafe(request?.path)
+    if (!safe.ok) return { ok: false, error: safe.reason }
+    return ingest
+      .scanFolder(safe.path, { maxEntries: request?.maxEntries })
+      .catch((error) => ({ ok: false, error: error.message }))
+  })
+  ipcMain.handle('weave:ingest:watch', (_e, request) => {
+    const safe = fsService.resolveSafe(request?.path)
+    if (!safe.ok) return { ok: false, error: safe.reason }
+    try {
+      return ingest.setWatching(safe.path, request?.enabled !== false, {
+        intervalMs: request?.intervalMs,
+      })
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  })
+  ipcMain.handle('weave:ingest:watchState', (_e, request) => ingest.watchStatus(request?.path))
+
   // Browser driver: the renderer maps panes to their guest webContents, and the
   // main process drives those guests. Same page the user sees, no second browser.
   app.on('web-contents-created', (_event, contents) => {
@@ -409,6 +437,9 @@ app.whenReady().then(() => {
 })
 
 app.on('before-quit', () => {
+  // 摄入的轮询定时器已经 unref 过，但显式停表仍然是对的：让"正在监视"变成明确的
+  // 结束动作，而不是随进程消失。
+  ingest.stopAllWatches()
   if (mcpBridgeHandle) void mcpBridgeHandle.stop()
 })
 

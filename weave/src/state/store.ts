@@ -15,6 +15,7 @@ import { useSyncExternalStore } from 'react'
 import type {
   AssistantDock,
   Artifact,
+  FileEntry,
   Location,
   PaneState,
   ToolCall,
@@ -25,6 +26,16 @@ import type {
 import { basename, joinPath } from '../core/location'
 import { listDirectory, MOCK_ROOT, MOCK_TREE } from '../mock/fs'
 import { loadPersisted, savePersisted } from './persist'
+import { defaultTagState, loadTagState, makeTag, saveTagState, type Tag } from './tags'
+import {
+  addStaged,
+  makeStagingItem,
+  pasteStaged,
+  removeStaged,
+  type StagingItem,
+  type StagingOp,
+} from './staging'
+import { statEntry } from '../core/fs-bridge'
 import { defaultPermissions, type PermissionGroup, type PermissionState } from '../core/permissions'
 import type { AssistantMode } from '../core/assistant-providers'
 import { DEFAULT_ASSISTANT } from '../core/assistant-providers'
@@ -91,6 +102,14 @@ export function searchUrlFor(engine: SearchEngine, customUrl: string, query: str
   }
 }
 
+/** Where the right-click tag picker should appear, when it is open. */
+export interface TagMenuTarget {
+  path: string
+  name: string
+  x: number
+  y: number
+}
+
 export interface AppState {
   tabs: Tab[]
   activeTabId: string
@@ -103,6 +122,17 @@ export interface AppState {
   bookmarks: { id: string; label: string; location: Location }[]
   workspaces: Workspace[]
   activeWorkspaceId: string | null
+
+  /** User labels, persisted under their own key (see state/tags.ts). */
+  tags: Tag[]
+  /** Absolute path -> tag ids. */
+  tagAssignments: Record<string, string[]>
+  /** Open tag picker target; null when the picker is closed. */
+  tagMenu: TagMenuTarget | null
+
+  /** Staging area: references the user parked to copy or move later. */
+  staging: StagingItem[]
+  stagingOpen: boolean
 
   assistantOpen: boolean
   assistantDock: AssistantDock
@@ -160,6 +190,9 @@ function makeTab(path = MOCK_ROOT): Tab {
 
 function initialState(): AppState {
   const tab = makeTab()
+  // Tags live in their own versioned blob; a stale or corrupt one falls back to
+  // the starter set instead of blocking startup.
+  const tagState = loadTagState() ?? defaultTagState()
   const base: AppState = {
     tabs: [tab],
     activeTabId: tab.id,
@@ -184,6 +217,11 @@ function initialState(): AppState {
       },
     ],
     activeWorkspaceId: 'w1',
+    tags: tagState.tags,
+    tagAssignments: tagState.assignments,
+    tagMenu: null,
+    staging: [],
+    stagingOpen: false,
     assistantOpen: true,
     assistantDock: 'float',
     assistantHeight: 300,
@@ -235,6 +273,8 @@ class Store {
   private state: AppState = initialState()
   private listeners = new Set<Listener>()
   private persistTimer: number | null = null
+  /** Bumped per tag filter, so a slow lookup cannot overwrite a newer one. */
+  private tagFilterSeq = 0
 
   subscribe = (listener: Listener): (() => void) => {
     this.listeners.add(listener)
@@ -677,6 +717,178 @@ class Store {
       if (this.state.toast?.text === text) this.set({ toast: null })
     }, 2600)
   }
+
+  // ---- tags ---------------------------------------------------------
+
+  /** Persist and publish the tag slice. Tags have their own key, not the layout. */
+  private commitTags(tags: Tag[], tagAssignments: Record<string, string[]>): void {
+    saveTagState({ tags, assignments: tagAssignments })
+    this.set({ tags, tagAssignments })
+  }
+
+  /** Create a tag and return it, so a picker can attach it immediately. */
+  addTag(name: string, color?: string): Tag {
+    const tag = makeTag(name, color)
+    this.commitTags([...this.state.tags, tag], this.state.tagAssignments)
+    return tag
+  }
+
+  /** Delete a tag and every reference to it, so no orphan ids remain. */
+  removeTag(tagId: string): void {
+    const assignments: Record<string, string[]> = {}
+    for (const [path, ids] of Object.entries(this.state.tagAssignments)) {
+      const kept = ids.filter((id) => id !== tagId)
+      if (kept.length) assignments[path] = kept
+    }
+    this.commitTags(
+      this.state.tags.filter((tag) => tag.id !== tagId),
+      assignments,
+    )
+  }
+
+  /** Attach or detach one tag on one path. */
+  toggleFileTag(path: string, tagId: string): void {
+    if (!path || !this.state.tags.some((tag) => tag.id === tagId)) return
+    const current = this.state.tagAssignments[path] ?? []
+    const ids = current.includes(tagId) ? current.filter((id) => id !== tagId) : [...current, tagId]
+    const assignments = { ...this.state.tagAssignments }
+    if (ids.length) assignments[path] = ids
+    else delete assignments[path]
+    this.commitTags(this.state.tags, assignments)
+  }
+
+  /** How many paths carry a tag; what the sidebar shows next to the name. */
+  tagCount(tagId: string): number {
+    let count = 0
+    for (const ids of Object.values(this.state.tagAssignments)) {
+      if (ids.includes(tagId)) count += 1
+    }
+    return count
+  }
+
+  tagsForPath(path: string): string[] {
+    return this.state.tagAssignments[path] ?? []
+  }
+
+  /** Open or close the right-click tag picker. */
+  setTagMenu(target: TagMenuTarget | null): void {
+    this.set({ tagMenu: target })
+  }
+
+  /**
+   * Filter the active file pane to the files carrying one tag.
+   *
+   * This reuses the pane's search slot (`setPaneSearch`) so tagged files are
+   * rows like any search hit: selection, preview and the "结果 N / 退出" chrome
+   * all keep working without a second result UI. The query keeps a `tag:`
+   * prefix so the pane's state says *why* it is filtered.
+   */
+  async openTagFilter(tagId: string): Promise<void> {
+    const tag = this.state.tags.find((item) => item.id === tagId)
+    if (!tag) return
+
+    const pane =
+      this.state.panes.find((item) => item.kind === 'files' && item.id === this.state.activePaneId) ??
+      this.state.panes.find((item) => item.kind === 'files')
+    if (!pane) {
+      this.showToast('当前没有文件窗格', 'warn')
+      return
+    }
+    this.setActivePane(pane.id)
+
+    const paths = Object.entries(this.state.tagAssignments)
+      .filter(([, ids]) => ids.includes(tagId))
+      .map(([path]) => path)
+
+    const query = `tag:${tag.name}`
+    const root = pane.files?.path ?? ''
+    // Last click wins: a slower stat must not overwrite a newer filter.
+    this.tagFilterSeq += 1
+    const seq = this.tagFilterSeq
+
+    const results = await Promise.all(
+      paths.map(async (path): Promise<FileEntry> => {
+        const entry = await statEntry(path).catch(() => undefined)
+        if (entry) return { ...entry, parent: entry.parent ?? dirOf(path) }
+        // A tagged file that is gone still shows, so the user can decide.
+        return { name: basename(path) || path, path, type: 'file', parent: dirOf(path) }
+      }),
+    )
+    if (seq !== this.tagFilterSeq) return
+
+    this.setPaneSearch(pane.id, {
+      query,
+      root,
+      results,
+      running: false,
+      done: true,
+      total: results.length,
+      reason: paths.length ? 'tag' : 'tag-empty',
+    })
+    this.showToast(`标签「${tag.name}」：${results.length} 个文件`)
+  }
+
+  // ---- staging ------------------------------------------------------
+
+  /** Add paths to the staging area; `op` is the operation the user chose. */
+  stagePaths(paths: string[], op: StagingOp = 'copy'): number {
+    const incoming = paths
+      .filter((path): path is string => Boolean(path))
+      .map((path) => makeStagingItem(path, op))
+    if (!incoming.length) return 0
+    this.set({ staging: addStaged(this.state.staging, incoming) })
+    return incoming.length
+  }
+
+  /**
+   * Stage what the user right-clicked.
+   *
+   * A right-click inside a multi-row selection means the whole selection: the
+   * row under the pointer is just where the menu happens to open.
+   */
+  stageTargets(path: string, op: StagingOp = 'copy'): void {
+    if (!path) return
+    const selected = this.context().selectedPaths
+    const targets = selected.includes(path) ? selected : [path]
+    const added = this.stagePaths(targets, op)
+    if (added) this.showToast(`已加入暂存区 ${added} 项（${op === 'move' ? '移动' : '复制'}）`)
+  }
+
+  unstagePath(path: string): void {
+    this.set({ staging: removeStaged(this.state.staging, path) })
+  }
+
+  clearStaging(): void {
+    this.set({ staging: [] })
+  }
+
+  setStagingOpen(open: boolean): void {
+    this.set({ stagingOpen: open })
+  }
+
+  /** Paste everything staged into the active pane's directory. */
+  async pasteStaging(): Promise<void> {
+    const target = this.activePane().files?.path
+    if (!target) {
+      this.showToast('当前窗格不是文件夹', 'warn')
+      return
+    }
+    if (!this.state.staging.length) {
+      this.showToast('暂存区是空的', 'warn')
+      return
+    }
+
+    const result = await pasteStaged(this.state.staging, target)
+    this.set({ staging: result.remaining })
+    this.showToast(result.message, result.ok ? 'info' : 'warn')
+    if (result.copied + result.moved > 0) this.refresh()
+  }
+}
+
+/** Parent directory of a path, for entries that arrive without one. */
+function dirOf(path: string): string {
+  const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  return index > 0 ? path.slice(0, index) : path
 }
 
 export const store = new Store()

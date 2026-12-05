@@ -43,10 +43,27 @@ export interface SidebarProps {
   onSearch?: () => void
   /** A file dropped on a specific sidebar item: (itemId, payload). */
   onItemDrop?: (item: SidebarItem, payload: string[]) => void
-  /** Staging area at the bottom: receives the paths or text dropped on it. */
-  onStagingDrop?: (payload: string[]) => void
+  /**
+   * Staging area at the bottom: receives the paths or text dropped on it.
+   *
+   * `op` is what the drop should do later — copy by default, move when Shift is
+   * held, which is the convention every file manager trains users on.
+   */
+  onStagingDrop?: (payload: string[], op: StagingOp) => void
+  /** Number of staged items, shown as a badge on the staging box. */
+  stagingCount?: number
+  /** Whether the staging panel is open; drives `aria-expanded`. */
+  stagingOpen?: boolean
+  /** Clicking the staging area opens the panel. Omit to make it inert. */
+  onStagingClick?: () => void
   stagingLabel?: string
 }
+
+/*
+ * Duplicated from state/staging.ts for the same reason DRAG_MIME is duplicated
+ * just below: the shell component stays free of store imports.
+ */
+export type StagingOp = 'copy' | 'move'
 
 /*
  * Mirrors DRAG_MIME in Pane.tsx. It is duplicated rather than imported so this
@@ -231,6 +248,9 @@ export default function Sidebar({
   onSearch,
   onItemDrop,
   onStagingDrop,
+  stagingCount = 0,
+  stagingOpen = false,
+  onStagingClick,
   stagingLabel = '暂存区 — 拖文件到这里',
 }: SidebarProps) {
   const [stagingActive, setStagingActive] = useState(false)
@@ -250,7 +270,18 @@ export default function Sidebar({
     if (!hasDropPayload(event.dataTransfer)) return
     event.preventDefault()
     event.stopPropagation()
-    event.dataTransfer.dropEffect = 'copy'
+    // The drop is only delivered when the requested effect is one the drag
+    // source allows, and an in-app row only allows 'move'. Shift still decides
+    // what the staged item will do later; this is the hover cursor.
+    const allowed = event.dataTransfer.effectAllowed
+    event.dataTransfer.dropEffect =
+      allowed === 'move' || allowed === 'moveLink'
+        ? 'move'
+        : allowed === 'copy'
+          ? 'copy'
+          : event.shiftKey
+            ? 'move'
+            : 'copy'
     dragDepth.current += 1
     if (!stagingActive) setStagingActive(true)
   }
@@ -273,7 +304,7 @@ export default function Sidebar({
     if (!payload.length) return
     event.preventDefault()
     event.stopPropagation()
-    onStagingDrop(payload)
+    onStagingDrop(payload, event.shiftKey ? 'move' : 'copy')
   }
 
   if (state === 'hidden') {
@@ -401,14 +432,66 @@ export default function Sidebar({
       <div
         className={`shell-staging${stagingActive ? ' shell-staging--on' : ''}`}
         role="group"
-        aria-label="暂存区：把文件拖到这里"
+        aria-label={stagingCount ? `暂存区：${stagingCount} 项，可拖入文件` : '暂存区：把文件拖到这里'}
+        title={stagingCount ? `暂存区 · ${stagingCount} 项` : stagingLabel}
         onDragOver={onDragOver}
         onDragEnter={onDragOver}
         onDragLeave={onDragLeave}
         onDrop={onDrop}
       >
-        <StagingIcon />
-        <span className="shell-staging__label">{stagingLabel}</span>
+        {/* The drop target is the box; the button is the way in for a keyboard
+            or a click, since a bare div cannot be focused. */}
+        <button
+          type="button"
+          className="shell-staging__open"
+          data-testid="staging-open"
+          aria-label={stagingCount ? `暂存区：${stagingCount} 项，点击展开` : '暂存区：点击展开'}
+          aria-expanded={onStagingClick ? stagingOpen : undefined}
+          title={stagingLabel}
+          onClick={onStagingClick}
+          disabled={!onStagingClick}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 7,
+            flex: 1,
+            minWidth: 0,
+            padding: 0,
+            border: 0,
+            background: 'none',
+            color: 'inherit',
+            font: 'inherit',
+            textAlign: 'left',
+            cursor: onStagingClick ? 'pointer' : 'default',
+          }}
+        >
+          <StagingIcon />
+          <span className="shell-staging__label">{stagingLabel}</span>
+          {/* In rail mode there is no width for a badge; the tooltip keeps the
+              count reachable there. */}
+          {!rail && stagingCount > 0 && (
+            <span
+              className="shell-staging__count"
+              data-testid="staging-count"
+              aria-hidden="true"
+              style={{
+                flexShrink: 0,
+                marginLeft: 'auto',
+                minWidth: 16,
+                padding: '0 5px',
+                borderRadius: 999,
+                background: 'var(--wg-accent)',
+                color: 'var(--wg-accent-text)',
+                fontSize: 10,
+                lineHeight: '14px',
+                textAlign: 'center',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {stagingCount}
+            </span>
+          )}
+        </button>
       </div>
     </aside>
   )

@@ -75,6 +75,16 @@ contextBridge.exposeInMainWorld('weave', {
   },
 
   /**
+   * 本地摄入：把一个文件夹扫进自带的知识库（事件日志 + 投影），并开关轮询。
+   * 轮询刻意不用 fs.watch：网络盘与 OneDrive 的 watcher 会漏事件或静默失效。
+   */
+  ingest: {
+    scan: (request) => ipcRenderer.invoke('weave:ingest:scan', request),
+    watch: (request) => ipcRenderer.invoke('weave:ingest:watch', request),
+    watchState: (request) => ipcRenderer.invoke('weave:ingest:watchState', request),
+  },
+
+  /**
    * Driver for the pages shown in web panes. The agent acts on the same guest
    * the user is looking at, which is the whole point of the fusion.
    */

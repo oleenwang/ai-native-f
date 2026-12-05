@@ -39,12 +39,25 @@ interface WeavePreviewBridge {
   open(path: string): Promise<PreviewOpenResult>
 }
 
+/**
+ * 本地摄入管道：把一个文件夹扫进它自带的知识库（事件日志 + 投影）。
+ *
+ * 扫描是幂等的，调用方可以放心重复调用；轮询是进程内的定时比对，不用
+ * fs.watch（网络盘 / OneDrive 的 watcher 不可靠）。
+ */
+interface WeaveIngestBridge {
+  scan(request: { path: string; maxEntries?: number }): Promise<IngestScanResult>
+  watch(request: { path: string; enabled?: boolean; intervalMs?: number }): Promise<IngestWatchResult>
+  watchState(request: { path: string }): Promise<IngestWatchState>
+}
+
 declare global {
   interface Window {
     weave?: {
       runtime: { platform: string; isElectron: boolean; versions: Record<string, string> }
       fs: WeaveFsBridge
       preview?: WeavePreviewBridge
+      ingest?: WeaveIngestBridge
       browser?: {
         registerPane(paneId: string, guestId: number): Promise<{ ok: boolean; error?: string }>
         unregisterPane(paneId: string): Promise<{ ok: boolean }>
@@ -491,4 +504,89 @@ export async function undoLast(): Promise<{ ok: boolean; label?: string; error?:
 export async function undoDepth(): Promise<number> {
   if (!isElectron()) return 0
   return window.weave!.fsWrite.undoDepth()
+}
+
+/* ---------------------------------------------------------------------------
+ * 本地摄入（扫描 / 轮询）
+ *
+ * 这一层只做类型与 IPC 转发：真正的差异判断、事件写入、幂等在 electron/ingest.cjs。
+ * 浏览器原型没有真实目录，直接返回"不可用"而不是假装扫过了。
+ * ------------------------------------------------------------------------- */
+
+/** 一次扫描的差异结果。幂等：没有变化时 created/updated/deleted 都是 0。 */
+export interface IngestScanResult {
+  ok: boolean
+  folder?: string
+  created?: number
+  updated?: number
+  deleted?: number
+  /** 本次没有任何变化的投影条目数（含维持删除状态的墓碑）。 */
+  unchanged?: number
+  durationMs?: number
+  /** 磁盘上扫到的文件数。 */
+  scanned?: number
+  /** 命中条目上限或深度上限时为 true；此时不做删除判定。 */
+  truncated?: boolean
+  truncatedReason?: string
+  /** 读不了的文件/目录数；非 0 时本次不做删除判定。 */
+  unreadable?: number
+  /** 本次写进事件日志的事件数；0 表示幂等命中。 */
+  events?: number
+  headSeq?: number | null
+  /** 同一文件夹已有扫描在跑且调用方要求 ifBusy:'busy' 时为 true。 */
+  busy?: boolean
+  error?: string
+}
+
+/** 开关轮询的结果。 */
+export interface IngestWatchResult {
+  ok: boolean
+  folder?: string
+  watching?: boolean
+  intervalMs?: number
+  error?: string
+}
+
+/** 轮询的当前状态，供 UI 显示"现在到底有没有在盯"。 */
+export interface IngestWatchState {
+  folder: string
+  watching: boolean
+  intervalMs?: number
+  startedAt?: string
+  ticks?: number
+  changes?: number
+  skipped?: number
+  lastCheckAt?: string | null
+  lastChangeAt?: string | null
+  lastScan?: IngestScanResult | null
+  lastError?: string
+}
+
+const NO_INGEST: IngestScanResult = { ok: false, error: '浏览器原型不扫描本地目录' }
+
+/** 触发一次扫描：磁盘 → 事件日志 → 投影。幂等，可重复调用。 */
+export async function scanFolderIntoKnowledge(
+  folder: string,
+  options?: { maxEntries?: number },
+): Promise<IngestScanResult> {
+  if (!isElectron() || !window.weave?.ingest) return { ...NO_INGEST }
+  return window.weave.ingest.scan({ path: folder, ...options })
+}
+
+/** 打开 / 关闭文件夹的轮询监视。 */
+export async function setFolderWatch(
+  folder: string,
+  enabled: boolean,
+  options?: { intervalMs?: number },
+): Promise<IngestWatchResult> {
+  if (!isElectron() || !window.weave?.ingest) {
+    return { ok: false, watching: false, error: '浏览器原型不监视本地目录' }
+  }
+  return window.weave.ingest.watch({ path: folder, enabled, ...options })
+}
+
+/** 查询某个文件夹是否正在被轮询监视。 */
+export async function folderWatchState(folder: string): Promise<IngestWatchState> {
+  if (!isElectron() || !window.weave?.ingest) return { folder, watching: false }
+  return window.weave.ingest.watchState({ path: folder })
 }

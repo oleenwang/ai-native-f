@@ -62,6 +62,26 @@ export default function ContextMenu() {
     { label: '批量重命名…', action: () => run('file.rename'), disabled: !hasSelection },
     { label: '移动到…', action: () => run('file.move'), disabled: !hasSelection },
     { label: '添加到快速访问', action: () => run('bookmark.add') },
+    {
+      label: '打标签…',
+      action: () => {
+        const path = menu.targetPath ?? ''
+        if (!path) return
+        setMenu(null)
+        store.setTagMenu({ path, name: basename(path), x: menu.x, y: menu.y })
+      },
+      disabled: !menu.targetPath,
+    },
+    {
+      label: '加入暂存区',
+      action: () => {
+        const path = menu.targetPath ?? ''
+        if (!path) return
+        setMenu(null)
+        store.stageTargets(path, 'copy')
+      },
+      disabled: !menu.targetPath,
+    },
     { label: '新建文件夹', action: () => run('file.newFolder') },
     { label: '移到回收站', action: () => run('file.delete'), disabled: !hasSelection, danger: true },
   ]
