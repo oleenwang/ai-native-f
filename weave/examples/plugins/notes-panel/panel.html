@@ -2,10 +2,15 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <title>便签</title>
+    <title>便签（旧版兼容）</title>
     <style>
-      /* A panel plugin brings its own styles; it inherits Weave's colour tokens
-         where they are available so it does not look foreign. */
+      /* Legacy fallback page.
+       *
+       * The plugin's real UI is a Slot contribution rendered inside Weave's own
+       * React tree (see plugin.json -> ui.slots). This page is kept only so an
+       * older host — one that only understands `panel` — still has something to
+       * open. A separate document cannot inherit the host theme, which is
+       * exactly why v2 moved the UI out of here. */
       :root {
         color-scheme: dark light;
       }
@@ -21,7 +26,7 @@
         display: flex;
         flex-direction: column;
         height: 100%;
-        padding: 10px 12px;
+        padding: 12px 14px;
         gap: 8px;
         box-sizing: border-box;
       }
@@ -29,6 +34,12 @@
         font-size: 13px;
         margin: 0;
         font-weight: 600;
+      }
+      p {
+        margin: 0;
+        font-size: 11.5px;
+        line-height: 1.7;
+        color: var(--wg-text-faint, #6b7484);
       }
       textarea {
         flex: 1;
@@ -46,40 +57,34 @@
         outline: 2px solid var(--wg-accent, #4c8dff);
         outline-offset: 1px;
       }
-      .hint {
-        font-size: 11px;
-        color: var(--wg-text-faint, #6b7484);
-      }
     </style>
   </head>
   <body>
     <div class="wrap">
-      <h1>便签</h1>
-      <div class="hint">这是一个声明式面板插件：清单里只写了 title 和 url，没有一行宿主代码。</div>
+      <h1>便签 · 旧版兼容页</h1>
+      <p>
+        这个插件的界面已经改由 Slot 贡献提供：侧栏底部的「便签」入口。本页只在旧宿主（不支持
+        <code>ui.slots</code>）里作为回退显示，独立文档拿不到宿主的主题 token，所以它不是主界面。
+      </p>
       <textarea id="note" placeholder="随手记点什么…"></textarea>
-      <div class="hint" id="status"></div>
     </div>
     <script>
-      // Panels get their own storage scope; nothing here can reach the app.
+      // A legacy page keeps the old storage scope so an older host still works.
       const key = 'weave-plugin-notes'
       const note = document.getElementById('note')
-      const status = document.getElementById('status')
-
       try {
         note.value = localStorage.getItem(key) || ''
       } catch {
         /* storage unavailable */
       }
-
       let timer = null
       note.addEventListener('input', () => {
         if (timer) clearTimeout(timer)
         timer = setTimeout(() => {
           try {
             localStorage.setItem(key, note.value)
-            status.textContent = `已保存 · ${new Date().toLocaleTimeString()}`
           } catch {
-            status.textContent = '无法保存（存储不可用）'
+            /* storage unavailable */
           }
         }, 400)
       })

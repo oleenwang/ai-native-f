@@ -178,6 +178,19 @@ export function createActions(apply: (id: string, args: Record<string, unknown>)
       run: (args) => apply('pane.focus', args),
     },
     {
+      id: 'pane.compare',
+      title: '对比两个窗格的目录',
+      risk: 'read',
+      surfaces: ['menu', 'palette'],
+      keywords: ['compare', 'diff', '对比', '差异', '目录对比'],
+      // 对比需要左右两个文件窗格；只有一个窗格时不可用，并说明先分栏。
+      fill: (ctx) =>
+        ctx.panes.filter((pane) => pane.kind === 'files').length >= 2
+          ? { enabled: true }
+          : { enabled: false, why: '需要两个文件窗格，先分栏' },
+      run: (args) => apply('pane.compare', args),
+    },
+    {
       id: 'file.open',
       title: '在窗格中打开',
       risk: 'view',

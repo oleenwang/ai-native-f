@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import type { DragEvent, ReactNode } from 'react'
+import SlotHost from './SlotHost'
 import '../styles/shell.css'
 
 /** The three shapes the navigation sidebar can take (mockup-6-sidebar.html). */
@@ -428,6 +429,10 @@ export default function Sidebar({
           )
         })}
       </div>
+
+      {/* A plugin's UI contribution is a component rendered here, in the host's
+          tree, so it inherits the theme tokens instead of living in an iframe. */}
+      <SlotHost name="sidebar.bottom" slotProps={{ compact: rail }} />
 
       <div
         className={`shell-staging${stagingActive ? ' shell-staging--on' : ''}`}

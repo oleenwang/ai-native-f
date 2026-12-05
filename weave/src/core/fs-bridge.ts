@@ -51,6 +51,22 @@ interface WeaveIngestBridge {
   watchState(request: { path: string }): Promise<IngestWatchState>
 }
 
+/**
+ * 目录对比与文本差异。
+ *
+ * 两个入口都是只读的：对比不做任何写入，差异也只读文件内容。真正的递归遍历、
+ * 状态判定与行级 LCS 在 electron/compare.cjs，这里只做类型与 IPC 转发。
+ */
+interface WeaveCompareBridge {
+  dirs(request: {
+    left: string
+    right: string
+    maxDepth?: number
+    maxEntries?: number
+  }): Promise<CompareDirsResult>
+  diff(request: { left: string; right: string }): Promise<TextDiffResult>
+}
+
 declare global {
   interface Window {
     weave?: {
@@ -58,6 +74,7 @@ declare global {
       fs: WeaveFsBridge
       preview?: WeavePreviewBridge
       ingest?: WeaveIngestBridge
+      compare?: WeaveCompareBridge
       browser?: {
         registerPane(paneId: string, guestId: number): Promise<{ ok: boolean; error?: string }>
         unregisterPane(paneId: string): Promise<{ ok: boolean }>
@@ -590,3 +607,101 @@ export async function folderWatchState(folder: string): Promise<IngestWatchState
   if (!isElectron() || !window.weave?.ingest) return { folder, watching: false }
   return window.weave.ingest.watchState({ path: folder })
 }
+
+/* ---------------------------------------------------------------------------
+ * 目录对比与文本差异
+ *
+ * 判定规则与算法全在 electron/compare.cjs（纯 Node，verify-compare 脱离桌面壳
+ * 直接跑）。这一层只转发，因此浏览器原型明确回答"不可用"而不是假装比过了。
+ * ------------------------------------------------------------------------- */
+
+/** 单条目的对比状态；与 compare.cjs 的 STATUS 一一对应。 */
+export type CompareStatus =
+  | 'same'
+  | 'left-only'
+  | 'right-only'
+  | 'newer-left'
+  | 'newer-right'
+  | 'different-size'
+
+export interface CompareEntry {
+  path: string
+  status: CompareStatus
+  left?: { size: number; modified: number }
+  right?: { size: number; modified: number }
+}
+
+export interface CompareSummary {
+  same: number
+  leftOnly: number
+  rightOnly: number
+  differ: number
+  total: number
+}
+
+export interface CompareDirsResult {
+  ok: boolean
+  entries?: CompareEntry[]
+  summary?: CompareSummary
+  left?: { path: string; scanned: number }
+  right?: { path: string; scanned: number }
+  /** 命中深度/条目上限时为 true：此时结果不是完整对比。 */
+  truncated?: boolean
+  truncatedReason?: string
+  /** 读不了的路径数（权限、占用等），这些路径没有参与对比。 */
+  unreadable?: number
+  durationMs?: number
+  /** 哪一侧出错：left / right。 */
+  side?: 'left' | 'right'
+  error?: string
+}
+
+export type DiffHunkType = 'equal' | 'add' | 'remove'
+
+export interface DiffHunk {
+  type: DiffHunkType
+  lines: string[]
+}
+
+export interface TextDiffStats {
+  added: number
+  removed: number
+  /** LCS 匹配上的行数；恒有 equal+removed=左行数、equal+added=右行数。 */
+  equal: number
+  linesLeft: number
+  linesRight: number
+}
+
+export interface TextDiffResult {
+  ok: boolean
+  hunks?: DiffHunk[]
+  stats?: TextDiffStats
+  identical?: boolean
+  left?: { path: string; lines: number; size: number }
+  right?: { path: string; lines: number; size: number }
+  /** 机器可读的失败原因：not-text / too-large / too-long / not-found / not-allowed。 */
+  reason?: string
+  side?: 'left' | 'right'
+  error?: string
+  durationMs?: number
+}
+
+const NO_COMPARE: CompareDirsResult = { ok: false, error: '浏览器原型不对比真实目录' }
+const NO_DIFF: TextDiffResult = { ok: false, error: '浏览器原型不读取真实文件' }
+
+/** 递归对比两个目录：同一条相对路径逐条判定状态。 */
+export async function compareDirectories(
+  left: string,
+  right: string,
+  options?: { maxDepth?: number; maxEntries?: number },
+): Promise<CompareDirsResult> {
+  if (!isElectron() || !window.weave?.compare) return { ...NO_COMPARE }
+  return window.weave.compare.dirs({ left, right, ...options })
+}
+
+/** 两个文本文件的行级差异。 */
+export async function diffTextFiles(left: string, right: string): Promise<TextDiffResult> {
+  if (!isElectron() || !window.weave?.compare) return { ...NO_DIFF }
+  return window.weave.compare.diff({ left, right })
+}
+

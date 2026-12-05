@@ -1,11 +1,19 @@
 {
   "id": "notes-panel",
   "name": "便签面板",
-  "version": "1.0.0",
-  "description": "在 Weave 里加一个便签页：演示只用声明式清单 + 一个 HTML 文件就能扩展界面。",
+  "version": "2.0.0",
+  "description": "Slot UI 插件示例：清单只声明在 sidebar.bottom 启用内置便签组件；组件渲染在宿主自己的 React 树里，继承主题变量，不是 iframe。",
   "enabled": true,
+  "ui": {
+    "slots": [
+      {
+        "name": "sidebar.bottom",
+        "entry": "slots/notes.js"
+      }
+    ]
+  },
   "panel": {
-    "title": "便签",
+    "title": "便签（旧版兼容）",
     "url": "panel.html"
   }
 }

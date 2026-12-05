@@ -12,6 +12,7 @@ import StatusBar from './components/StatusBar'
 import CommandPalette from './components/CommandPalette'
 import SettingsDialog from './components/SettingsDialog'
 import RenameDialog from './components/RenameDialog'
+import ComparePanel, { openCompare } from './components/ComparePanel'
 import ContextMenu from './components/ContextMenu'
 import ConfirmDialog from './components/ConfirmDialog'
 import { MockAssistantProvider } from './mock/assistant'
@@ -98,6 +99,25 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
     case 'pane.focus':
       store.setActivePane(String(args.paneId ?? ctx.activePaneId))
       return { ok: true }
+    case 'pane.compare': {
+      // Compare the two file panes' current directories. args.left/right are
+      // accepted so the assistant or an MCP client can name the pair directly.
+      const filePanes = ctx.panes.filter((pane) => pane.kind === 'files')
+      const left =
+        typeof args.left === 'string' && args.left
+          ? args.left
+          : (filePanes[0]?.files?.path ?? '')
+      const right =
+        typeof args.right === 'string' && args.right
+          ? args.right
+          : (filePanes[1]?.files?.path ?? '')
+      if (!left || !right) {
+        store.showToast('对比需要两个文件窗格，先分栏', 'warn')
+        return { ok: false, message: '需要两个文件窗格' }
+      }
+      openCompare({ left, right })
+      return { ok: true, message: `对比 ${left} ↔ ${right}`, data: { left, right } }
+    }
     case 'file.open': {
       const path = String(args.path ?? '')
       const entries = listDirectory(dirOf(path))
@@ -498,6 +518,10 @@ export default function App() {
       <SettingsDialog />
 
       {state.renameDialogOpen && <RenameDialog onClose={() => store.setRenameDialog(false)} />}
+
+      {/* Directory comparison + text diff: a floating panel, not a pane, so the
+          two compared panes stay visible underneath it. */}
+      <ComparePanel />
 
       <ContextMenu />
 

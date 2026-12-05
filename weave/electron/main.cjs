@@ -22,6 +22,7 @@ const mcpBridge = require('./mcp-bridge.cjs')
 const pluginHost = require('./plugin-host.cjs')
 const searchService = require('./search-service.cjs')
 const ingest = require('./ingest.cjs')
+const compareService = require('./compare.cjs')
 const thumbnailService = require('./thumbnail.cjs')
 const previewExtra = require('./preview-extra.cjs')
 const { applySecurity } = require('./security.cjs')
@@ -320,6 +321,29 @@ app.whenReady().then(() => {
     })
   })
   ipcMain.handle('weave:fs:searchCancel', (_e, id) => searchService.cancel(id))
+
+  /* 目录对比与文本差异：只读。
+   *
+   * 路径先过 fs-service 的 allowlist，再进 compare.cjs（它也会自己 resolveSafe，
+   * 这里是第二道门而不是唯一一道）。对比的递归、状态判定与行级 LCS 都在
+   * compare.cjs，主进程只负责转发，避免把同一套规则复制两遍。 */
+  ipcMain.handle('weave:fs:compareDirs', (_e, request) => {
+    const left = fsService.resolveSafe(request?.left)
+    if (!left.ok) return { ok: false, side: 'left', error: left.reason }
+    const right = fsService.resolveSafe(request?.right)
+    if (!right.ok) return { ok: false, side: 'right', error: right.reason }
+    return compareService.compareDirs(left.path, right.path, {
+      maxDepth: request?.maxDepth,
+      maxEntries: request?.maxEntries,
+    })
+  })
+  ipcMain.handle('weave:fs:diffText', (_e, request) => {
+    const left = fsService.resolveSafe(request?.left)
+    if (!left.ok) return { ok: false, side: 'left', reason: 'not-allowed', error: left.reason }
+    const right = fsService.resolveSafe(request?.right)
+    if (!right.ok) return { ok: false, side: 'right', reason: 'not-allowed', error: right.reason }
+    return compareService.diffText(left.path, right.path)
+  })
 
   /* 本地摄入管道：目录 → 事件日志 → 可检索投影。
    *

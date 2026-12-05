@@ -3,6 +3,7 @@ import { store, useStoreSnapshot } from '../state/store'
 import type { ToolCall } from '../core/types'
 import { PROVIDERS, isValidAssistantUrl, mcpConfigSnippet, providerFor } from '../core/assistant-providers'
 import { isElectron } from '../core/fs-bridge'
+import { listSlotContributions, subscribeSlots } from '../core/slots'
 
 /**
  * The assistant panel: a host, not a product.
@@ -345,7 +346,8 @@ function PluginsTab() {
     <div className="assistant__log">
       <div className="hint">
         插件是带 <code>plugin.json</code> 的文件夹。能力插件通过 MCP 贡献工具，任何 AI 客户端都能调用；
-        面板插件贡献一个页面。插件跑在独立进程里，崩了不会拖垮 Weave。
+        界面插件用 <code>ui.slots</code> 声明启用哪个内置 Slot 组件 —— 组件渲染在宿主自己的树里，继承主题变量，不是 iframe。
+        插件跑在独立进程里，崩了不会拖垮 Weave。
       </div>
       {root && <div className="detailbar__row"><span className="detailbar__key">插件目录</span><span className="detailbar__val">{root}</span></div>}
 
@@ -378,6 +380,34 @@ function PluginsTab() {
               {plugin.errors.length > 0 && `\n错误：${plugin.errors.join('；')}`}
             </div>
           )}
+        </div>
+      ))}
+
+      <SlotContributionList />
+    </div>
+  )
+}
+
+/**
+ * Live view of the slot registry.
+ *
+ * Slot contributions are the v2 plugin UI: a manifest declares an entry, the
+ * host renders a component in its own tree (no iframe, so theme tokens apply).
+ * The list is deliberately read-only — a plugin is enabled/disabled through its
+ * manifest, not from here.
+ */
+function SlotContributionList() {
+  const [rows, setRows] = useState(() => listSlotContributions())
+  useEffect(() => subscribeSlots(() => setRows(listSlotContributions())), [])
+
+  return (
+    <div data-testid="plugin-slot-list" style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <div className="detailbar__key">Slot UI 贡献</div>
+      {rows.length === 0 && <div className="hint">还没有 Slot 贡献。插件在 manifest 的 ui.slots 里声明启用哪个内置组件。</div>}
+      {rows.map((row) => (
+        <div key={`${row.name}:${row.id}`} className="detailbar__row">
+          <span className="detailbar__key">{row.name}</span>
+          <span className="detailbar__val">{row.id}</span>
         </div>
       ))}
     </div>

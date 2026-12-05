@@ -85,6 +85,15 @@ contextBridge.exposeInMainWorld('weave', {
   },
 
   /**
+   * 目录对比与文本差异：只读。两个通道都在主进程先过 allowlist，再由
+   * compare.cjs 做递归/状态判定/行级 LCS。渲染层拿到的永远是值，不是异常。
+   */
+  compare: {
+    dirs: (request) => ipcRenderer.invoke('weave:fs:compareDirs', request),
+    diff: (request) => ipcRenderer.invoke('weave:fs:diffText', request),
+  },
+
+  /**
    * Driver for the pages shown in web panes. The agent acts on the same guest
    * the user is looking at, which is the whole point of the fusion.
    */
