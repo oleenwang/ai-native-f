@@ -690,3 +690,41 @@
 | P1.5 布局持久化 | 每标签页布局、窗口尺寸、停靠、折叠 |
 | P1.6 大目录性能 | 虚拟滚动，万级条目可用 |
 | P1.7 真实预览 | 图片/PDF/代码高亮接真实文件 |
+---
+
+## M1 实际交付记录（2026-12-06）
+
+### 已完成
+
+| 项 | 交付物 | 验收 |
+|---|---|---|
+| UI 外壳 | `src/styles/tokens.css`、`shell.css`、`components/Sidebar.tsx`（三态）、`StatusBar.tsx` | Electron 97/97 |
+| 侧栏 | 分组折叠、计数、`+`、插件分组标记、底部暂存区、折叠成 46px 图标栏、条目拖放 | 同上 |
+| 五视图 | `components/FileList.tsx` + `views/{Icon,List,Content,Wall}View.tsx`，`viewMode` 按目录记忆 | 浏览器 35/35 |
+| 地址栏 | `components/LocationBar.tsx` 常驻 input，路径/网址/搜索三判别 | 地址栏 5/5 |
+| 知识层 | `electron/events-log.cjs`（哈希链）、`folder-core.cjs`（投影/tombstone/move 保身份） | 知识层 26/26 |
+| 知识层 MCP | `weave_folder_init/status/record/search/verify` 五个工具，走 allowlist | 知识层 MCP 27/27 |
+| 详情栏 | 移除；预览改由悬停卡片承担 | 浏览器 35/35、Electron 97/97 |
+| 打包 | 便携版重建 | 打包 13/13 |
+
+**合计 224 项自动化检查全绿。**
+
+### 本里程碑暴露并修掉的问题
+
+| 问题 | 性质 |
+|---|---|
+| `assistantDock` 默认改 float 但 App 没有 float 分支 → 助手完全不可见 | 自造回归 |
+| `StatusBar` 的 `— 项` 在小字号被读成「一项」 | 可读性 |
+| `store.setViewMode` 插入因锚点不匹配静默失败 → 视图切换无效 | 自造回归 |
+| MCP 桥接等 `did-finish-load` 启动 → 渲染层变慢后客户端超时 | 自造回归 |
+| 三套验收脚本选择器随 UI 改版全失效 | 维护成本 |
+| 打包验收 EPERM（残留进程占用 userData） | 环境噪声，已加 `removeDirWithRetry` |
+| `weave/NUL.css`（esbuild `--outfile=NUL` 的 Windows 设备名残留） | 自造污染 |
+
+### 仍未做（诚实清单）
+
+- 内容视图摘要是「类型 · 路径」，不是正文/EXIF
+- 照片墙是 CSS 色块，未接真实缩略图
+- 图标/列表/内容/照片墙全量渲染，>500 条需窗口化
+- 知识层签名只有占位，无 Ed25519；无文件锁；尾部截断检测不到
+- 助手面板仍只有 mock provider 与内嵌/外部三档，未接真实 DSH GUI
