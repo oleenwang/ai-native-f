@@ -25,8 +25,11 @@ node tools/serve.mjs
 
 ```bash
 node tools/check.mjs    # 构建 → 起服务 → 验收 → 关服务，失败返回非 0
-node tools/verify.mjs   # 只跑验收（需先起服务），截图落在 shots/
+node tools/verify.mjs   # 只跑验收（需先起服务），截图写到 shots/（不入库）
 ```
+
+> 截图是测试产物，每次运行都会变（界面里带文件时间戳），所以 `shots/` 被 gitignore。
+> 文档配图在 `docs/images/`，是人工挑选后放进去的。
 
 ---
 
@@ -49,7 +52,7 @@ node tools/verify.mjs   # 只跑验收（需先起服务），截图落在 shots
 双击 `.url` 文件 → **当前窗格**切换成网站视图，不开新窗、不跳外部浏览器。
 `Ctrl+Tab` 在同一窗格内切回文件夹，两者各自保留滚动位置、目录和地址。
 
-<img src="shots/02-web-in-pane.png" width="900" />
+<img src="docs/images/02-web-in-pane.png" width="900" />
 
 **关键抽象**：窗格是容器，内容类型可变（`files` ↔ `web`）。所以网站天然复用了文件夹的全部机制——面包屑、后退/前进、收藏、多窗格、拖放。
 
@@ -57,7 +60,7 @@ node tools/verify.mjs   # 只跑验收（需先起服务），截图落在 shots
 
 助手调用 `browser.fetch` 时，**网站窗格真的会导航到那个页面**——用户看到的就是 Agent 正在看的东西。
 
-<img src="shots/04-assistant-tools.png" width="900" />
+<img src="docs/images/04-assistant-tools.png" width="900" />
 
 上图：左侧网站窗格由 AI 打开，右侧文件窗格是用户自己的工作区，底部是 DSH 助手的工具调用流（`browser.fetch` → `browser.to_table` → `browser.save`）和产物卡片。
 
@@ -65,7 +68,7 @@ node tools/verify.mjs   # 只跑验收（需先起服务），截图落在 shots
 
 面板默认停靠底部**横贯全宽**，可拖拽停靠到左/右/浮动。拖到左边就是字面意义上的"左下角"。
 
-<img src="shots/05-assistant-left.png" width="900" />
+<img src="docs/images/05-assistant-left.png" width="900" />
 
 > **为什么默认底部而不是左下角**：助手承载会话流、工具卡片、产物预览，这些内容天然是宽的。挤在左下角会让每张卡只有 300px。**用户要的形态一个都没少**——只是默认值选了更可用的那个。
 
@@ -114,7 +117,7 @@ interface AssistantProvider {
 
 后两组是参照物没有的——因为它没有浏览器。
 
-<img src="shots/07-confirm.png" width="620" />
+<img src="docs/images/07-confirm.png" width="620" />
 
 ---
 
@@ -137,7 +140,7 @@ interface AssistantProvider {
 | F12 | 快速访问混合文件夹与网站 | ✅ |
 | F13 | **拖放**：拖入网址生成 `.url`；文件拖到文件夹行或导航树即移动 | ✅ |
 
-全部 35 项自动验收通过（`shots/report.json`）。
+全部 35 项自动验收通过。
 
 ---
 
