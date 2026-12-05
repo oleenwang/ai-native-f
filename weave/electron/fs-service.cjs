@@ -65,39 +65,58 @@ function isShortcutName(name) {
   return /\.(url|webloc)$/i.test(name)
 }
 
+/**
+ * Stat many paths with bounded concurrency.
+ *
+ * A sequential `await lstat` per entry makes a 10k-entry directory take tens of
+ * seconds; unbounded `Promise.all` would exhaust descriptors. Batches keep it
+ * fast without thrashing.
+ */
+async function statMany(paths, concurrency = 64) {
+  const results = new Array(paths.length)
+  let cursor = 0
+
+  async function worker() {
+    while (cursor < paths.length) {
+      const index = cursor++
+      try {
+        results[index] = await fsp.lstat(paths[index])
+      } catch {
+        results[index] = null
+      }
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(concurrency, paths.length) }, worker)
+  await Promise.all(workers)
+  return results
+}
+
 async function listDirectory(target) {
   const safe = resolveSafe(target)
   if (!safe.ok) return { ok: false, error: safe.reason, path: safe.path }
 
   try {
-    const entries = await fsp.readdir(safe.path, { withFileTypes: true })
-    const rows = []
-    for (const entry of entries) {
-      const full = path.join(safe.path, entry.name)
-      let size
-      let modified
+    const dirEntries = await fsp.readdir(safe.path, { withFileTypes: true })
+    const paths = dirEntries.map((entry) => path.join(safe.path, entry.name))
+    const stats = await statMany(paths)
+
+    const rows = dirEntries.map((entry, index) => {
+      const stat = stats[index]
       let isDirectory = entry.isDirectory()
       let isFile = entry.isFile()
-      try {
-        const stat = await fsp.lstat(full)
-        // A symlinked directory is shown as a link, not entered implicitly.
-        if (stat.isSymbolicLink()) {
-          isDirectory = false
-          isFile = false
-        }
-        size = stat.size
-        modified = stat.mtimeMs
-      } catch {
-        /* unreadable entry: keep it, without metadata */
+      // A symlinked directory is shown as a link, not entered implicitly.
+      if (stat && stat.isSymbolicLink()) {
+        isDirectory = false
+        isFile = false
       }
-      rows.push({
+      return {
         name: entry.name,
-        path: full,
+        path: paths[index],
         type: isDirectory ? 'directory' : isFile ? 'file' : 'other',
-        ...(size === undefined ? {} : { size }),
-        ...(modified === undefined ? {} : { modified }),
-      })
-    }
+        ...(stat ? { size: stat.size, modified: stat.mtimeMs } : {}),
+      }
+    })
 
     // Enrich internet shortcuts so the UI can open them in place and badge
     // them without a second round-trip.

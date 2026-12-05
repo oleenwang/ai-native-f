@@ -9,6 +9,13 @@ import type { FileEntry, PaneState } from '../core/types'
 /** DataTransfer key used for dragging entries between panes. */
 export const DRAG_MIME = 'application/x-weave-path'
 
+/** Row height must match `--wg-row-h` in app.css. */
+const ROW_H = 26
+/** Directories larger than this render only the visible window. */
+const VIRTUALIZE_ABOVE = 200
+/** Extra rows kept above and below the viewport to avoid blank flashes. */
+const OVERSCAN = 8
+
 function formatSize(bytes?: number): string {
   if (bytes === undefined) return ''
   if (bytes < 1024) return `${bytes} B`
@@ -83,6 +90,41 @@ export function FilePane({ pane }: { pane: PaneState }) {
     }
   }, [path, state.fsRevision])
 
+  /* ---- virtual scrolling -------------------------------------------------
+   * Large directories must not create one DOM node per entry. Above the
+   * threshold only the visible window (plus overscan) is rendered, inside a
+   * spacer of the full height so the scrollbar still reflects the real size.
+   * Small directories keep the simple path: fewer moving parts, and the
+   * existing end-to-end checks depend on every row being present.
+   * ---------------------------------------------------------------------- */
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewportH, setViewportH] = useState(600)
+
+  useEffect(() => {
+    const element = scrollRef.current
+    if (!element) return
+    const measure = () => setViewportH(element.clientHeight || 600)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  // A new directory starts at the top; stale offsets would window the wrong rows.
+  useEffect(() => {
+    setScrollTop(0)
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [path])
+
+  const virtual = entries.length > VIRTUALIZE_ABOVE
+  const windowStart = virtual ? Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN) : 0
+  const windowEnd = virtual
+    ? Math.min(entries.length, Math.ceil((scrollTop + viewportH) / ROW_H) + OVERSCAN)
+    : entries.length
+  const visibleEntries = virtual ? entries.slice(windowStart, windowEnd) : entries
+
   // Hover preview: a short dwell before the card appears, and it follows the
   // pointer so it never covers the row being read.
   const [hover, setHover] = useState<{ name: string; path: string; x: number; y: number } | null>(null)
@@ -154,6 +196,8 @@ export function FilePane({ pane }: { pane: PaneState }) {
   return (
     <div
       className={`pane__body${dropping ? ' pane__body--dropping' : ''}`}
+      ref={scrollRef}
+      onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
       onDragOver={(event) => {
         if (!hasDragPayload(event.dataTransfer)) return
         event.preventDefault()
@@ -163,7 +207,7 @@ export function FilePane({ pane }: { pane: PaneState }) {
       onDragLeave={() => setDropping(false)}
       onDrop={onDrop}
     >
-      <div className="filelist">
+      <div className="filelist" style={virtual ? { height: entries.length * ROW_H, position: 'relative' } : undefined}>
         {loading && entries.length === 0 && <div className="empty">正在读取…</div>}
         {!loading && loadError && (
           <div className="empty" title={loadError}>
@@ -174,7 +218,14 @@ export function FilePane({ pane }: { pane: PaneState }) {
         {mocked && !loading && (
           <div className="pane__notice">原型数据（浏览器模式）</div>
         )}
-        {entries.map((entry) => {
+        <div
+          style={
+            virtual
+              ? { transform: `translateY(${windowStart * ROW_H}px)`, willChange: 'transform' }
+              : undefined
+          }
+        >
+        {visibleEntries.map((entry) => {
           const isSelected = selected.includes(entry.path)
           const previewable = entry.type === 'file' && !entry.url
           return (
@@ -264,6 +315,7 @@ export function FilePane({ pane }: { pane: PaneState }) {
             </div>
           )
         })}
+        </div>
       </div>
 
       {hover && (

@@ -23,9 +23,16 @@ const PORT = Number(process.env.WEAVE_ELECTRON_PORT ?? 9444)
 fs.mkdirSync(outDir, { recursive: true })
 
 const results = []
+const metrics = []
 function check(name, ok, detail = '') {
   results.push({ name, ok, detail })
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + detail : ''}`)
+}
+
+/** A measured number worth reporting even when it does not gate the run. */
+function recordMetric(name, detail) {
+  metrics.push({ name, detail })
+  console.log(`METRIC ${name}  -- ${detail}`)
 }
 
 function httpJson(urlPath) {
@@ -391,7 +398,108 @@ async function main() {
     )
     await page.screenshot({ path: path.join(outDir, '22-real-preview.png') })
 
-    // --- navigation guard: strictly last ---------------------------------
+    // --- P1.6: virtual scrolling for large directories -------------------
+    const bigDir = path.join(userData, 'big-fixture')
+    fs.rmSync(bigDir, { recursive: true, force: true })
+    fs.mkdirSync(bigDir, { recursive: true })
+    const FILE_COUNT = 10000
+    for (let i = 0; i < FILE_COUNT; i += 1) {
+      fs.writeFileSync(path.join(bigDir, `file-${String(i).padStart(5, '0')}.txt`), '')
+    }
+
+    /** Navigate the active pane and confirm it actually got there. */
+    async function navigateTo(dir) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        await page.locator('.location__crumb', { hasText: '✎' }).first().click()
+        const input = page.locator('.location__input').first()
+        await input.fill(dir)
+        await input.press('Enter')
+        await page.waitForTimeout(1000)
+        const title = await page.locator('.pane__title').first().getAttribute('title').catch(() => null)
+        if (title === dir) return true
+      }
+      return false
+    }
+
+    check('navigated to the 10000-entry directory', await navigateTo(bigDir), bigDir)
+
+    // The listing arrives over IPC; wait for the pane to actually show it
+    // rather than assuming a fixed delay.
+    let listed = false
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const state = await page.evaluate(() => {
+        const spacer = document.querySelector('.pane__body .filelist')
+        return spacer ? Math.round(spacer.getBoundingClientRect().height) : 0
+      })
+      if (state > 100000) {
+        listed = true
+        break
+      }
+      await page.waitForTimeout(250)
+    }
+    check('the 10000-entry listing loaded', listed)
+
+    const virtual = await page.evaluate(async () => {
+      const bodies = [...document.querySelectorAll('.pane__body')]
+      const titles = [...document.querySelectorAll('.pane__title')].map((t) => t.getAttribute('title'))
+      const body = bodies.find((b) => b.querySelector('.filerow')) ?? bodies[0]
+      if (!body) return { error: 'no pane body' }
+
+      const domRows = document.querySelectorAll('.filerow').length
+      const spacer = body.querySelector('.filelist')
+
+      // Measure frame pacing while scrolling through the list.
+      const deltas = []
+      let last = performance.now()
+      for (let i = 0; i < 45; i += 1) {
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        const now = performance.now()
+        deltas.push(now - last)
+        last = now
+        body.scrollTop += 240
+      }
+      const avg = deltas.reduce((a, b) => a + b, 0) / deltas.length
+      const scrollTopReached = Math.round(body.scrollTop)
+      const firstVisible = document.querySelector('.filerow')?.textContent ?? ''
+      body.scrollTop = 0
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const afterReset = document.querySelector('.filerow')?.textContent ?? ''
+
+      return {
+        domRows,
+        paneCount: bodies.length,
+        titles,
+        spacerHeight: spacer ? Math.round(spacer.getBoundingClientRect().height) : 0,
+        scrollTopReached,
+        firstVisible: firstVisible.slice(0, 24),
+        afterReset: afterReset.slice(0, 24),
+        avgFrameMs: Number(avg.toFixed(2)),
+        fps: Math.round(1000 / avg),
+      }
+    })
+
+    if (virtual.titles) {
+      recordMetric('panes / titles at the 10k check', `${virtual.paneCount} panes: ${JSON.stringify(virtual.titles)}`)
+    }
+
+    check(
+      'large directory renders only a window of rows',
+      virtual.domRows > 0 && virtual.domRows < 120,
+      `domRows=${virtual.domRows} of ${FILE_COUNT}`,
+    )
+    check(
+      'spacer reflects the full list height',
+      virtual.spacerHeight > FILE_COUNT * 20,
+      `${virtual.spacerHeight}px`,
+    )
+    check(
+      'scrolling moves the rendered window',
+      virtual.scrollTopReached > 5000 && virtual.firstVisible !== virtual.afterReset,
+      `scrollTop=${virtual.scrollTopReached} "${virtual.firstVisible}" -> "${virtual.afterReset}"`,
+    )
+    recordMetric('scroll fps in a 10000-entry directory', `${virtual.fps} fps (avg frame ${virtual.avgFrameMs}ms)`)
+    check('scrolling stays above 50 fps', virtual.fps >= 50, `${virtual.fps} fps`)
+    await page.screenshot({ path: path.join(outDir, '23-virtual-scroll.png') })
     // Assigning location.href leaves a pending navigation that blocks further
     // Playwright actions, so nothing may follow this check.
     const startUrl = page.url()
