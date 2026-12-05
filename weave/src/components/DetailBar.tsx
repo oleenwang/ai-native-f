@@ -1,8 +1,9 @@
-import { useMemo } from 'react'
+import { useEffect, useState } from 'react'
 import { store, useStoreSnapshot } from '../state/store'
-import { listDirectory, statFile } from '../mock/fs'
 import { basename } from '../core/location'
+import { listDirectory, statEntry } from '../core/fs-bridge'
 import FilePreview from './FilePreview'
+import type { FileEntry } from '../core/types'
 
 function formatSize(bytes?: number): string {
   if (bytes === undefined) return '—'
@@ -22,11 +23,55 @@ export default function DetailBar() {
   const state = useStoreSnapshot()
   const pane = state.panes.find((p) => p.id === state.activePaneId)
   const selected = pane?.files?.selected ?? []
+  const directory = pane?.files?.path ?? ''
 
-  const entry = useMemo(() => {
-    if (!selected.length) return undefined
-    return statFile(selected[selected.length - 1])
-  }, [selected])
+  const [entry, setEntry] = useState<FileEntry | undefined>(undefined)
+  const [childCount, setChildCount] = useState<number | null>(null)
+  const [children, setChildren] = useState<FileEntry[]>([])
+
+  // Resolve the selected entry and the current directory's size asynchronously,
+  // because in Electron they come from real disk over IPC.
+  useEffect(() => {
+    let cancelled = false
+    if (!selected.length) {
+      setEntry(undefined)
+      return
+    }
+    void statEntry(selected[selected.length - 1]).then((found) => {
+      if (!cancelled) setEntry(found)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [selected.join('\u0000')])
+
+  useEffect(() => {
+    let cancelled = false
+    if (!directory) return
+    void listDirectory(directory).then((result) => {
+      if (!cancelled) setChildCount(result.entries.length)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [directory, state.fsRevision])
+
+  // When a folder is selected, preview its direct children.
+  const entryPath = entry?.path
+  const entryIsDir = entry?.type === 'directory'
+  useEffect(() => {
+    let cancelled = false
+    if (!entryPath || !entryIsDir) {
+      setChildren([])
+      return
+    }
+    void listDirectory(entryPath).then((result) => {
+      if (!cancelled) setChildren(result.entries)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [entryPath, entryIsDir, state.fsRevision])
 
   if (!pane) return null
 
@@ -62,7 +107,7 @@ export default function DetailBar() {
           </div>
           <div className="detailbar__row">
             <span className="detailbar__key">条目</span>
-            <span className="detailbar__val">{listDirectory(pane.files?.path ?? '').length} 项</span>
+            <span className="detailbar__val">{childCount ?? '—'} 项</span>
           </div>
         </div>
         <div className="detailbar__section">
@@ -117,16 +162,14 @@ export default function DetailBar() {
       {isDir && (
         <div className="detailbar__section">
           <div className="detailbar__key" style={{ marginBottom: 4 }}>
-            内容（{listDirectory(entry.path).length} 项）
+            内容（{children.length} 项）
           </div>
-          {listDirectory(entry.path)
-            .slice(0, 8)
-            .map((child) => (
-              <div key={child.path} className="detailbar__row">
-                <span className="detailbar__key">{child.type === 'directory' ? '📁' : '📄'}</span>
-                <span className="detailbar__val">{child.name}</span>
-              </div>
-            ))}
+          {children.slice(0, 8).map((child) => (
+            <div key={child.path} className="detailbar__row">
+              <span className="detailbar__key">{child.type === 'directory' ? '📁' : '📄'}</span>
+              <span className="detailbar__val">{child.name}</span>
+            </div>
+          ))}
         </div>
       )}
     </aside>

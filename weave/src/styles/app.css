@@ -1246,3 +1246,11 @@ input {
   padding: 10px 14px;
   border-top: 1px solid var(--wg-border);
 }
+
+/* Notice row shown when the pane is displaying prototype data. */
+.pane__notice {
+  padding: 3px 10px;
+  font-size: 10.5px;
+  color: var(--wg-text-faint);
+  border-bottom: 1px dashed var(--wg-border);
+}

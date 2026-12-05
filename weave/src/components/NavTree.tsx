@@ -1,19 +1,26 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { store, useStoreSnapshot } from '../state/store'
 import { joinPath } from '../core/location'
 import { moveEntry, MOCK_ROOT } from '../mock/fs'
+import { browseRoots, isElectron } from '../core/fs-bridge'
 import { DRAG_MIME } from './Pane'
 
 /**
  * Navigation tree: quick access (folders and sites mixed), drives, workspaces.
  *
  * Folders also accept drops, so a file can be moved without opening the
- * destination first.
+ * destination first. In Electron the drive list comes from the real machine;
+ * in a browser it falls back to the mock tree.
  */
 export default function NavTree() {
   const state = useStoreSnapshot()
   const active = state.panes.find((p) => p.id === state.activePaneId)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const [roots, setRoots] = useState<{ label: string; path: string }[]>([])
+
+  useEffect(() => {
+    void browseRoots().then(setRoots)
+  }, [])
 
   const isActive = (kind: 'file' | 'web', value: string) =>
     active?.location.kind === kind &&
@@ -83,10 +90,16 @@ export default function NavTree() {
 
       <div className="navtree__section">
         <div className="navtree__heading">此电脑</div>
-        {folderButton('drive-c', '本地磁盘 (C:)', 'C:\\', '💾')}
-        {folderButton('f-素材', '素材', joinPath(MOCK_ROOT, '素材'), '📁')}
-        {folderButton('f-项目A', '项目A', joinPath(MOCK_ROOT, '项目A'), '📁')}
-        {folderButton('f-交付', '交付', joinPath(MOCK_ROOT, '交付'), '📁')}
+        {roots.length > 0
+          ? roots.map((root) => folderButton(`root-${root.path}`, root.label, root.path, '💾'))
+          : folderButton('drive-c', '本地磁盘 (C:)', 'C:\\', '💾')}
+        {!isElectron() && (
+          <>
+            {folderButton('f-素材', '素材', joinPath(MOCK_ROOT, '素材'), '📁')}
+            {folderButton('f-项目A', '项目A', joinPath(MOCK_ROOT, '项目A'), '📁')}
+            {folderButton('f-交付', '交付', joinPath(MOCK_ROOT, '交付'), '📁')}
+          </>
+        )}
       </div>
 
       <div className="navtree__section">

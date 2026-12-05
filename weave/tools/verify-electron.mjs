@@ -134,19 +134,64 @@ async function main() {
     const rows = await page.locator('.filerow').count()
     check('file pane rendered', rows > 0, `${rows} rows`)
     check('assistant panel rendered', (await page.locator('.assistant').count()) > 0)
+
+    // --- P1.3: the panes read the real disk, not the mock ---------------
+    const panePath = await page.evaluate(() => {
+      const title = document.querySelector('.pane__title')?.getAttribute('title') ?? ''
+      return title
+    })
+    check(
+      'pane opened a real directory (not the mock tree)',
+      Boolean(panePath) && !panePath.toLowerCase().includes('demo'),
+      panePath,
+    )
+
+    const realListing = await page.evaluate(async () => {
+      const roots = await window.weave.fs.roots()
+      const home = roots.find((r) => /Users|home/i.test(r)) ?? roots[0]
+      const result = await window.weave.fs.list(home)
+      return { home, ok: result.ok, count: result.entries?.length ?? 0, sample: result.entries?.[0]?.name ?? null }
+    })
+    check(
+      'IPC lists a real directory',
+      realListing.ok && realListing.count > 0,
+      `${realListing.count} entries in ${realListing.home} (first: ${realListing.sample})`,
+    )
+
+    const escape = await page.evaluate(async () => {
+      // A drive that is not in the allowlist must be refused.
+      const result = await window.weave.fs.list('Z:\\definitely-not-allowed')
+      return { ok: result.ok, error: result.error ?? null }
+    })
+    check('paths outside the allowlist are refused', escape.ok === false, escape.error ?? '')
+
     await page.screenshot({ path: path.join(outDir, '20-electron-shell.png') })
 
-    // --- F2: a .url entry opens in place, inside Electron ---------------
-    await page.locator('.filerow', { hasText: '项目A' }).first().dblclick()
-    await page.waitForTimeout(500)
+    // --- F2: a real .url file opens in place, inside Electron -----------
+    // The panes now show real disk, so build a fixture directory rather than
+    // relying on the browser mock tree.
+    const fixtureDir = path.join(userData, 'f2-fixture')
+    fs.mkdirSync(fixtureDir, { recursive: true })
+    fs.writeFileSync(
+      path.join(fixtureDir, 'example.url'),
+      '[InternetShortcut]\r\nURL=https://example.com/\r\n',
+      'utf8',
+    )
+
+    await page.locator('.location__crumb', { hasText: '✎' }).first().click()
+    const addressInput = page.locator('.location__input').first()
+    await addressInput.fill(fixtureDir)
+    await addressInput.press('Enter')
+    await page.waitForTimeout(900)
+
     const urlRow = page.locator('.filerow', { hasText: 'example.url' }).first()
     const hadUrlRow = (await urlRow.count()) > 0
-    check('F2 .url entry present in Electron', hadUrlRow)
+    check('F2 real .url file visible in Electron', hadUrlRow)
 
     if (hadUrlRow) {
       const panesBefore = await page.locator('.pane').count()
       await urlRow.dblclick()
-      await page.waitForTimeout(1500)
+      await page.waitForTimeout(1800)
       const panesAfter = await page.locator('.pane').count()
       const webPanes = await page.locator('.webpane__frame, .webpane__placeholder').count()
       check(

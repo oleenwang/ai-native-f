@@ -15,6 +15,7 @@ import ContextMenu from './components/ContextMenu'
 import ConfirmDialog from './components/ConfirmDialog'
 import { MockAssistantProvider } from './mock/assistant'
 import { listDirectory, MOCK_ROOT } from './mock/fs'
+import { defaultRoot, isElectron } from './core/fs-bridge'
 
 const assistant = new MockAssistantProvider()
 void assistant.connect()
@@ -235,6 +236,14 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme
   }, [theme])
+
+  // In Electron the panes must open a real directory, not the browser mock.
+  useEffect(() => {
+    if (!isElectron()) return
+    void defaultRoot().then((root) => {
+      if (root) store.openPath(root)
+    })
+  }, [])
 
   // Global shortcuts.
   useEffect(() => {

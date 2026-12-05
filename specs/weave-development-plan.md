@@ -162,9 +162,26 @@
 - [ ] **P1.2** 安全基线
   - `contextIsolation: true`、`nodeIntegration: false`、preload 白名单 IPC
   - 验收：renderer 无法直接 `require('fs')`
-- [ ] **P1.3** 真实文件系统接入（替换 `mock/fs.ts`）
-  - 走 DSH `workspaceFiles` 或 Node `fs`；保持 `listDirectory/statFile` 接口不变
-  - 验收：能浏览真实磁盘目录，大目录不卡
+- [x] **P1.3** 接入真实文件系统 ✅ 2026-12-05 **完成**
+  - `weave/electron/fs-service.cjs` —— 主进程文件服务，三条铁律：
+    1. 每个路径 resolve 后必须落在 **allowlist 根目录**内（家目录 + C/D/E/F 盘）
+    2. 只列普通文件与目录；**符号链接不跟随**（显示为 other）
+    3. 错误以值返回而非抛异常 —— 读失败应渲染"无法读取"，不能让渲染进程崩
+  - `main.cjs` 注册四个 IPC 通道：`weave:fs:roots` / `list` / `stat` / `read`
+  - `preload.cjs` 暴露 `window.weave.fs`（窄动词，不给 `ipcRenderer` 逃生口）
+  - `src/core/fs-bridge.ts` —— **双运行时统一异步 API**：Electron 走 IPC，浏览器回落 mock
+  - `FilePane` / `DetailBar` / `StatusBar` / `NavTree` 全部改为异步加载
+  - **`.url` 快捷方式在主进程解析**（`parseShortcutUrl` 支持 Internet Shortcut 与 webloc 两种格式），
+    列表时顺带补 `url` 字段，UI 可直接就地打开并显示"网页"徽章
+  - **验收：`node tools/verify-electron.mjs` → 12/12**
+    | 检查 | 结果 |
+    |---|---|
+    | 窗格打开**真实目录**而非 mock | ✅ `C:\Users\oleen` |
+    | IPC 列出真实目录 | ✅ 48 条目 |
+    | **allowlist 外的路径被拒** | ✅ `路径不在允许浏览的根目录内` |
+    | 真实 `.url` 文件就地开网站 | ✅ `panes 1->1, web 1` |
+  - **回归**：浏览器原型仍 35/35（mock 路径未破坏）
+  - 已知限制：真实文件**写入**（新建/移动/删除）留到 P1.4；当前这些操作在 Electron 下给出明确提示。
 - [ ] **P1.4** 文件操作：新建 / 重命名 / 移动 / 复制 / 回收站删除
   - 验收：每个操作可撤销，失败有明确原因
 - [ ] **P1.5** 布局持久化

@@ -12,8 +12,9 @@
 // CommonJS on purpose: the package is "type": "module", and an ESM main file
 // resolves `require('electron')` to the npm shim in this Electron version.
 
-const { app, BrowserWindow, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, shell } = require('electron')
 const path = require('node:path')
+const fsService = require('./fs-service.cjs')
 
 const isDev = process.env.WEAVE_DEV === '1'
 const devUrl = process.env.WEAVE_DEV_URL || 'http://127.0.0.1:5183/'
@@ -70,6 +71,13 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  // The renderer asks for file data over these channels; it never touches Node.
+  // Every handler resolves through fs-service, which enforces the root allowlist.
+  ipcMain.handle('weave:fs:roots', () => fsService.rootsSnapshot())
+  ipcMain.handle('weave:fs:list', (_event, target) => fsService.listDirectory(target))
+  ipcMain.handle('weave:fs:stat', (_event, target) => fsService.statEntry(target))
+  ipcMain.handle('weave:fs:read', (_event, target, limit) => fsService.readText(target, limit))
+
   createWindow()
 
   app.on('activate', () => {

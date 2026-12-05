@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { store, useStoreSnapshot } from '../state/store'
-import { createUrlShortcut, listDirectory, moveEntry, statFile } from '../mock/fs'
+import { createUrlShortcut, moveEntry } from '../mock/fs'
+import { isElectron, listDirectory } from '../core/fs-bridge'
 import { basename, pathSegments, urlSegments, toUrl } from '../core/location'
 import FilePreview from './FilePreview'
-import type { PaneState } from '../core/types'
+import type { FileEntry, PaneState } from '../core/types'
 
 /** DataTransfer key used for dragging entries between panes. */
 export const DRAG_MIME = 'application/x-weave-path'
@@ -52,9 +53,35 @@ function iconFor(name: string, type: string): string {
 export function FilePane({ pane }: { pane: PaneState }) {
   const state = useStoreSnapshot()
   const path = pane.files?.path ?? ''
-  const entries = useMemo(() => listDirectory(path), [path, state.fsRevision])
   const selected = pane.files?.selected ?? []
   const activePane = state.activePaneId === pane.id
+
+  // Listing is async: real disk over IPC in Electron, the mock in a browser.
+  const [entries, setEntries] = useState<FileEntry[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [mocked, setMocked] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    void listDirectory(path)
+      .then((result) => {
+        if (cancelled) return
+        setEntries(result.entries)
+        setMocked(result.mocked)
+        setLoadError(result.ok ? null : (result.error ?? '无法读取目录'))
+      })
+      .catch((error) => {
+        if (!cancelled) setLoadError(String(error?.message ?? error))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [path, state.fsRevision])
 
   // Hover preview: a short dwell before the card appears, and it follows the
   // pointer so it never covers the row being read.
@@ -93,6 +120,11 @@ export function FilePane({ pane }: { pane: PaneState }) {
       store.showToast('只支持拖入网址', 'warn')
       return
     }
+    if (isElectron()) {
+      // Real writes land in P1.4; the mock tree is browser-only.
+      store.showToast('真实文件写入将在 P1.4 接入', 'warn')
+      return
+    }
     const created = createUrlShortcut(path, url)
     store.showToast(created ? `已创建 ${basename(created)}` : '无法在此创建')
     store.refresh()
@@ -106,6 +138,10 @@ export function FilePane({ pane }: { pane: PaneState }) {
     const targetType = row?.dataset.entryType
     if (!targetPath || targetType !== 'directory') return undefined
     if (targetPath === sourcePath) return undefined
+    if (isElectron()) {
+      store.showToast('真实文件移动将在 P1.4 接入', 'warn')
+      return targetPath
+    }
 
     const moved = moveEntry(sourcePath, targetPath)
     if (moved) {
@@ -128,7 +164,16 @@ export function FilePane({ pane }: { pane: PaneState }) {
       onDrop={onDrop}
     >
       <div className="filelist">
-        {entries.length === 0 && <div className="empty">（空目录）</div>}
+        {loading && entries.length === 0 && <div className="empty">正在读取…</div>}
+        {!loading && loadError && (
+          <div className="empty" title={loadError}>
+            无法读取：{loadError}
+          </div>
+        )}
+        {!loading && !loadError && entries.length === 0 && <div className="empty">（空目录）</div>}
+        {mocked && !loading && (
+          <div className="pane__notice">原型数据（浏览器模式）</div>
+        )}
         {entries.map((entry) => {
           const isSelected = selected.includes(entry.path)
           const previewable = entry.type === 'file' && !entry.url
@@ -170,6 +215,10 @@ export function FilePane({ pane }: { pane: PaneState }) {
                 event.stopPropagation()
                 setDropping(false)
                 if (source === entry.path) return
+                if (isElectron()) {
+                  store.showToast('真实文件移动将在 P1.4 接入', 'warn')
+                  return
+                }
                 if (moveEntry(source, entry.path)) {
                   store.showToast(`已移动到 ${entry.name}`)
                   store.refresh()
