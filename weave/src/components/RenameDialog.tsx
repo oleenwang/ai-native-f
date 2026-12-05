@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { store, useStoreSnapshot } from '../state/store'
 import { basename, joinPath } from '../core/location'
+import { renameEntry } from '../core/fs-bridge'
 
 /**
  * Batch rename preview.
@@ -76,6 +77,34 @@ export default function RenameDialog({ onClose }: Props) {
 
   const updateStep = (index: number, patch: Partial<Step>) => {
     setSteps((current) => current.map((step, i) => (i === index ? ({ ...step, ...patch } as Step) : step)))
+  }
+
+  const [applying, setApplying] = useState(false)
+
+  const apply = async () => {
+    setApplying(true)
+    try {
+      let done = 0
+      const failures: string[] = []
+      for (let i = 0; i < selected.length; i += 1) {
+        const to = preview[i]?.to
+        if (!to || to === preview[i]?.from) continue
+        const result = await renameEntry(selected[i], to)
+        if (result.ok) done += 1
+        else failures.push(`${preview[i].from}: ${result.error}`)
+      }
+      if (failures.length) {
+        store.showToast(`重命名 ${done} 项，${failures.length} 项失败：${failures[0]}`, 'warn')
+      } else if (done === 0) {
+        store.showToast('没有需要改名的项')
+      } else {
+        store.showToast(`已重命名 ${done} 项`)
+      }
+      store.refresh()
+      onClose()
+    } finally {
+      setApplying(false)
+    }
   }
 
   return (
@@ -270,15 +299,10 @@ export default function RenameDialog({ onClose }: Props) {
           </button>
           <button
             className="iconbtn iconbtn--accent"
-            disabled={targets.length === 0}
-            onClick={() => {
-              store.showToast(
-                `将重命名 ${targets.length} 项（原型中不实际写入磁盘）`,
-              )
-              onClose()
-            }}
+            disabled={targets.length === 0 || applying}
+            onClick={() => void apply()}
           >
-            应用
+            {applying ? '处理中…' : '应用'}
           </button>
         </div>
       </div>

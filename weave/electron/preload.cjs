@@ -28,4 +28,15 @@ contextBridge.exposeInMainWorld('weave', {
     stat: (path) => ipcRenderer.invoke('weave:fs:stat', path),
     read: (path, limit) => ipcRenderer.invoke('weave:fs:read', path, limit),
   },
+
+  /** Mutating filesystem operations. The main process re-validates every path. */
+  fsWrite: {
+    createFolder: (dir, name) => ipcRenderer.invoke('weave:fs:createFolder', dir, name),
+    rename: (target, newName) => ipcRenderer.invoke('weave:fs:rename', target, newName),
+    move: (paths, destDir) => ipcRenderer.invoke('weave:fs:move', paths, destDir),
+    copy: (paths, destDir) => ipcRenderer.invoke('weave:fs:copy', paths, destDir),
+    trash: (paths) => ipcRenderer.invoke('weave:fs:trash', paths),
+    undo: () => ipcRenderer.invoke('weave:fs:undo'),
+    undoDepth: () => ipcRenderer.invoke('weave:fs:undoDepth'),
+  },
 })

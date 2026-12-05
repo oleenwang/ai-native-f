@@ -181,4 +181,180 @@ module.exports = {
   statEntry,
   readText,
   resolveSafe,
+  createFolder,
+  renameEntry,
+  moveEntries,
+  copyEntries,
+  trashEntries,
+  undoLast,
+  undoDepth,
+}
+
+/* ---------------------------------------------------------------------------
+ * Write operations
+ *
+ * Every mutation records how to reverse itself, so one Ctrl+Z undoes the last
+ * action. Trash cannot be reversed in-process (the Recycle Bin owns it), so it
+ * reports a recoverable message instead of pretending to be undoable.
+ * ------------------------------------------------------------------------- */
+
+const undos = []
+
+function pushUndo(label, undo) {
+  undos.push({ label, undo })
+  if (undos.length > 50) undos.shift()
+}
+
+function undoDepth() {
+  return undos.length
+}
+
+/** Create a folder inside `dir`. */
+async function createFolder(dir, name) {
+  const safeDir = resolveSafe(dir)
+  if (!safeDir.ok) return { ok: false, error: safeDir.reason }
+
+  const trimmed = String(name ?? '').trim()
+  if (!trimmed) return { ok: false, error: '名称不能为空' }
+  if (/[\\/:*?"<>|]/.test(trimmed)) return { ok: false, error: '名称包含非法字符' }
+
+  const target = path.join(safeDir.path, trimmed)
+  const safeTarget = resolveSafe(target)
+  if (!safeTarget.ok) return { ok: false, error: safeTarget.reason }
+
+  try {
+    if (fs.existsSync(target)) return { ok: false, error: '同名文件或文件夹已存在' }
+    await fsp.mkdir(target)
+    pushUndo(`新建文件夹 ${trimmed}`, async () => {
+      await fsp.rmdir(target).catch(() => {})
+    })
+    return { ok: true, path: target }
+  } catch (error) {
+    return { ok: false, error: error.message }
+  }
+}
+
+/** Rename one entry in place. */
+async function renameEntry(target, newName) {
+  const safe = resolveSafe(target)
+  if (!safe.ok) return { ok: false, error: safe.reason }
+
+  const trimmed = String(newName ?? '').trim()
+  if (!trimmed) return { ok: false, error: '名称不能为空' }
+  if (/[\\/:*?"<>|]/.test(trimmed)) return { ok: false, error: '名称包含非法字符' }
+
+  const dest = path.join(path.dirname(safe.path), trimmed)
+  const safeDest = resolveSafe(dest)
+  if (!safeDest.ok) return { ok: false, error: safeDest.reason }
+  if (fs.existsSync(dest)) return { ok: false, error: '同名文件或文件夹已存在' }
+
+  try {
+    await fsp.rename(safe.path, dest)
+    const original = path.basename(safe.path)
+    pushUndo(`重命名 ${original}`, async () => {
+      await fsp.rename(dest, safe.path)
+    })
+    return { ok: true, from: safe.path, to: dest }
+  } catch (error) {
+    return { ok: false, error: error.message }
+  }
+}
+
+/** Move entries into a destination directory. */
+async function moveEntries(paths, destDir) {
+  const safeDest = resolveSafe(destDir)
+  if (!safeDest.ok) return { ok: false, error: safeDest.reason }
+
+  const moved = []
+  try {
+    for (const source of paths ?? []) {
+      const safeSource = resolveSafe(source)
+      if (!safeSource.ok) return { ok: false, error: safeSource.reason, moved }
+
+      const target = path.join(safeDest.path, path.basename(safeSource.path))
+      if (fs.existsSync(target)) return { ok: false, error: `目标已存在：${path.basename(target)}`, moved }
+
+      await fsp.rename(safeSource.path, target)
+      moved.push({ from: safeSource.path, to: target })
+    }
+
+    if (moved.length) {
+      pushUndo(`移动 ${moved.length} 项`, async () => {
+        for (const item of [...moved].reverse()) {
+          await fsp.rename(item.to, item.from).catch(() => {})
+        }
+      })
+    }
+    return { ok: true, moved }
+  } catch (error) {
+    return { ok: false, error: error.message, moved }
+  }
+}
+
+/** Copy entries into a destination directory. */
+async function copyEntries(paths, destDir) {
+  const safeDest = resolveSafe(destDir)
+  if (!safeDest.ok) return { ok: false, error: safeDest.reason }
+
+  const copied = []
+  try {
+    for (const source of paths ?? []) {
+      const safeSource = resolveSafe(source)
+      if (!safeSource.ok) return { ok: false, error: safeSource.reason, copied }
+      const target = path.join(safeDest.path, path.basename(safeSource.path))
+      if (fs.existsSync(target)) return { ok: false, error: `目标已存在：${path.basename(target)}`, copied }
+      await fsp.cp(safeSource.path, target, { recursive: true, errorOnExist: true })
+      copied.push({ from: safeSource.path, to: target })
+    }
+
+    if (copied.length) {
+      pushUndo(`复制 ${copied.length} 项`, async () => {
+        for (const item of [...copied].reverse()) {
+          await fsp.rm(item.to, { recursive: true, force: true }).catch(() => {})
+        }
+      })
+    }
+    return { ok: true, copied }
+  } catch (error) {
+    return { ok: false, error: error.message, copied }
+  }
+}
+
+/**
+ * Move entries to the OS Recycle Bin.
+ *
+ * Deliberately NOT on the undo stack: the Recycle Bin owns the file, and
+ * restoring it needs a platform API Electron does not expose. The message says
+ * where it went rather than implying an in-app undo.
+ */
+async function trashEntries(paths) {
+  const { shell } = require('electron')
+  const trashed = []
+  try {
+    for (const source of paths ?? []) {
+      const safe = resolveSafe(source)
+      if (!safe.ok) return { ok: false, error: safe.reason, trashed }
+      await shell.trashItem(safe.path)
+      trashed.push(safe.path)
+    }
+    return {
+      ok: true,
+      trashed,
+      message: `已移到回收站（${trashed.length} 项），可从回收站还原`,
+    }
+  } catch (error) {
+    return { ok: false, error: error.message, trashed }
+  }
+}
+
+/** Undo the most recent reversible operation. */
+async function undoLast() {
+  const entry = undos.pop()
+  if (!entry) return { ok: false, error: '没有可撤销的操作' }
+  try {
+    await entry.undo()
+    return { ok: true, label: entry.label }
+  } catch (error) {
+    return { ok: false, error: error.message, label: entry.label }
+  }
 }

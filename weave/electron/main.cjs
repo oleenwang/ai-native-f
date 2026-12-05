@@ -12,9 +12,10 @@
 // CommonJS on purpose: the package is "type": "module", and an ESM main file
 // resolves `require('electron')` to the npm shim in this Electron version.
 
-const { app, BrowserWindow, ipcMain, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, session, shell } = require('electron')
 const path = require('node:path')
 const fsService = require('./fs-service.cjs')
+const { applySecurity } = require('./security.cjs')
 
 const isDev = process.env.WEAVE_DEV === '1'
 const devUrl = process.env.WEAVE_DEV_URL || 'http://127.0.0.1:5183/'
@@ -71,12 +72,24 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  // Security policy first: permissions, navigation, window-open, webview attach.
+  applySecurity({ app, session: session.defaultSession })
+
   // The renderer asks for file data over these channels; it never touches Node.
   // Every handler resolves through fs-service, which enforces the root allowlist.
   ipcMain.handle('weave:fs:roots', () => fsService.rootsSnapshot())
   ipcMain.handle('weave:fs:list', (_event, target) => fsService.listDirectory(target))
   ipcMain.handle('weave:fs:stat', (_event, target) => fsService.statEntry(target))
   ipcMain.handle('weave:fs:read', (_event, target, limit) => fsService.readText(target, limit))
+
+  // Write channels. Each one re-checks the allowlist inside fs-service.
+  ipcMain.handle('weave:fs:createFolder', (_e, dir, name) => fsService.createFolder(dir, name))
+  ipcMain.handle('weave:fs:rename', (_e, target, newName) => fsService.renameEntry(target, newName))
+  ipcMain.handle('weave:fs:move', (_e, paths, destDir) => fsService.moveEntries(paths, destDir))
+  ipcMain.handle('weave:fs:copy', (_e, paths, destDir) => fsService.copyEntries(paths, destDir))
+  ipcMain.handle('weave:fs:trash', (_e, paths) => fsService.trashEntries(paths))
+  ipcMain.handle('weave:fs:undo', () => fsService.undoLast())
+  ipcMain.handle('weave:fs:undoDepth', () => fsService.undoDepth())
 
   createWindow()
 

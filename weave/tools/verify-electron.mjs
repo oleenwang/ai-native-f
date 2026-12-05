@@ -165,6 +165,30 @@ async function main() {
     })
     check('paths outside the allowlist are refused', escape.ok === false, escape.error ?? '')
 
+    // --- P1.2: security baseline ----------------------------------------
+    const csp = await page.evaluate(() => {
+      const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]')
+      return meta ? meta.getAttribute('content') : null
+    })
+    check(
+      'CSP is present in the document',
+      Boolean(csp) && /default-src\s+'self'/.test(csp) && /object-src\s+'none'/.test(csp),
+      csp ? 'policy parsed' : 'missing',
+    )
+
+    // A window.open must not create a second window; https is handed to the OS.
+    const windowsBefore = await page.evaluate(() => window.length)
+    await page.evaluate(() => {
+      try {
+        window.open('https://example.com/', '_blank')
+      } catch {
+        /* denied is fine */
+      }
+    })
+    await page.waitForTimeout(600)
+    const windowsAfter = await page.evaluate(() => window.length)
+    check('window.open is denied by the shell', windowsAfter === windowsBefore, `${windowsBefore} -> ${windowsAfter}`)
+
     await page.screenshot({ path: path.join(outDir, '20-electron-shell.png') })
 
     // --- F2: a real .url file opens in place, inside Electron -----------
@@ -201,6 +225,54 @@ async function main() {
       )
       await page.screenshot({ path: path.join(outDir, '21-electron-web-pane.png') })
     }
+
+    // --- navigation guard, last: it can leave a pending navigation --------
+    const startUrl = page.url()
+    await page.evaluate(() => {
+      try {
+        location.href = 'https://example.com/navigation-guard'
+      } catch {
+        /* blocked */
+      }
+    })
+    await page.waitForTimeout(900)
+    check('shell navigation away is blocked', page.url() === startUrl, page.url().slice(-32))
+
+    // --- P1.4: write operations + undo -----------------------------------
+    const writeFixture = path.join(userData, 'write-fixture')
+    fs.rmSync(writeFixture, { recursive: true, force: true })
+    fs.mkdirSync(writeFixture, { recursive: true })
+
+    const write = await page.evaluate(async (dir) => {
+      const out = {}
+      out.created = await window.weave.fsWrite.createFolder(dir, 'made-by-test')
+
+      const inside = `${dir}\\made-by-test`
+      out.listed = await window.weave.fs.list(dir)
+      out.folderVisible = (out.listed.entries ?? []).some((e) => e.name === 'made-by-test')
+
+      out.renamed = await window.weave.fsWrite.rename(inside, 'renamed-folder')
+      out.afterRename = await window.weave.fs.list(dir)
+      out.renameVisible = (out.afterRename.entries ?? []).some((e) => e.name === 'renamed-folder')
+
+      out.undo1 = await window.weave.fsWrite.undo()
+      out.afterUndo = await window.weave.fs.list(dir)
+      out.undoRestoredName = (out.afterUndo.entries ?? []).some((e) => e.name === 'made-by-test')
+
+      out.undo2 = await window.weave.fsWrite.undo()
+      out.afterUndo2 = await window.weave.fs.list(dir)
+      out.undoRemovedFolder = !(out.afterUndo2.entries ?? []).some((e) => e.name === 'made-by-test')
+
+      out.escape = await window.weave.fsWrite.createFolder('Z:\\nope', 'x')
+      return out
+    }, writeFixture)
+
+    check('create folder works', write.created?.ok === true, JSON.stringify(write.created))
+    check('new folder appears in the listing', write.folderVisible === true)
+    check('rename works', write.renamed?.ok === true && write.renameVisible === true)
+    check('undo reverses the rename', write.undo1?.ok === true && write.undoRestoredName === true, write.undo1?.label ?? '')
+    check('undo reverses the create', write.undo2?.ok === true && write.undoRemovedFolder === true, write.undo2?.label ?? '')
+    check('write outside the allowlist is refused', write.escape?.ok === false, write.escape?.error ?? '')
   } finally {
     if (browser) await browser.close().catch(() => {})
     child.kill()

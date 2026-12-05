@@ -15,7 +15,7 @@ import ContextMenu from './components/ContextMenu'
 import ConfirmDialog from './components/ConfirmDialog'
 import { MockAssistantProvider } from './mock/assistant'
 import { listDirectory, MOCK_ROOT } from './mock/fs'
-import { defaultRoot, isElectron } from './core/fs-bridge'
+import { defaultRoot, isElectron, createFolder, moveEntries, trashEntries, undoLast } from './core/fs-bridge'
 
 const assistant = new MockAssistantProvider()
 void assistant.connect()
@@ -144,19 +144,60 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
     }
     case 'file.newFolder': {
       const pane = store.activePane()
-      const path = pane.files?.path ?? MOCK_ROOT
-      store.showToast(`将在 ${path} 新建文件夹（原型中不实际写入磁盘）`)
-      return { ok: true }
+      const dir = pane.files?.path ?? MOCK_ROOT
+      const name = window.prompt('新建文件夹名称', '新建文件夹')
+      if (!name) return { ok: false, message: 'user cancelled' }
+      const result = await createFolder(dir, name)
+      if (result.ok) {
+        store.showToast(`已新建 ${name}`)
+        store.refresh()
+      } else {
+        store.showToast(result.error ?? '新建失败', 'warn')
+      }
+      return { ok: result.ok, message: result.error }
     }
     case 'file.rename':
       store.setRenameDialog(true)
       return { ok: true }
-    case 'file.move':
-      store.showToast('移动到（原型中为占位）')
-      return { ok: true }
-    case 'file.delete':
-      store.showToast('移到回收站（原型中为占位）', 'warn')
-      return { ok: true }
+    case 'file.move': {
+      const pane = store.activePane()
+      const from = pane.files?.path ?? ''
+      const dest = window.prompt('移动到哪个目录？（输入完整路径）', from)
+      if (!dest) return { ok: false, message: 'user cancelled' }
+      const result = await moveEntries(store.context().selectedPaths, dest)
+      if (result.ok) {
+        store.showToast(`已移动 ${result.moved?.length ?? 0} 项`)
+        store.refresh()
+      } else {
+        store.showToast(result.error ?? '移动失败', 'warn')
+      }
+      return { ok: result.ok, message: result.error }
+    }
+    case 'file.delete': {
+      const targets = store.context().selectedPaths
+      if (!targets.length) {
+        store.showToast('先选中要删除的项', 'warn')
+        return { ok: false, message: 'no selection' }
+      }
+      const result = await trashEntries(targets)
+      if (result.ok) {
+        store.showToast(result.message ?? '已移到回收站')
+        store.refresh()
+      } else {
+        store.showToast(result.error ?? '删除失败', 'warn')
+      }
+      return { ok: result.ok, message: result.error }
+    }
+    case 'edit.undo': {
+      const result = await undoLast()
+      if (result.ok) {
+        store.showToast(`已撤销：${result.label ?? '上一步操作'}`)
+        store.refresh()
+      } else {
+        store.showToast(result.error ?? '没有可撤销的操作', 'warn')
+      }
+      return { ok: result.ok, message: result.error }
+    }
     case 'assistant.toggle':
       store.toggleAssistant()
       return { ok: true }
@@ -284,6 +325,9 @@ export default function App() {
         } else if (key === 'j') {
           event.preventDefault()
           void applyAction('assistant.toggle', {})
+        } else if (key === 'z' && !event.shiftKey) {
+          event.preventDefault()
+          void applyAction('edit.undo', {})
         }
       }
     }

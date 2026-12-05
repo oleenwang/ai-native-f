@@ -23,8 +23,29 @@ declare global {
     weave?: {
       runtime: { platform: string; isElectron: boolean; versions: Record<string, string> }
       fs: WeaveFsBridge
+      fsWrite: {
+        createFolder(dir: string, name: string): Promise<OpResult>
+        rename(target: string, newName: string): Promise<OpResult>
+        move(paths: string[], destDir: string): Promise<OpResult>
+        copy(paths: string[], destDir: string): Promise<OpResult>
+        trash(paths: string[]): Promise<OpResult>
+        undo(): Promise<{ ok: boolean; label?: string; error?: string }>
+        undoDepth(): Promise<number>
+      }
     }
   }
+}
+
+export interface OpResult {
+  ok: boolean
+  error?: string
+  message?: string
+  path?: string
+  from?: string
+  to?: string
+  moved?: { from: string; to: string }[]
+  copied?: { from: string; to: string }[]
+  trashed?: string[]
 }
 
 export function isElectron(): boolean {
@@ -90,4 +111,52 @@ export async function browseRoots(): Promise<{ label: string; path: string }[]> 
     const label = trimmed.split(/[\\/]/).pop() || root
     return { label, path: root }
   })
+}
+
+/* ---------------------------------------------------------------------------
+ * Write operations
+ *
+ * In a browser these report "not available" rather than silently doing
+ * nothing, so the prototype never lies about having changed a file.
+ * ------------------------------------------------------------------------- */
+
+const NO_WRITE: OpResult = { ok: false, error: '浏览器原型不写入真实文件' }
+
+export function canWrite(): boolean {
+  return isElectron()
+}
+
+export async function createFolder(dir: string, name: string): Promise<OpResult> {
+  if (!isElectron()) return NO_WRITE
+  return window.weave!.fsWrite.createFolder(dir, name)
+}
+
+export async function renameEntry(target: string, newName: string): Promise<OpResult> {
+  if (!isElectron()) return NO_WRITE
+  return window.weave!.fsWrite.rename(target, newName)
+}
+
+export async function moveEntries(paths: string[], destDir: string): Promise<OpResult> {
+  if (!isElectron()) return NO_WRITE
+  return window.weave!.fsWrite.move(paths, destDir)
+}
+
+export async function copyEntries(paths: string[], destDir: string): Promise<OpResult> {
+  if (!isElectron()) return NO_WRITE
+  return window.weave!.fsWrite.copy(paths, destDir)
+}
+
+export async function trashEntries(paths: string[]): Promise<OpResult> {
+  if (!isElectron()) return NO_WRITE
+  return window.weave!.fsWrite.trash(paths)
+}
+
+export async function undoLast(): Promise<{ ok: boolean; label?: string; error?: string }> {
+  if (!isElectron()) return { ok: false, error: '浏览器原型没有可撤销的操作' }
+  return window.weave!.fsWrite.undo()
+}
+
+export async function undoDepth(): Promise<number> {
+  if (!isElectron()) return 0
+  return window.weave!.fsWrite.undoDepth()
 }

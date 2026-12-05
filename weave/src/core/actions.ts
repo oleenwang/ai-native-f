@@ -218,6 +218,14 @@ export function createActions(apply: (id: string, args: Record<string, unknown>)
       run: (args) => apply('bookmark.add', args),
     },
     {
+      id: 'edit.undo',
+      title: '撤销',
+      risk: 'organize',
+      surfaces: ['menu', 'palette'],
+      keywords: ['undo', '撤销', '回退', 'ctrl+z'],
+      run: () => apply('edit.undo', {}),
+    },
+    {
       id: 'file.newFolder',
       title: '新建文件夹',
       risk: 'create',
