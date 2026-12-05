@@ -43,7 +43,7 @@ await page.goto(URL, { waitUntil: 'networkidle' })
 await page.waitForTimeout(600)
 
 // F1 — nav tree and file list.
-check('F1 nav tree renders', (await page.locator('.navtree__item').count()) > 0)
+check('F1 nav tree renders', (await page.locator('.shell-item, .navtree__item').count()) > 0)
 const rows = await page.locator('.filerow').count()
 check('F1 file pane lists entries', rows > 0, `${rows} rows`)
 await page.screenshot({ path: path.join(outDir, '01-files-dark.png') })
@@ -55,7 +55,7 @@ await page.waitForTimeout(400)
 check('F1b Ctrl+T opens a tab', (await page.locator('.titlebar__tab').count()) === 2)
 
 // Give tab 2 a different location so the layouts are distinguishable.
-await page.locator('.navtree__item', { hasText: '交付' }).first().click()
+await page.locator('.shell-item, .navtree__item', { hasText: '交付' }).first().click()
 await page.waitForTimeout(300)
 const tab2Path = await page.locator('.pane__title').first().innerText()
 
@@ -96,16 +96,18 @@ await page.keyboard.press('Control+Tab')
 await page.waitForTimeout(500)
 check('F3 toggle back to files', (await page.locator('.filerow').count()) > 0)
 
-// F4 — unified address bar.
-await page.locator('.location__crumb', { hasText: '✎' }).first().click()
+// F4 — unified address bar. It is an always-editable input now, so there is no
+// pencil to click first.
+await page.locator('.location__input').first().click()
 const input = page.locator('.location__input').first()
 await input.fill('https://example.com/')
 await input.press('Enter')
 await page.waitForTimeout(700)
 check('F4 address bar opens a URL', (await page.locator('.webpane__frame, .webpane__placeholder').count()) > 0)
 
-// F5 — breadcrumbs exist for a web location.
-check('F5 web breadcrumbs render', (await page.locator('.location__crumb').count()) >= 2)
+// F5 — the address bar reflects the web location.
+const webAddress = await page.locator('.location__input').first().inputValue()
+check('F5 address bar shows the web location', webAddress.includes('example.com'), webAddress)
 
 // F6 — split a pane and drag the splitter.
 await page.locator('.pane__toolbar .iconbtn', { hasText: '⫽' }).first().click()
@@ -161,19 +163,32 @@ const webDriven = await page.locator('.webpane__frame, .webpane__placeholder').c
 check('F7 AI drives the visible browser pane', webDriven > 0, `${webDriven} web pane(s)`)
 await page.screenshot({ path: path.join(outDir, '04-assistant-tools.png') })
 
-// F8 — dock the assistant left, then cycle back to bottom.
-await page.locator('.assistant__header .iconbtn').last().click()
-await page.waitForTimeout(500)
-check('F8 assistant docks left', (await page.locator('.assistant--left').count()) > 0)
+// F8 — cycle the assistant dock. The order is float -> bottom -> left -> right,
+// so cycle until the target shape rather than assuming a click count.
+const dockShape = () =>
+  page.evaluate(() => {
+    const el = document.querySelector('.assistant')
+    if (!el) return 'none'
+    if (el.classList.contains('assistant--float')) return 'float'
+    if (el.classList.contains('assistant--left')) return 'left'
+    if (el.classList.contains('assistant--right')) return 'right'
+    return 'bottom'
+  })
+
+for (let attempt = 0; attempt < 5 && (await dockShape()) !== 'left'; attempt += 1) {
+  await page.locator('.assistant__header .iconbtn').last().click()
+  await page.waitForTimeout(350)
+}
+check('F8 assistant docks left', (await dockShape()) === 'left', await dockShape())
 // While side-docked the detail bar yields space to the panes.
 check('F8 detail bar yields to a side-docked assistant', (await page.locator('.detailbar').count()) === 0)
 await page.screenshot({ path: path.join(outDir, '05-assistant-left.png') })
 
-await page.locator('.assistant__header .iconbtn').last().click()
-await page.waitForTimeout(300)
-await page.locator('.assistant__header .iconbtn').last().click()
-await page.waitForTimeout(400)
-check('F8 docking cycles back to bottom', (await page.locator('.detailbar').count()) > 0)
+for (let attempt = 0; attempt < 5 && (await dockShape()) !== 'bottom'; attempt += 1) {
+  await page.locator('.assistant__header .iconbtn').last().click()
+  await page.waitForTimeout(350)
+}
+check('F8 docking cycles back to bottom', (await page.locator('.detailbar').count()) > 0, await dockShape())
 
 // F9 — command palette.
 await page.keyboard.press('Control+Shift+K')
@@ -197,7 +212,7 @@ await page.waitForTimeout(500)
 check('F10 markdown preview renders headings', (await page.locator('.detailbar .preview__md h1').count()) > 0)
 
 // A document with inline marks and task list items.
-await page.locator('.navtree__item', { hasText: '素材' }).first().click()
+await page.locator('.shell-item, .navtree__item', { hasText: '素材' }).first().click()
 await page.waitForTimeout(300)
 await page.locator('.filerow', { hasText: '品牌设计' }).first().dblclick()
 await page.waitForTimeout(300)
@@ -215,7 +230,7 @@ await page.screenshot({ path: path.join(outDir, '10-hover-preview.png') })
 await page.mouse.move(10, 500)
 
 // CSV renders as a table.
-await page.locator('.navtree__item', { hasText: '项目A' }).first().click()
+await page.locator('.shell-item, .navtree__item', { hasText: '项目A' }).first().click()
 await page.waitForTimeout(300)
 await page.locator('.filerow', { hasText: 'data' }).first().dblclick()
 await page.waitForTimeout(300)
@@ -225,7 +240,9 @@ const csvRows = await page.locator('.detailbar .preview__table tbody tr').count(
 check('F10 csv preview renders a table', csvRows > 5, `${csvRows} rows`)
 
 // Back to the root folder before the rename test.
-await page.locator('.location__crumb', { hasText: 'Weave' }).first().click()
+// The address bar is an input now: navigate to the mock root by typing it.
+await page.locator('.location__input').first().fill('C:/Users/demo/Weave')
+await page.locator('.location__input').first().press('Enter')
 await page.waitForTimeout(400)
 
 // F11 — batch rename: permission gate, then live preview.
@@ -261,12 +278,15 @@ if (renameOpen) {
 }
 
 // F12 — quick access mixes folders and websites.
-const navText = await page.locator('.navtree').innerText()
+// The sidebar was rewritten in task-20 (shell-sidebar); accept both roots.
+const navText = await page.locator('.shell-sidebar, .navtree').first().innerText()
 check('F12 quick access mixes folders and web', navText.includes('Example') && navText.includes('项目A'))
 
 // F13 — drag and drop. Runs last because it mutates the in-memory file tree.
-await page.locator('.navtree__item', { hasText: 'Weave' }).first().click().catch(() => {})
-await page.locator('.location__crumb', { hasText: 'Weave' }).first().click()
+await page.locator('.shell-item, .navtree__item', { hasText: 'Weave' }).first().click().catch(() => {})
+// The address bar is an input now: navigate to the mock root by typing it.
+await page.locator('.location__input').first().fill('C:/Users/demo/Weave')
+await page.locator('.location__input').first().press('Enter')
 await page.waitForTimeout(400)
 
 const dndBefore = await page.locator('.filerow').count()

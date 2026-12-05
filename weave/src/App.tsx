@@ -476,6 +476,13 @@ export default function App() {
         {!sideDock && <DetailBar />}
       </div>
 
+      {/* Floating assistant: a bottom-left card over the content.
+          It is position:fixed, so it lives outside the flex body — otherwise it
+          would take a slot in the layout and squeeze the panes. */}
+      {state.assistantDock === 'float' && state.assistantOpen && (
+        <AssistantPanel onOpenArtifact={onOpenArtifact} />
+      )}
+
       <StatusBar />
 
       {state.commandPaletteOpen && <CommandPalette />}

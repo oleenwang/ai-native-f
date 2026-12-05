@@ -58,7 +58,8 @@ export default function StatusBar({
   statuses = DEFAULT_STATUSES,
   shortcutHint = 'Ctrl+J 助手',
 }: StatusBarProps) {
-  const itemsText = `${itemCount ?? '—'} 项`
+  // 未知条目数时整段不显示：`— 项` 在小字号下会被读成「一项」，比不显示更糟。
+  const itemsText = itemCount == null ? null : `${itemCount} 项`
   const selectionText = selectedCount > 0 ? `选中 ${selectedCount} 项` : '未选中'
 
   return (

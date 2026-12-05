@@ -1,148 +1,154 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { store, useStoreSnapshot } from '../state/store'
 import { joinPath } from '../core/location'
-import { moveEntry, MOCK_ROOT } from '../mock/fs'
+import { MOCK_ROOT } from '../mock/fs'
 import { browseRoots, isElectron } from '../core/fs-bridge'
-import { DRAG_MIME } from './Pane'
+import Sidebar, { sidebarIcons, type SidebarGroup, type SidebarState } from './Sidebar'
 
 /**
- * Navigation tree: quick access (folders and sites mixed), drives, workspaces.
+ * Navigation sidebar.
  *
- * Folders also accept drops, so a file can be moved without opening the
- * destination first. In Electron the drive list comes from the real machine;
- * in a browser it falls back to the mock tree.
+ * This file owns the DATA (bookmarks, drives, workspaces, plugin groups) and the
+ * drop behaviour; `Sidebar` owns the appearance and its three shapes
+ * (expanded / rail / hidden). Keeping the split means the sidebar can be
+ * restyled without touching store plumbing, and the data can grow without
+ * knowing anything about CSS.
  */
 export default function NavTree() {
   const state = useStoreSnapshot()
   const active = state.panes.find((p) => p.id === state.activePaneId)
-  const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [roots, setRoots] = useState<{ label: string; path: string }[]>([])
+  const [sidebarState, setSidebarState] = useState<SidebarState>('expanded')
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     void browseRoots().then(setRoots)
   }, [])
 
-  const isActive = (kind: 'file' | 'web', value: string) =>
-    active?.location.kind === kind &&
-    (kind === 'file' ? active.location.path === value : active.location.url === value)
+  const isActiveFile = (path: string) => active?.location.kind === 'file' && active.location.path === path
+  const isActiveWeb = (url: string) => active?.location.kind === 'web' && active.location.url === url
 
-  const folderDropProps = (path: string) => ({
-    onDragOver: (event: React.DragEvent) => {
-      if (!event.dataTransfer.types.includes(DRAG_MIME)) return
-      event.preventDefault()
-      event.dataTransfer.dropEffect = 'move'
-      setDropTarget(path)
-    },
-    onDragLeave: () => setDropTarget((current) => (current === path ? null : current)),
-    onDrop: (event: React.DragEvent) => {
-      event.preventDefault()
-      setDropTarget(null)
-      const source = event.dataTransfer.getData(DRAG_MIME)
-      if (!source) return
-      if (source === path) return
-      if (moveEntry(source, path)) {
-        store.showToast(`已移动到 ${path.split(/[\\/]/).pop()}`)
-        store.refresh()
-      } else {
-        store.showToast('无法移动到那里', 'warn')
-      }
-    },
-  })
+  /** Move a dragged file onto a folder in the sidebar. */
+  const handleDrop = (source: string, target: string) => {
+    if (!source || source === target) return
+    if (moveEntry(source, target)) {
+      store.showToast(`已移动到 ${target.split(/[\\/]/).pop()}`)
+      store.refresh()
+    } else {
+      store.showToast('无法移动到那里', 'warn')
+    }
+  }
 
-  const folderButton = (key: string, label: string, path: string, icon: string, indent = 0) => (
-    <button
-      key={key}
-      className={`navtree__item${isActive('file', path) ? ' navtree__item--active' : ''}${
-        dropTarget === path ? ' navtree__item--drop' : ''
-      }`}
-      style={indent ? { paddingLeft: 18 + indent } : undefined}
-      onClick={() => store.openPath(path)}
-      title={path}
-      {...folderDropProps(path)}
-    >
-      <span className="navtree__icon">{icon}</span>
-      <span className="navtree__label">{label}</span>
-    </button>
-  )
+  const groups = useMemo<SidebarGroup[]>(() => {
+    const list: SidebarGroup[] = []
+
+    // 收藏：书签，文件和网站混排
+    if (state.bookmarks.length > 0) {
+      list.push({
+        id: 'bookmarks',
+        title: '收藏',
+        count: state.bookmarks.length,
+        items: state.bookmarks.map((bookmark) =>
+          bookmark.location.kind === 'web'
+            ? {
+                id: bookmark.id,
+                label: bookmark.label,
+                icon: sidebarIcons.globe,
+                active: isActiveWeb(bookmark.location.url),
+                title: bookmark.location.url,
+                onClick: () => store.openWeb(bookmark.location.url),
+              }
+            : {
+                id: bookmark.id,
+                label: bookmark.label,
+                icon: sidebarIcons.folder,
+                active: isActiveFile(bookmark.location.path),
+                title: bookmark.location.path,
+                onClick: () => store.openPath(bookmark.location.path),
+              },
+        ),
+      })
+    }
+
+    // 此电脑：真实盘符，浏览器里退回 mock 目录
+    const driveItems = roots.length
+      ? roots.map((root) => ({
+          id: `root-${root.path}`,
+          label: root.label,
+          icon: sidebarIcons.disk,
+          active: isActiveFile(root.path),
+          title: root.path,
+          onClick: () => store.openPath(root.path),
+        }))
+      : [
+          {
+            id: 'mock-素材',
+            label: '素材',
+            icon: sidebarIcons.folder,
+            onClick: () => store.openPath(joinPath(MOCK_ROOT, '素材')),
+          },
+          {
+            id: 'mock-项目A',
+            label: '项目A',
+            icon: sidebarIcons.folder,
+            onClick: () => store.openPath(joinPath(MOCK_ROOT, '项目A')),
+          },
+          {
+            id: 'mock-交付',
+            label: '交付',
+            icon: sidebarIcons.folder,
+            onClick: () => store.openPath(joinPath(MOCK_ROOT, '交付')),
+          },
+        ]
+
+    list.push({ id: 'drives', title: '此电脑', items: driveItems })
+
+    // 工作区
+    if (state.workspaces.length > 0) {
+      list.push({
+        id: 'workspaces',
+        title: '工作区',
+        count: state.workspaces.length,
+        items: state.workspaces.map((workspace) => ({
+          id: workspace.id,
+          label: workspace.name,
+          icon: sidebarIcons.workspace,
+          title: workspace.roots.map((r) => (r.kind === 'web' ? r.url : r.path)).join('\n'),
+          onClick: () => {
+            const first = workspace.roots[0]
+            if (!first) return
+            if (first.kind === 'web') store.openWeb(first.url)
+            else store.openPath(first.path)
+          },
+        })),
+      })
+    }
+
+    return list
+  }, [state.bookmarks, state.workspaces, roots, active])
+
+  /* Plugin-contributed sidebar groups.
+   *
+   * The host exposes them through the plugin bridge; until that IPC lands the
+   * list stays empty, which is why the prop is wired now rather than later —
+   * the shape is the contract, not the data. */
+  const pluginGroups = useMemo<SidebarGroup[]>(() => [], [])
 
   return (
-    <nav className="navtree">
-      <div className="navtree__section">
-        <div className="navtree__heading">快速访问</div>
-        {state.bookmarks.map((bookmark) =>
-          bookmark.location.kind === 'web' ? (
-            <button
-              key={bookmark.id}
-              className={`navtree__item${
-                isActive('web', bookmark.location.url) ? ' navtree__item--active' : ''
-              }`}
-              onClick={() => store.openWeb(bookmark.location.url)}
-              title={bookmark.location.url}
-            >
-              <span className="navtree__icon">🌐</span>
-              <span className="navtree__label">{bookmark.label}</span>
-            </button>
-          ) : (
-            folderButton(bookmark.id, bookmark.label, bookmark.location.path, '📁')
-          ),
-        )}
-      </div>
-
-      <div className="navtree__section">
-        <div className="navtree__heading">此电脑</div>
-        {roots.length > 0
-          ? roots.map((root) => folderButton(`root-${root.path}`, root.label, root.path, '💾'))
-          : folderButton('drive-c', '本地磁盘 (C:)', 'C:\\', '💾')}
-        {!isElectron() && (
-          <>
-            {folderButton('f-素材', '素材', joinPath(MOCK_ROOT, '素材'), '📁')}
-            {folderButton('f-项目A', '项目A', joinPath(MOCK_ROOT, '项目A'), '📁')}
-            {folderButton('f-交付', '交付', joinPath(MOCK_ROOT, '交付'), '📁')}
-          </>
-        )}
-      </div>
-
-      <div className="navtree__section">
-        <div className="navtree__heading">工作区</div>
-        {state.workspaces.map((workspace) => (
-          <div key={workspace.id}>
-            <button
-              className="navtree__item"
-              onClick={() => {
-                const first = workspace.roots[0]
-                if (first.kind === 'web') store.openWeb(first.url)
-                else store.openPath(first.path)
-              }}
-            >
-              <span className="navtree__icon" style={{ color: workspace.color }}>
-                ◈
-              </span>
-              <span className="navtree__label">{workspace.name}</span>
-            </button>
-            {workspace.roots.map((root, index) =>
-              root.kind === 'web' ? (
-                <button
-                  key={`${workspace.id}-${index}`}
-                  className="navtree__item"
-                  style={{ paddingLeft: 30 }}
-                  onClick={() => store.openWeb(root.url)}
-                >
-                  <span className="navtree__icon">🌐</span>
-                  <span className="navtree__label">{root.url}</span>
-                </button>
-              ) : (
-                folderButton(
-                  `${workspace.id}-${index}`,
-                  root.path.split(/[\\/]/).pop() ?? root.path,
-                  root.path,
-                  '·',
-                  12,
-                )
-              ),
-            )}
-          </div>
-        ))}
-      </div>
-    </nav>
+    <Sidebar
+      state={sidebarState}
+      groups={groups}
+      pluginGroups={pluginGroups}
+      collapsed={collapsed}
+      onToggleGroup={(id) => setCollapsed((current) => ({ ...current, [id]: !current[id] }))}
+      onCycleState={() =>
+        setSidebarState((current) =>
+          current === 'expanded' ? 'rail' : current === 'rail' ? 'hidden' : 'expanded',
+        )
+      }
+      onSearch={() => store.setCommandPalette(true)}
+      onStagingDrop={(paths) => store.showToast(`暂存 ${paths.length} 项`)}
+    />
   )
 }
+

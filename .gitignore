@@ -69,3 +69,8 @@ Thumbs.db
 /weave/tools/.sites-profile/
 /weave/tools/.edge-profile/
 /weave/tools/shots/
+/weave/tools/.shot-userdata/
+/weave/tools/.locationbar-userdata/
+# Windows 保留设备名，esbuild --outfile=NUL 会造出这种读不到的文件
+NUL.css
+weave/NUL.css

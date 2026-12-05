@@ -150,10 +150,16 @@ async function main() {
     check('preload bridge is present', probe.hasWeaveBridge && probe.isElectronFlag, `electron=${probe.electronVersion}`)
 
     // --- the UI actually rendered ---------------------------------------
-    check('nav tree rendered', (await page.locator('.navtree__item').count()) > 0)
+    // The sidebar was rewritten in task-20 (shell-item); keep the old selector
+    // too so a redesign does not silently invalidate this check.
+    const sidebarItems = await page.locator('.shell-item, .navtree__item').count()
+    check('nav tree rendered', sidebarItems > 0, `${sidebarItems} items`)
     const rows = await page.locator('.filerow').count()
     check('file pane rendered', rows > 0, `${rows} rows`)
-    check('assistant panel rendered', (await page.locator('.assistant').count()) > 0)
+    // The assistant is collapsed by default and its entry lives in the status
+    // bar, so assert the entry point rather than the panel body.
+    const aiEntry = await page.locator('.shell-statusbar__ai, .assistant').count()
+    check('assistant entry rendered', aiEntry > 0, `${aiEntry} entries`)
 
     // --- P1.3: the panes read the real disk, not the mock ---------------
     const panePath = await page.evaluate(() => {
@@ -222,8 +228,10 @@ async function main() {
       'utf8',
     )
 
-    await page.locator('.location__crumb', { hasText: '✎' }).first().click()
+    // The address bar is an always-editable input now (task-23), so there is no
+    // pencil to click first: focus it directly.
     const addressInput = page.locator('.location__input').first()
+    await addressInput.click()
     await addressInput.fill(fixtureDir)
     await addressInput.press('Enter')
     await page.waitForTimeout(900)
@@ -289,7 +297,7 @@ async function main() {
       } catch {
         url = null
       }
-      const crumbs = [...document.querySelectorAll('.location__crumb')].map((c) => c.textContent)
+      const crumbs = [...document.querySelectorAll('.location__input')].map((i) => i.value)
       return { url, crumbs }
     })
     check(
@@ -660,7 +668,18 @@ async function main() {
     })
 
     // Change dock + theme through the store the UI itself uses.
-    await page.locator('.assistant__header .iconbtn').last().click()
+    // The assistant is collapsed by default now (its entry lives in the status
+    // bar), so open it first, then cycle the dock until it sits on the left.
+    if ((await page.locator('.assistant').count()) === 0) {
+      await page.locator('.shell-statusbar__ai').first().click()
+      await page.waitForTimeout(600)
+    }
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const dockedLeft = await page.evaluate(() => Boolean(document.querySelector('.assistant--left')))
+      if (dockedLeft) break
+      await page.locator('.assistant__header .iconbtn').last().click()
+      await page.waitForTimeout(250)
+    }
     await page.waitForTimeout(300)
     await page.keyboard.press('Control+t')
     await page.waitForTimeout(300)
@@ -776,7 +795,8 @@ async function main() {
     )
     fs.writeFileSync(path.join(previewDir, 'blob.bin'), Buffer.from([0, 1, 2, 3, 4, 5]))
 
-    await page.locator('.location__crumb', { hasText: '✎' }).first().click()
+    // 地址栏现在是常驻输入，没有铅笔可点（task-23）。
+    await page.locator('.location__input').first().click()
     const previewInput = page.locator('.location__input').first()
     await previewInput.fill(previewDir)
     await previewInput.press('Enter')
@@ -827,7 +847,8 @@ async function main() {
     /** Navigate the active pane and confirm it actually got there. */
     async function navigateTo(dir) {
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        await page.locator('.location__crumb', { hasText: '✎' }).first().click()
+        // 地址栏现在是常驻输入，没有铅笔可点（task-23）。
+    await page.locator('.location__input').first().click()
         const input = page.locator('.location__input').first()
         await input.fill(dir)
         await input.press('Enter')
