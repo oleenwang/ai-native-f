@@ -142,8 +142,23 @@
 
 ### P1 — Electron 外壳与真实文件系统（M1）
 
-- [ ] **P1.1** Electron 三进程骨架（main / preload / renderer）
-  - 验收：`electron .` 起窗口，渲染现有 React UI
+- [x] **P1.1** Electron 三进程骨架 ✅ 2026-12-05 **完成**
+  - `weave/electron/main.cjs` —— 主进程：窗口生命周期、外链交系统浏览器、`WEAVE_DEV` 分支
+  - `weave/electron/preload.cjs` —— **最小** contextBridge 面（只暴露 `runtime` 元信息，
+    不给 `ipcRenderer`、不给任意路径）
+  - 安全基线：`contextIsolation: true` / `nodeIntegration: false` / `sandbox: true` / `webviewTag: true`
+  - `weave/tools/run-electron.mjs` —— 启动器，**剥掉继承来的 `ELECTRON_RUN_AS_NODE`**
+  - 前置修复：`vite.config.ts` 设 `base: './'` —— 默认的绝对 base 在 `file://` 下加载会 404
+  - **验收：`node tools/verify-electron.mjs` → 9/9 通过**
+    | 检查 | 结果 |
+    |---|---|
+    | Electron 窗口加载构建产物 | ✅ `dist/index.html` |
+    | renderer 无法 `require()` | ✅ |
+    | renderer 无法访问 `process` | ✅ |
+    | preload 桥存在且标记 runtime | ✅ `electron=45.6.1` |
+    | 导航树 / 文件窗格 / 助手面板渲染 | ✅ 4 条目 |
+    | **F2：`.url` 在 Electron 内就地开网站** | ✅ `panes 1->1, web 1` |
+  - 已知限制：验收时窗口必须**可见**（`WEAVE_SHOW=1`）—— 隐藏窗口不产生合成帧，CDP 截图会挂起。
 - [ ] **P1.2** 安全基线
   - `contextIsolation: true`、`nodeIntegration: false`、preload 白名单 IPC
   - 验收：renderer 无法直接 `require('fs')`

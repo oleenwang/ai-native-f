@@ -10,26 +10,29 @@
 ## 30 秒跑起来
 
 ```bash
+cd weave
+
 # 1. 安装依赖（本机没有 npm/pnpm，用自带安装器）
 node tools/install-deps.mjs
 
 # 2. 构建
 node node_modules/vite/bin/vite.js build
 
-# 3. 起服务
-node tools/serve.mjs
-# → http://127.0.0.1:5184/
+# 3a. 在 Electron 里跑（产品形态）
+node tools/run-electron.mjs
+
+# 3b. 或者只在浏览器里跑原型
+node tools/serve.mjs        # http://127.0.0.1:5184/
 ```
 
-验收（无头 Chrome 驱动，35 项检查 + 截图）：
+验收：
 
 ```bash
-node tools/check.mjs    # 构建 → 起服务 → 验收 → 关服务，失败返回非 0
-node tools/verify.mjs   # 只跑验收（需先起服务），截图写到 shots/（不入库）
+node tools/check.mjs             # 原型 35 项（构建 → 起服务 → 验收 → 退出码）
+node tools/verify-electron.mjs   # Electron 外壳 9 项（含沙箱与 F2 就地开网站）
 ```
 
-> 截图是测试产物，每次运行都会变（界面里带文件时间戳），所以 `shots/` 被 gitignore。
-> 文档配图在 `docs/images/`，是人工挑选后放进去的。
+> 截图写到 `shots/`（测试产物，不入库）；文档配图在 `docs/images/`。
 
 ---
 

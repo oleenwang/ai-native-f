@@ -1,17 +1,18 @@
 {
   "name": "weave",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "AI-Native file manager with embedded browser and DSH assistant",
   "type": "module",
-  "main": "src/main/main.js",
+  "main": "electron/main.cjs",
   "scripts": {
-    "start": "electron .",
-    "dev": "electron . --dev",
-    "build": "node tools/build.js",
-    "web": "vite",
-    "web:build": "vite build",
-    "web:preview": "vite preview"
+    "start": "node tools/run-electron.mjs",
+    "web": "node node_modules/vite/bin/vite.js",
+    "build": "node node_modules/vite/bin/vite.js build",
+    "verify": "node tools/check.mjs",
+    "verify:electron": "node tools/verify-electron.mjs",
+    "install:deps": "node tools/install-deps.mjs",
+    "install:electron": "node tools/install-deps.mjs electron && node tools/install-electron.mjs"
   },
   "devDependencies": {
     "vite": "^5.4.0",

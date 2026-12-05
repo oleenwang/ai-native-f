@@ -4,6 +4,9 @@ import path from 'node:path'
 
 export default defineConfig({
   root: __dirname,
+  // Relative asset paths: the same build must load over http (prototype) and
+  // over file:// (Electron main window). An absolute base breaks the latter.
+  base: './',
   plugins: [react()],
   resolve: {
     alias: {
