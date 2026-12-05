@@ -27,6 +27,11 @@ contextBridge.exposeInMainWorld('weave', {
     stat: (path) => ipcRenderer.invoke('weave:fs:stat', path),
     read: (path, limit) => ipcRenderer.invoke('weave:fs:read', path, limit),
     readBinary: (path, max) => ipcRenderer.invoke('weave:fs:readBinary', path, max),
+    // A small data URL for the wall / icon views, plus the pixel size and EXIF
+    // summary the content view shows. Both are validated against the same
+    // allowlist as the channels above.
+    thumbnail: (path, maxSize) => ipcRenderer.invoke('weave:fs:thumbnail', path, maxSize),
+    imageInfo: (path) => ipcRenderer.invoke('weave:fs:imageInfo', path),
   },
 
   /** Mutating filesystem operations. The main process re-validates every path. */

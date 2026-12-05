@@ -13,9 +13,10 @@
  * 也就是视图之间不互相依赖，没有循环引用。视图组件不读 store，所有数据走 props。
  */
 
-import { useMemo, useState } from 'react'
-import type { CSSProperties, ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, ReactElement, ReactNode } from 'react'
 import type { FileEntry } from '../../core/types'
+import { loadThumbnail } from '../../core/fs-bridge'
 
 /* ------------------------------------------------------------------ *
  * 公共 props
@@ -85,6 +86,21 @@ export function isImageEntry(entry: FileEntry): boolean {
 /** 视频文件（照片墙同样按「可视媒体」处理）。 */
 export function isVideoEntry(entry: FileEntry): boolean {
   return entry.type !== 'directory' && VIDEO_RE.test(entry.name)
+}
+
+/** 可以当纯文本读取的扩展名：内容视图取前两行摘要用，不猜二进制文件。 */
+const TEXT_RE =
+  /\.(txt|text|log|md|markdown|mdx|rst|csv|tsv|json|jsonl|ndjson|ya?ml|toml|ini|conf|cfg|xml|html?|css|scss|less|jsx?|tsx?|mjs|cjs|py|rs|go|java|c|cc|cpp|cxx|h|hpp|cs|rb|php|swift|kt|lua|sh|bash|zsh|ps1|bat|cmd|sql|vue|svelte|astro)$/i
+
+/**
+ * 文本条目：内容视图会对它读取前几行做摘要。
+ *
+ * 只认扩展名，不读文件头猜内容——猜错会把二进制当文本渲染，比不显示更糟。
+ */
+export function isTextEntry(entry: FileEntry): boolean {
+  if (entry.type !== 'file' || entry.url) return false
+  if (isImageEntry(entry) || isVideoEntry(entry)) return false
+  return TEXT_RE.test(entry.name)
 }
 
 /** 按类型 + 扩展名决定用哪个图标。 */
@@ -259,6 +275,221 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
 }
 
 /* ------------------------------------------------------------------ *
+ * 真实缩略图
+ *
+ * 三个约束决定了这里的形状：
+ *   1. 不阻塞渲染 —— 缩略图由主进程异步生成；组件先画占位块，拿到 dataUrl 后
+ *      盖一张绝对定位的 <img>。图片不参与布局，所以网格不会跳动。
+ *   2. 不重复请求 —— 模块级 Map 按 (path, mtime, maxSize) 缓存 dataUrl；切换
+ *      视图或组件重挂后立刻命中，不会「先空一下再出现」。
+ *   3. 不一次生成几千张 —— 每块用 IntersectionObserver 观察自己，进入视口附近
+ *      才排队；共享队列把读取并发压在 4，避免主进程被解码任务淹没。
+ *
+ * 缓存放在模块作用域而不是组件里：视图切换会重挂组件（FileList 按路径做 key），
+ * 组件内缓存会跟着丢掉，用户会看到整墙缩略图重新加载。
+ * ------------------------------------------------------------------ */
+
+/** 同时在跑的后台读取任务数（缩略图 + 内容视图摘要共用）。 */
+const READ_CONCURRENCY = 4
+/** dataUrl 内存缓存条数；主进程另有 500 条 LRU，这里是渲染侧的快速命中层。 */
+const THUMB_MEMORY_MAX = 300
+
+/** key = path|mtime|maxSize → dataUrl。mtime 变了 key 就变，旧缩略图自动失效。 */
+const thumbMemory = new Map<string, string>()
+/** 生成失败的 key 不再重试，否则坏文件每帧都会被请求一次。 */
+const thumbUnavailable = new Set<string>()
+
+interface ReadJob {
+  run: () => Promise<void>
+}
+
+const readQueue: ReadJob[] = []
+let runningReads = 0
+
+function pumpReads() {
+  while (runningReads < READ_CONCURRENCY && readQueue.length > 0) {
+    const job = readQueue.shift()
+    if (!job) return
+    runningReads += 1
+    void job
+      .run()
+      .catch(() => {
+        /* 任务自己消化失败，队列必须继续走 */
+      })
+      .finally(() => {
+        runningReads -= 1
+        pumpReads()
+      })
+  }
+}
+
+/**
+ * 把一次读盘任务排进共享并发队列。
+ *
+ * @returns 取消函数：只对还没开始的任务有效，已开始的由调用方的 cancelled 标记兜住。
+ */
+export function enqueueRead(run: () => Promise<void>, front = false): () => void {
+  let cancelled = false
+  const job: ReadJob = {
+    run: async () => {
+      if (cancelled) return
+      await run()
+    },
+  }
+  if (front) readQueue.unshift(job)
+  else readQueue.push(job)
+  pumpReads()
+
+  return () => {
+    cancelled = true
+    const index = readQueue.indexOf(job)
+    if (index >= 0) readQueue.splice(index, 1)
+  }
+}
+
+function thumbKey(entry: FileEntry, maxSize: number): string {
+  return `${entry.path}|${entry.modified ?? 0}|${maxSize}`
+}
+
+function rememberThumb(key: string, dataUrl: string) {
+  thumbMemory.delete(key)
+  thumbMemory.set(key, dataUrl)
+  while (thumbMemory.size > THUMB_MEMORY_MAX) {
+    const oldest = thumbMemory.keys().next().value
+    if (oldest === undefined) break
+    thumbMemory.delete(oldest)
+  }
+}
+
+export interface ThumbnailProps {
+  entry: FileEntry
+  /** 请求的缩略图长边像素：图标网格小、照片墙大。 */
+  maxSize?: number
+  /** 缩略图未就绪时显示的内容（文件图标或色块标签）。 */
+  placeholder?: ReactNode
+  /** 外框尺寸；占位块与缩略图共用这个盒子，因此加载完成不改变布局。 */
+  style?: CSSProperties
+  /** cover 填满卡片（照片墙），contain 完整显示（图标网格）。 */
+  fit?: 'cover' | 'contain'
+  radius?: string | number
+}
+
+/**
+ * 一个条目的缩略图盒子。
+ *
+ * 非图片只渲染占位内容（保持原来的图标/色块），不会发起任何请求；图片则在
+ * 占位块之上淡入真实缩略图。`data-thumb` 暴露状态（none / queued / ready），
+ * 方便验收脚本和样式钩子使用。
+ */
+export function Thumbnail({
+  entry,
+  maxSize = 160,
+  placeholder,
+  style,
+  fit = 'cover',
+  radius = 'var(--wg-radius-sm)',
+}: ThumbnailProps) {
+  const image = isImageEntry(entry)
+  const [dataUrl, setDataUrl] = useState<string | null>(() =>
+    image ? thumbMemory.get(thumbKey(entry, maxSize)) ?? null : null,
+  )
+  const hostRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!image) {
+      setDataUrl(null)
+      return
+    }
+
+    const key = thumbKey(entry, maxSize)
+    const cached = thumbMemory.get(key)
+    if (cached) {
+      setDataUrl(cached)
+      return
+    }
+    setDataUrl(null)
+    if (thumbUnavailable.has(key)) return
+
+    let cancelled = false
+    let stop: (() => void) | null = null
+
+    const start = () => {
+      stop = enqueueRead(async () => {
+        const result = await loadThumbnail(entry.path, maxSize)
+        if (cancelled) return
+        if (result.ok && result.dataUrl) {
+          rememberThumb(key, result.dataUrl)
+          setDataUrl(result.dataUrl)
+        } else {
+          // 不是图片、太大或解码失败：保留占位块，别再问第二次。
+          thumbUnavailable.add(key)
+        }
+      })
+    }
+
+    const host = hostRef.current
+    if (!host || typeof IntersectionObserver === 'undefined') {
+      start()
+    } else {
+      // 只请求快要进入视口的那几块：5000 张照片的目录不该生成 5000 张缩略图。
+      const observer = new IntersectionObserver(
+        (records) => {
+          if (records.some((record) => record.isIntersecting)) {
+            observer.disconnect()
+            start()
+          }
+        },
+        { rootMargin: '240px' },
+      )
+      observer.observe(host)
+      stop = () => observer.disconnect()
+    }
+
+    return () => {
+      cancelled = true
+      stop?.()
+    }
+  }, [entry.path, entry.modified, image, maxSize])
+
+  return (
+    <div
+      ref={hostRef}
+      data-thumb={dataUrl ? 'ready' : image ? 'queued' : 'none'}
+      style={{
+        position: 'relative',
+        display: 'grid',
+        placeItems: 'center',
+        overflow: 'hidden',
+        borderRadius: radius,
+        ...style,
+      }}
+    >
+      {placeholder}
+      {image && (
+        <img
+          src={dataUrl ?? undefined}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: fit,
+            display: 'block',
+            pointerEvents: 'none',
+            // 切换的是透明度而不是有无：图片一直在同一个盒子里，加载完成只淡入。
+            opacity: dataUrl ? 1 : 0,
+            transition: 'opacity 140ms ease',
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ *
  * 图标视图
  * ------------------------------------------------------------------ */
 
@@ -327,9 +558,18 @@ export default function IconView(props: EntryViewProps) {
                     : 'transparent',
               }}
             >
-              <span style={{ color: isSelected ? 'var(--wg-accent)' : 'var(--wg-text-muted)' }}>
-                <FileGlyph entry={entry} size={40} />
-              </span>
+              <Thumbnail
+                entry={entry}
+                maxSize={96}
+                fit="cover"
+                radius="var(--wg-radius-sm)"
+                style={{ width: 44, height: 44 }}
+                placeholder={
+                  <span style={{ color: isSelected ? 'var(--wg-accent)' : 'var(--wg-text-muted)' }}>
+                    <FileGlyph entry={entry} size={40} />
+                  </span>
+                }
+              />
               <div style={{ wordBreak: 'break-all', maxHeight: '2.8em', overflow: 'hidden' }}>
                 {entry.name}
               </div>

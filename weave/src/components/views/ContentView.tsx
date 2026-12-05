@@ -1,23 +1,72 @@
 /**
  * ContentView —— 内容视图（行内显示摘要 / 元信息，适合混合目录）。
  *
- * 数据全部来自 props；组件不读 store，也不自己读取文件内容。
+ * 摘要尽量显示真实内容，而不是「类型 · 路径」的复述：
+ *   - 文本文件：前 2 行真实内容（合并空白、截断 160 字符）
+ *   - 图片：像素尺寸 + EXIF 摘要（f/2.8 · 1/250s · ISO 400 · 机身），
+ *     没有 EXIF 就只显示尺寸
+ *   - 文件夹 / 网页快捷方式 / 其他二进制：准确的类型描述，不编造内容
+ *
+ * 真实内容都走主进程（fs-bridge），全部异步且按行懒加载：行第一次接近视口时
+ * 才排队读取，共享队列把并发压在 4。摘要容器固定预留两行高度，所以真实内容
+ * 到达时行高不变，列表不会跳动；读不到就保留类型描述。
+ *
+ * 数据全部来自 props；组件不读 store。
  */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   EmptyState,
   FileGlyph,
+  enqueueRead,
   entryKindLabel,
   formatSize,
   formatTime,
   glyphColor,
+  isImageEntry,
+  isTextEntry,
   type EntryViewProps,
 } from './IconView'
+import { loadImageInfo, readTextFile } from '../../core/fs-bridge'
 import type { FileEntry } from '../../core/types'
 
-/** 摘要正文：只用 entry 自带的元信息，不伪造文件内容。 */
-function summaryFor(entry: FileEntry): string {
+/* ------------------------------------------------------------------ *
+ * 摘要缓存与读取
+ * ------------------------------------------------------------------ */
+
+/** path|mtime → 摘要文本。切换视图会重挂组件，缓存放模块作用域才不会被丢掉。 */
+const summaryMemory = new Map<string, string>()
+const SUMMARY_MEMORY_MAX = 400
+
+function summaryKey(entry: FileEntry): string {
+  // mtime 参与 key：文件被改写后旧摘要自然失效。
+  return `${entry.path}|${entry.modified ?? 0}`
+}
+
+function rememberSummary(key: string, text: string) {
+  summaryMemory.delete(key)
+  summaryMemory.set(key, text)
+  while (summaryMemory.size > SUMMARY_MEMORY_MAX) {
+    const oldest = summaryMemory.keys().next().value
+    if (oldest === undefined) break
+    summaryMemory.delete(oldest)
+  }
+}
+
+/** 把文本压成两行摘要：合并空白、跳过空行、最多 160 字符。 */
+export function textSummary(text: string): string {
+  const lines = String(text ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, 2)
+  if (lines.length === 0) return ''
+  const joined = lines.join(' / ')
+  return joined.length > 160 ? `${joined.slice(0, 160)}…` : joined
+}
+
+/** 摘要正文的兜底：只用 entry 自带的元信息，不伪造文件内容。 */
+function placeholderSummary(entry: FileEntry): string {
   if (entry.type === 'directory') {
     return entry.parent ? `文件夹 · 位于 ${entry.parent}` : '文件夹 · 双击进入'
   }
@@ -27,14 +76,190 @@ function summaryFor(entry: FileEntry): string {
   return entry.parent ? `${line} · 位于 ${entry.parent}` : line
 }
 
-/**
- * 内容视图。
- *
- * TODO(接线)：mockup 里这一行显示的是正文摘要 / EXIF / 代码片段，需要真实的
- * 文件内容。等 FilePreview / fs-bridge 的读取能力接进 props 后，把 summaryFor
- * 换成每条 entry 的 content 摘要（建议给本组件加可选的 `summaries?: Record<string,
- * string>` prop，由 FileList 透传），现在先显示准确的元信息，不编造内容。
- */
+/** 这条条目是否会去主进程取真实摘要。 */
+function hasRealSummary(entry: FileEntry): boolean {
+  if (entry.type !== 'file' || entry.url) return false
+  return isImageEntry(entry) || isTextEntry(entry)
+}
+
+/* ------------------------------------------------------------------ *
+ * 行
+ * ------------------------------------------------------------------ */
+
+interface ContentRowProps {
+  entry: FileEntry
+  isSelected: boolean
+  isHovered: boolean
+  onSelect(path: string, additive: boolean): void
+  onOpen(path: string): void
+  onContextMenu?(path: string, x: number, y: number): void
+  /** 进入/离开本行；带路径是为了离开时只清自己，不误清刚进入的那一行。 */
+  onHover(path: string, inside: boolean): void
+}
+
+function ContentRow({
+  entry,
+  isSelected,
+  isHovered,
+  onSelect,
+  onOpen,
+  onContextMenu,
+  onHover,
+}: ContentRowProps) {
+  const [summary, setSummary] = useState<string | null>(
+    () => summaryMemory.get(summaryKey(entry)) ?? null,
+  )
+  const rowRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const key = summaryKey(entry)
+    const cached = summaryMemory.get(key)
+    if (cached) {
+      setSummary(cached)
+      return
+    }
+    setSummary(null)
+    if (!hasRealSummary(entry)) return
+
+    const image = isImageEntry(entry)
+    let cancelled = false
+    let stop: (() => void) | null = null
+
+    const start = () => {
+      stop = enqueueRead(async () => {
+        if (image) {
+          const info = await loadImageInfo(entry.path)
+          if (cancelled || !info.ok || !info.summary) return
+          const text = `图片 · ${info.summary}`
+          rememberSummary(key, text)
+          setSummary(text)
+          return
+        }
+        // 只读前 4KB：足够前两行，又不会把大文件整个搬进内存。
+        const result = await readTextFile(entry.path, 4096)
+        if (cancelled || !result.ok || !result.text) return
+        const text = textSummary(result.text)
+        if (!text) return
+        rememberSummary(key, text)
+        setSummary(text)
+      })
+    }
+
+    const host = rowRef.current
+    if (!host || typeof IntersectionObserver === 'undefined') {
+      start()
+    } else {
+      // 行真正接近视口才读盘：一万个文件的内容视图不该触发一万次 IPC。
+      const observer = new IntersectionObserver(
+        (records) => {
+          if (records.some((record) => record.isIntersecting)) {
+            observer.disconnect()
+            start()
+          }
+        },
+        { rootMargin: '240px' },
+      )
+      observer.observe(host)
+      stop = () => observer.disconnect()
+    }
+
+    return () => {
+      cancelled = true
+      stop?.()
+    }
+  }, [entry.path, entry.modified])
+
+  const real = summary !== null
+  const body = summary ?? placeholderSummary(entry)
+  const isUrl = Boolean(entry.url)
+
+  return (
+    <div
+      ref={rowRef}
+      data-file-path={entry.path}
+      data-summary={real ? 'real' : 'placeholder'}
+      role="option"
+      aria-selected={isSelected}
+      title={entry.path}
+      onMouseEnter={() => onHover(entry.path, true)}
+      onMouseLeave={() => onHover(entry.path, false)}
+      onClick={(event) => onSelect(entry.path, event.ctrlKey || event.metaKey)}
+      onDoubleClick={() => onOpen(entry.path)}
+      onContextMenu={(event) => {
+        if (!onContextMenu) return
+        event.preventDefault()
+        onContextMenu(entry.path, event.clientX, event.clientY)
+      }}
+      style={{
+        padding: '12px 16px',
+        borderBottom: '1px solid var(--wg-border)',
+        cursor: 'default',
+        userSelect: 'none',
+        background: isSelected
+          ? 'var(--wg-accent-soft)'
+          : isHovered
+            ? 'var(--wg-bg-hover)'
+            : 'transparent',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+        <span style={{ color: glyphColor(entry), display: 'inline-flex' }}>
+          <FileGlyph entry={entry} size={15} />
+        </span>
+        <span
+          style={{
+            color: 'var(--wg-text)',
+            fontSize: 12.5,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {entry.name}
+        </span>
+        <span
+          style={{
+            marginLeft: 'auto',
+            flexShrink: 0,
+            fontSize: 11,
+            color: 'var(--wg-text-faint)',
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {formatSize(entry.size)}
+          {entry.size !== undefined && entry.modified ? ' · ' : ''}
+          {formatTime(entry.modified)}
+        </span>
+      </div>
+      <div
+        style={{
+          fontSize: 12,
+          lineHeight: 1.6,
+          color: 'var(--wg-text-muted)',
+          display: '-webkit-box',
+          WebkitLineClamp: 2,
+          WebkitBoxOrient: 'vertical',
+          overflow: 'hidden',
+          wordBreak: 'break-word',
+          // 两行的高度先留出来：摘要从「类型 · 路径」换成真实内容时行高不变，
+          // 这是内容视图不跳动的关键。
+          minHeight: '3.2em',
+        }}
+      >
+        {isUrl ? (
+          <span style={{ fontFamily: 'var(--wg-font-mono)', color: 'var(--wg-accent)' }}>{body}</span>
+        ) : (
+          body
+        )}
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ *
+ * 内容视图
+ * ------------------------------------------------------------------ */
+
 export default function ContentView(props: EntryViewProps) {
   const { entries, selected, onSelect, onOpen, onContextMenu } = props
   const selectedSet = useMemo(() => new Set(selected), [selected])
@@ -46,91 +271,20 @@ export default function ContentView(props: EntryViewProps) {
 
   return (
     <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto' }}>
-      {entries.map((entry) => {
-        const isSelected = selectedSet.has(entry.path)
-        const isHovered = hovered === entry.path
-        const summary = summaryFor(entry)
-        const isUrl = Boolean(entry.url)
-        return (
-          <div
-            key={entry.path}
-            data-file-path={entry.path}
-            role="option"
-            aria-selected={isSelected}
-            title={entry.path}
-            onMouseEnter={() => setHovered(entry.path)}
-            onMouseLeave={() => setHovered((current) => (current === entry.path ? null : current))}
-            onClick={(event) => onSelect(entry.path, event.ctrlKey || event.metaKey)}
-            onDoubleClick={() => onOpen(entry.path)}
-            onContextMenu={(event) => {
-              if (!onContextMenu) return
-              event.preventDefault()
-              onContextMenu(entry.path, event.clientX, event.clientY)
-            }}
-            style={{
-              padding: '12px 16px',
-              borderBottom: '1px solid var(--wg-border)',
-              cursor: 'default',
-              userSelect: 'none',
-              background: isSelected
-                ? 'var(--wg-accent-soft)'
-                : isHovered
-                  ? 'var(--wg-bg-hover)'
-                  : 'transparent',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-              <span style={{ color: glyphColor(entry), display: 'inline-flex' }}>
-                <FileGlyph entry={entry} size={15} />
-              </span>
-              <span
-                style={{
-                  color: 'var(--wg-text)',
-                  fontSize: 12.5,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {entry.name}
-              </span>
-              <span
-                style={{
-                  marginLeft: 'auto',
-                  flexShrink: 0,
-                  fontSize: 11,
-                  color: 'var(--wg-text-faint)',
-                  fontVariantNumeric: 'tabular-nums',
-                }}
-              >
-                {formatSize(entry.size)}
-                {entry.size !== undefined && entry.modified ? ' · ' : ''}
-                {formatTime(entry.modified)}
-              </span>
-            </div>
-            <div
-              style={{
-                fontSize: 12,
-                lineHeight: 1.6,
-                color: 'var(--wg-text-muted)',
-                display: '-webkit-box',
-                WebkitLineClamp: 2,
-                WebkitBoxOrient: 'vertical',
-                overflow: 'hidden',
-                wordBreak: 'break-word',
-              }}
-            >
-              {isUrl ? (
-                <span style={{ fontFamily: 'var(--wg-font-mono)', color: 'var(--wg-accent)' }}>
-                  {summary}
-                </span>
-              ) : (
-                summary
-              )}
-            </div>
-          </div>
-        )
-      })}
+      {entries.map((entry) => (
+        <ContentRow
+          key={entry.path}
+          entry={entry}
+          isSelected={selectedSet.has(entry.path)}
+          isHovered={hovered === entry.path}
+          onSelect={onSelect}
+          onOpen={onOpen}
+          onContextMenu={onContextMenu}
+          onHover={(path, inside) =>
+            setHovered((current) => (inside ? path : current === path ? null : current))
+          }
+        />
+      ))}
     </div>
   )
 }

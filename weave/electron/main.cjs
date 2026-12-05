@@ -21,6 +21,7 @@ const mcpTools = require('./mcp-tools.cjs')
 const mcpBridge = require('./mcp-bridge.cjs')
 const pluginHost = require('./plugin-host.cjs')
 const searchService = require('./search-service.cjs')
+const thumbnailService = require('./thumbnail.cjs')
 const { applySecurity } = require('./security.cjs')
 
 const isDev = process.env.WEAVE_DEV === '1'
@@ -281,6 +282,12 @@ app.whenReady().then(() => {
   ipcMain.handle('weave:fs:undo', () => fsService.undoLast())
   ipcMain.handle('weave:fs:undoDepth', () => fsService.undoDepth())
   ipcMain.handle('weave:fs:readBinary', (_e, target, max) => fsService.readBinary(target, max))
+
+  // Thumbnails and image metadata for the wall / icon / content views. The
+  // renderer asks per entry, so both handlers are cheap on a cache hit; both
+  // re-check the allowlist inside the thumbnail service.
+  ipcMain.handle('weave:fs:thumbnail', (_e, target, maxSize) => thumbnailService.thumbnail(target, maxSize))
+  ipcMain.handle('weave:fs:imageInfo', (_e, target) => thumbnailService.imageMetadata(target))
 
   // File search streams hits back as events so results appear while walking.
   ipcMain.handle('weave:fs:search', (event, request) => {

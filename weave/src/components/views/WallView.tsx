@@ -1,8 +1,9 @@
 /**
  * WallView —— 照片墙视图。
  *
- * 缩略图只用 CSS 渐变占位块（对应 mockup 的 .g1~.g6），不加载真实图片：
- * 真实缩略图需要主进程读盘 + 生成缩略图，属于接线阶段的工作。
+ * 图片显示主进程生成的真实缩略图：色块渐变保留为占位，缩略图到达后在同一个
+ * 108px 高的盒子里淡入（图片绝对定位，不参与布局，所以照片墙不会跳动）。
+ * 视频与非图片仍然只有占位块和图标——缩略图服务只处理图片。
  *
  * 数据全部来自 props；组件不读 store。
  */
@@ -11,6 +12,7 @@ import { useMemo, useState } from 'react'
 import {
   EmptyState,
   FileGlyph,
+  Thumbnail,
   formatSize,
   isImageEntry,
   isVideoEntry,
@@ -52,11 +54,13 @@ function isVisual(entry: FileEntry): boolean {
 /**
  * 照片墙视图。
  *
- * TODO(接线)：
- * 1. 真实缩略图：需要缩略图 URL（主进程生成）后替换色块。
- * 2. mockup 按拍摄时间排序；排序策略属于 FileList / store 的职责，本组件
- *    保持传入顺序，保证键盘上下选择与其它视图一致。
- * TODO(性能)：当前全量渲染所有图块，目录很大时应窗口化。
+ * 缩略图由 IconView 的 <Thumbnail> 提供：进入视口才请求、模块级缓存复用，
+ * 占位色块先画，缩略图到达后淡入。
+ *
+ * TODO：mockup 按拍摄时间排序；排序策略属于 FileList / store 的职责，本组件
+ * 保持传入顺序，保证键盘上下选择与其它视图一致。
+ * TODO(性能)：当前全量渲染所有图块，目录很大时应窗口化（缩略图请求已经按
+ * 视口懒加载，所以全量渲染的代价主要在 DOM 节点数）。
  */
 export default function WallView(props: EntryViewProps) {
   const { entries, selected, onSelect, onOpen, onContextMenu } = props
@@ -114,34 +118,37 @@ export default function WallView(props: EntryViewProps) {
                 userSelect: 'none',
               }}
             >
-              <div
+              <Thumbnail
+                entry={entry}
+                maxSize={320}
+                fit="cover"
+                radius={0}
                 style={{
+                  width: '100%',
                   height: 108,
-                  display: 'grid',
-                  placeItems: 'center',
                   background: visual ? gradientFor(entry.path) : 'var(--wg-bg-sunken)',
                   color: visual ? 'var(--wg-text)' : 'var(--wg-text-faint)',
-                  opacity: 0.9,
                   fontSize: 11,
-                  overflow: 'hidden',
                 }}
-              >
-                {visual ? (
-                  <span
-                    style={{
-                      maxWidth: '100%',
-                      padding: '0 8px',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {baseNameOf(entry.name)}
-                  </span>
-                ) : (
-                  <FileGlyph entry={entry} size={30} />
-                )}
-              </div>
+                placeholder={
+                  visual ? (
+                    <span
+                      style={{
+                        maxWidth: '100%',
+                        padding: '0 8px',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        opacity: 0.9,
+                      }}
+                    >
+                      {baseNameOf(entry.name)}
+                    </span>
+                  ) : (
+                    <FileGlyph entry={entry} size={30} />
+                  )
+                }
+              />
               <div
                 style={{
                   display: 'flex',

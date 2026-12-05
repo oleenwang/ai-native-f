@@ -20,6 +20,8 @@ interface WeaveFsBridge {
     path: string,
     max?: number,
   ): Promise<{ ok: boolean; base64?: string; mime?: string; size?: number; error?: string }>
+  thumbnail(path: string, maxSize?: number): Promise<ThumbnailResult>
+  imageInfo(path: string): Promise<ImageInfo>
 }
 
 declare global {
@@ -142,6 +144,57 @@ export interface OpResult {
   trashed?: string[]
 }
 
+/**
+ * Result of one thumbnail request.
+ *
+ * `reason` is the machine-readable failure ('not-an-image', 'too-large',
+ * 'not-allowed', 'decode-failed', 'unavailable' in the browser prototype);
+ * `error` is the sentence the UI can show. A failed request is a value, never a
+ * rejected promise, because one unreadable file must not break a whole grid.
+ */
+export interface ThumbnailResult {
+  ok: boolean
+  dataUrl?: string
+  /** Size of the produced thumbnail, not of the original file. */
+  width?: number
+  height?: number
+  /** Pixel size read from the file header, when it was measurable. */
+  sourceWidth?: number | null
+  sourceHeight?: number | null
+  size?: number
+  /** True when the main process answered from its LRU instead of decoding. */
+  cached?: boolean
+  reason?: string
+  error?: string
+}
+
+export interface ImageExif {
+  camera: string | null
+  make: string | null
+  model: string | null
+  orientation: number | null
+  takenAt: string | null
+  iso: number | null
+  fNumber: string | null
+  exposureTime: string | null
+  focalLength: string | null
+}
+
+/** Pixel size plus an EXIF summary, used by the content view. */
+export interface ImageInfo {
+  ok: boolean
+  path?: string
+  size?: number
+  format?: string | null
+  width?: number | null
+  height?: number | null
+  exif?: ImageExif | null
+  /** Ready-to-render one-liner: `6000 × 4000 · JPEG · f/2.8 · 1/250s`. */
+  summary?: string
+  reason?: string
+  error?: string
+}
+
 export function isElectron(): boolean {
   return Boolean(window.weave?.runtime?.isElectron && window.weave?.fs)
 }
@@ -184,11 +237,12 @@ export async function statEntry(path: string): Promise<FileEntry | undefined> {
 
 export async function readTextFile(
   path: string,
+  limit?: number,
 ): Promise<{ ok: boolean; text?: string; size?: number; error?: string }> {
   if (!isElectron()) {
     return { ok: false, error: '浏览器原型不读取真实文件' }
   }
-  return window.weave!.fs.read(path)
+  return window.weave!.fs.read(path, limit)
 }
 
 /** Read a file as a data URL for image previews. */
@@ -199,6 +253,29 @@ export async function readImageDataUrl(
   const result = await window.weave!.fs.readBinary(path)
   if (!result.ok || !result.base64) return { ok: false, error: result.error ?? '读取失败' }
   return { ok: true, dataUrl: `data:${result.mime ?? 'application/octet-stream'};base64,${result.base64}` }
+}
+
+/**
+ * Ask the main process for a small thumbnail of an image.
+ *
+ * The main process validates the path, caps the decoded edge and caches by
+ * (path, mtime, size), so callers are free to ask per tile while scrolling.
+ * Gallery views call this lazily and keep their colour placeholder until the
+ * promise settles.
+ */
+export async function loadThumbnail(path: string, maxSize = 192): Promise<ThumbnailResult> {
+  if (!isElectron()) {
+    return { ok: false, reason: 'unavailable', error: '浏览器原型不生成缩略图' }
+  }
+  return window.weave!.fs.thumbnail(path, maxSize)
+}
+
+/** Pixel size and EXIF summary for an image; never throws. */
+export async function loadImageInfo(path: string): Promise<ImageInfo> {
+  if (!isElectron()) {
+    return { ok: false, reason: 'unavailable', error: '浏览器原型不读取图片元信息' }
+  }
+  return window.weave!.fs.imageInfo(path)
 }
 
 /** Suggested starting folders for the navigation tree. */
