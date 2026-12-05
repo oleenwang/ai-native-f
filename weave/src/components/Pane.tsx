@@ -389,17 +389,31 @@ export function WebPane({ pane }: { pane: PaneState }) {
       setFailureReason(detail.errorDescription ?? '加载失败')
       setFailed(true)
     }
+    // Hand the guest's webContents id to the main-process driver so the agent
+    // can act on this exact page.
+    const onReady = () => {
+      try {
+        const guestId = (element as unknown as { getWebContentsId?: () => number }).getWebContentsId?.()
+        if (guestId) void window.weave?.browser?.registerPane(pane.id, guestId)
+      } catch {
+        /* guest not attached yet */
+      }
+      sync()
+    }
 
     element.addEventListener('did-navigate', onNavigate)
     element.addEventListener('did-navigate-in-page', onNavigate)
     element.addEventListener('page-title-updated', onTitle)
     element.addEventListener('did-fail-load', onFail)
+    element.addEventListener('dom-ready', onReady)
 
     return () => {
       element.removeEventListener('did-navigate', onNavigate)
       element.removeEventListener('did-navigate-in-page', onNavigate)
       element.removeEventListener('page-title-updated', onTitle)
       element.removeEventListener('did-fail-load', onFail)
+      element.removeEventListener('dom-ready', onReady)
+      void window.weave?.browser?.unregisterPane(pane.id)
       dispose()
       webviewRef.current = null
       host.replaceChildren()

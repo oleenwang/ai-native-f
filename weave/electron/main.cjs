@@ -16,6 +16,7 @@ const { app, BrowserWindow, ipcMain, session, shell } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const fsService = require('./fs-service.cjs')
+const browserDriver = require('./browser-driver.cjs')
 const { applySecurity } = require('./security.cjs')
 
 const isDev = process.env.WEAVE_DEV === '1'
@@ -150,6 +151,18 @@ app.whenReady().then(() => {
   ipcMain.handle('weave:fs:undo', () => fsService.undoLast())
   ipcMain.handle('weave:fs:undoDepth', () => fsService.undoDepth())
   ipcMain.handle('weave:fs:readBinary', (_e, target, max) => fsService.readBinary(target, max))
+
+  // Browser driver: the renderer maps panes to their guest webContents, and the
+  // main process drives those guests. Same page the user sees, no second browser.
+  app.on('web-contents-created', (_event, contents) => {
+    if (contents.getType() === 'webview') browserDriver.trackGuest(contents)
+  })
+  ipcMain.handle('weave:browser:registerPane', (_e, paneId, guestId) => browserDriver.registerPane(paneId, guestId))
+  ipcMain.handle('weave:browser:unregisterPane', (_e, paneId) => browserDriver.unregisterPane(paneId))
+  ipcMain.handle('weave:browser:eval', (_e, paneId, expression) => browserDriver.evaluate(paneId, expression))
+  ipcMain.handle('weave:browser:navigate', (_e, paneId, url) => browserDriver.navigate(paneId, url))
+  ipcMain.handle('weave:browser:state', (_e, paneId) => browserDriver.state(paneId))
+  ipcMain.handle('weave:browser:listPanes', () => browserDriver.listPanes())
 
   createWindow()
 

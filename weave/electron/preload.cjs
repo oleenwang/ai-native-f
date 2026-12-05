@@ -39,4 +39,17 @@ contextBridge.exposeInMainWorld('weave', {
     undo: () => ipcRenderer.invoke('weave:fs:undo'),
     undoDepth: () => ipcRenderer.invoke('weave:fs:undoDepth'),
   },
+
+  /**
+   * Driver for the pages shown in web panes. The agent acts on the same guest
+   * the user is looking at, which is the whole point of the fusion.
+   */
+  browser: {
+    registerPane: (paneId, guestId) => ipcRenderer.invoke('weave:browser:registerPane', paneId, guestId),
+    unregisterPane: (paneId) => ipcRenderer.invoke('weave:browser:unregisterPane', paneId),
+    evaluate: (paneId, expression) => ipcRenderer.invoke('weave:browser:eval', paneId, expression),
+    navigate: (paneId, url) => ipcRenderer.invoke('weave:browser:navigate', paneId, url),
+    state: (paneId) => ipcRenderer.invoke('weave:browser:state', paneId),
+    listPanes: () => ipcRenderer.invoke('weave:browser:listPanes'),
+  },
 })

@@ -288,8 +288,24 @@
   - 验收：页面内导航后地址栏/面包屑跟着变；后退能回到上一页
   - 踩坑：`loadURL` 的 promise 在上一次导航未完成时以 `ERR_ABORTED` 拒绝，
     这是正常现象（被新导航取代），必须 catch 掉，否则冒泡成未处理异常
-- [ ] **P2.3** Playwright 持久化 Chrome profile
-  - 验收：profile 跨重启保留 cookie
+- [x] **P2.3** 浏览器驱动层 ✅ 2026-12-05 **完成（定义已修正）**
+  - 原定义"Playwright 持久化 Chrome profile"**在 P0.1 之后失效**：既然 webview guest 就是被驱动的浏览器，
+    再起一个独立的 Playwright Chrome 会让"用户看到的"和"Agent 操作的"重新分裂。
+  - 新实现：`weave/electron/browser-driver.cjs`
+    - `web-contents-created` 里按 `getType() === 'webview'` 捕获 guest，登记 `webContents`
+    - 渲染层在 `dom-ready` 时用 `getWebContentsId()` 把 paneId 与 guest 关联（IPC 注册）
+    - 原语：`evaluate` / `navigate` / `state` / `listPanes`
+    - 用 `webContents.executeJavaScript` 与 `loadURL`，比自建 CDP 会话简单，且是同进程受控调用
+    - 未知 pane 明确拒绝，不猜
+  - **持久化由 `persist:weave` 分区负责**（P0.4 已验证跨重启存活），不需要额外的 profile 管理
+  - **验收：46/46**，新增 4 项
+    | 检查 | 结果 |
+    |---|---|
+    | 网页窗格已注册到驱动 | ✅ |
+    | **驱动能在用户可见页面里求值** | ✅ 读回 `document.title` |
+    | 驱动能报告页面状态 | ✅ |
+    | 驱动能驱动可见页面导航 | ✅ |
+  - **回归**：浏览器原型 35/35
 - [ ] **P2.4** Cloudflare clearance 复用 + 人工接管
   - headed 弹窗让人过挑战 → clearance 落库 → headless 复用
   - 验收：过一个真实 CF 站点后，后续抓取无需人工

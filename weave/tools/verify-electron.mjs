@@ -307,6 +307,41 @@ async function main() {
       String(afterBack),
     )
 
+    // --- P2.3: the main process can drive the page the user sees ---------
+    const driver = await page.evaluate(async () => {
+      const panes = await window.weave.browser.listPanes()
+      const paneId = panes[0]
+      if (!paneId) return { error: 'no registered pane', panes }
+
+      const evaluated = await window.weave.browser.evaluate(paneId, 'document.title')
+      const state = await window.weave.browser.state(paneId)
+      const navigated = await window.weave.browser.navigate(paneId, 'https://example.com/')
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      const afterNavigate = await window.weave.browser.state(paneId)
+
+      return {
+        panes,
+        paneId,
+        title: evaluated,
+        state,
+        navigated,
+        afterNavigate,
+      }
+    })
+
+    check('a web pane is registered with the driver', Array.isArray(driver.panes) && driver.panes.length > 0, JSON.stringify(driver.panes))
+    check(
+      'the driver can evaluate JS in the visible page',
+      driver.title?.ok === true && typeof driver.title.value === 'string' && driver.title.value.length > 0,
+      `document.title = ${JSON.stringify(driver.title?.value)}`,
+    )
+    check('the driver reports page state', driver.state?.ok === true, `${driver.state?.url ?? ''}`)
+    check(
+      'the driver can navigate the visible page',
+      driver.afterNavigate?.ok === true && String(driver.afterNavigate.url).includes('example.com'),
+      String(driver.afterNavigate?.url),
+    )
+
     // --- P1.5: layout persistence ---------------------------------------
     // Mutate the durable slice, let the debounce land, reload, then check it
     // came back. A reload is a real remount; it exercises the same path as a

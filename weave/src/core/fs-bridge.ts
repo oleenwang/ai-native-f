@@ -27,6 +27,14 @@ declare global {
     weave?: {
       runtime: { platform: string; isElectron: boolean; versions: Record<string, string> }
       fs: WeaveFsBridge
+      browser?: {
+        registerPane(paneId: string, guestId: number): Promise<{ ok: boolean; error?: string }>
+        unregisterPane(paneId: string): Promise<{ ok: boolean }>
+        evaluate(paneId: string, expression: string): Promise<{ ok: boolean; value?: unknown; error?: string }>
+        navigate(paneId: string, url: string): Promise<{ ok: boolean; url?: string; error?: string }>
+        state(paneId: string): Promise<{ ok: boolean; url?: string; title?: string; error?: string }>
+        listPanes(): Promise<string[]>
+      }
       fsWrite: {
         createFolder(dir: string, name: string): Promise<OpResult>
         rename(target: string, newName: string): Promise<OpResult>
