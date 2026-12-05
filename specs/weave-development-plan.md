@@ -393,26 +393,75 @@
     | **速率超限被拒** | ✅ "60 秒内最多 2 次" |
     | **驱动层真的执行策略** | ✅ `code=denied` |
 
-### P3 — DSH 双向集成（M3）
+### P3 — AI 引擎接入（M3）
 
-- [ ] **P3.1** `DshAssistantProvider`（MCP 客户端）
-  - 替换 `MockAssistantProvider`，保留 `AssistantProvider` 接口
-  - 验收：助手面板显示真实 DSH 回复
-- [ ] **P3.2** Weave MCP Server（文件域 + 浏览器域）
-  - 暴露 `list_dir`/`read_file`/`search`/`browser_*`/`get_context`
-  - 验收：DSH 能调用并返回真实数据
+> **架构前提（2026-12-05 修正）**：助手引擎**必须可替换**。用户可以接 DSH，也可以接
+> WorkBuddy、Qoder、Claude Desktop、Cursor 或自建 agent。
+>
+> 因此 **DSH 不能是架构的中心**，只能是一个可选的 provider。两条腿走路：
+>
+> | 方向 | 用什么 | 为什么厂商中立 |
+> |---|---|---|
+> | **Weave → AI**（把能力给 AI） | **MCP Server** | MCP 是行业标准，任何 MCP 客户端都能接 |
+> | **AI → Weave**（把助手放进面板） | **可插拔 provider**，首选"嵌入任意 URL" | 不绑定某家产品；填 DSH 的 URL 就是 DSH，填别家的就是别家 |
+>
+> 也就是说：**Weave 的对外契约是 MCP，不是 DSH**。DSH 只是第一个被验证的客户端。
+
+- [x] **P3.1** Weave MCP Server（**厂商中立的核心**）✅ 2026-12-05 **完成**
+  - 三层结构：
+    1. `weave/weave-mcp.cjs` —— 独立 stdio MCP 服务器，**任何客户端 spawn 它即可接入**
+    2. `weave/electron/mcp-bridge.cjs` —— 应用内**仅回环 + 每次运行随机令牌**的端点，
+       描述符写到 `userData/mcp.json`（端口 + 令牌 + pid），退出时删除
+    3. `weave/electron/mcp-tools.cjs` —— 工具定义与分发；`__list_tools__` 让转发器从应用取目录，
+       **工具面只有一份定义**，不会两边漂移
+  - 工具面（全部 `weave_` 前缀，**无任何厂商名**）：
+    - 文件域 `weave_list_dir` / `weave_read_file`
+    - 浏览器域 `weave_browser_open` / `_snapshot` / `_extract` / `_table` / `_save`
+    - 上下文 `weave_get_context`；动作 `weave_run_action`
+  - **动作表桥接**：主进程通过渲染层发布的 `window.__weaveRunAction` 执行动作 ——
+    AI 调用与用户点击**走同一张表**，不是两套能力
+  - **验收：`node tools/verify-mcp.mjs` → 11/11**
+    | 检查 | 结果 |
+    |---|---|
+    | 应用发布 MCP 描述符 | ✅ |
+    | 描述符含回环端口与令牌 | ✅ `port=62599` |
+    | **无令牌调用被拒** | ✅ `status=401` |
+    | MCP initialize / tools 能力 | ✅ |
+    | tools/list 返回 9 个工具 | ✅ |
+    | **工具面无厂商名** | ✅ 全部 `weave_` 前缀 |
+    | 文件域读到真实目录 | ✅ |
+    | 上下文返回真实 UI 状态 | ✅ |
+    | **`run_action` 走共享动作表** | ✅ `pane.split` 执行成功 |
+    | 浏览器域读到可见页面 | ✅ 1176 字符快照 |
+  - **接入方式（对任何客户端一致）**：
+    ```json
+    { "mcpServers": { "weave": { "command": "node",
+      "args": ["D:/work/ai-native-f/weave/weave-mcp.cjs"] } } }
+    ```
+  - 踩坑：`executeJavaScript` 里若返回 Promise，主进程拿到的是未展开的值 ——
+    用 `(async () => (expr))()` 包一层，并在工具侧 `await` 提供方
+  - **回归**：浏览器原型 35/35、Electron 70/70
+- [ ] **P3.2** 助手面板可插拔（provider 化）
+  - 保留既有 `AssistantProvider` 接口，实现三种：
+    - `WebEmbedProvider` —— 面板内嵌**任意 URL**（DSH Web GUI、WorkBuddy、Qoder…），零适配
+    - `ExternalProvider` —— 不内嵌，用户用他自己的客户端，Weave 只提供 MCP；
+      面板显示"由外部客户端驱动"
+    - `NullProvider` —— 无助手，纯文件管理器 + 浏览器
+  - 设置里选 provider 并填 URL/命令；配置持久化
+  - 验收：切换三种 provider 都能正确渲染；外部模式下 MCP 仍可用
 - [ ] **P3.3** `run_action` 桥接
-  - AI 调用即走同一张动作表
+  - AI 通过 MCP 调 `weave_run_action` 即走同一张动作表
   - 验收：AI 执行的动作在 UI 上等价于用户点击
-- [ ] **P3.4** 真实工具调用卡片
-  - 用 DSH 流式事件渲染，非 mock
-  - 验收：卡片状态与真实执行一致
-- [ ] **P3.5** 产物联动
-  - DSH `present` 的文件能在 Weave 直接打开
-  - 验收：点击产物定位到文件窗格
-- [ ] **P3.6** 权限门与 DSH 审批打通
-  - 高风险动作走 DSH `ctx.approval` 或 Weave 自绘卡
-  - 验收：删除/支付类操作必须人工确认
+- [ ] **P3.4** 工具调用可视化
+  - MCP 调用在 Weave 里有可见反馈（状态栏/活动条），**不依赖任何厂商的事件格式**
+  - 验收：外部 AI 调用时 UI 有可观察的活动指示
+- [ ] **P3.5** 产物交接
+  - 外部 AI 产出的文件能被 Weave 定位并打开（`weave_reveal`）
+  - 验收：调用后文件窗格定位到该文件
+- [ ] **P3.6** 权限门（Weave 自己的风险分级）
+  - 复用已实现的八组权限模型，**不依赖某家厂商的审批机制**
+  - 高风险动作在 Weave 里弹确认卡，无论 AI 来自哪里
+  - 验收：删除/提交类操作必须人工确认，且对任何 MCP 客户端一致
 
 ### P4 — 融合闭环（M4）
 

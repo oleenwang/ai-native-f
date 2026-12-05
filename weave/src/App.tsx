@@ -290,6 +290,52 @@ export default function App() {
     })
   }, [])
 
+  /**
+   * Publish two functions for the main process.
+   *
+   * The MCP bridge lives in main, but the action table and the UI state live
+   * here. Rather than duplicate either, main evaluates these on demand. This is
+   * the seam that lets ANY MCP client drive the same actions a user clicks.
+   */
+  useEffect(() => {
+    const target = window as unknown as {
+      __weaveRunAction?: (action: string, args: Record<string, unknown>) => Promise<unknown>
+      __weaveGetContext?: () => unknown
+    }
+
+    target.__weaveRunAction = async (action, args) => {
+      try {
+        return await applyAction(action, args ?? {})
+      } catch (error) {
+        return { ok: false, message: String((error as Error)?.message ?? error) }
+      }
+    }
+
+    target.__weaveGetContext = () => {
+      const snapshot = store.getSnapshot()
+      return {
+        activeTabId: snapshot.activeTabId,
+        tabs: snapshot.tabs.map((tab) => ({
+          id: tab.id,
+          active: tab.id === snapshot.activeTabId,
+          panes: tab.panes.map((pane) => ({
+            id: pane.id,
+            kind: pane.kind,
+            active: pane.id === snapshot.activePaneId,
+            location: pane.location,
+            selected: pane.files?.selected ?? [],
+          })),
+        })),
+        assistant: { open: snapshot.assistantOpen, dock: snapshot.assistantDock },
+      }
+    }
+
+    return () => {
+      delete target.__weaveRunAction
+      delete target.__weaveGetContext
+    }
+  }, [])
+
   // Global shortcuts.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

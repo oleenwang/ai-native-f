@@ -1,0 +1,224 @@
+// P3.1 acceptance: a real MCP client drives Weave through the stdio server.
+//
+// Chain under test:
+//   this client -> weave-mcp.cjs (stdio) -> loopback bridge -> the running app
+//
+// Nothing here knows about DSH or any other assistant: the point is that any
+// MCP client reaches the same tools.
+
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'
+import http from 'node:http'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const weaveRoot = path.resolve(here, '..')
+const electronExe = path.join(weaveRoot, 'node_modules', 'electron', 'dist', 'electron.exe')
+const mainEntry = path.join(weaveRoot, 'electron', 'main.cjs')
+const mcpEntry = path.join(weaveRoot, 'weave-mcp.cjs')
+const userData = path.join(here, '.mcp-userdata')
+const outDir = path.join(weaveRoot, 'shots')
+
+fs.mkdirSync(outDir, { recursive: true })
+
+const results = []
+function check(name, ok, detail = '') {
+  results.push({ name, ok, detail })
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + detail : ''}`)
+}
+
+/** Launch the app and wait for its MCP bridge to announce itself. */
+function startApp() {
+  return new Promise((resolve, reject) => {
+    const env = { ...process.env, WEAVE_SHOW: '1', WEAVE_USERDATA: userData }
+    delete env.ELECTRON_RUN_AS_NODE
+    delete env.ELECTRON_NO_ATTACH_CONSOLE
+
+    const child = spawn(electronExe, [mainEntry], { cwd: weaveRoot, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let settled = false
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true
+        reject(new Error('app did not report MCP readiness'))
+      }
+    }, 45000)
+
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (chunk) => {
+      if (/WEAVE_MCP_READY/.test(chunk) && !settled) {
+        settled = true
+        clearTimeout(timer)
+        resolve(child)
+      }
+    })
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (d) => {
+      const text = d.toString()
+      if (/Error|error/.test(text) && !/cache/i.test(text)) process.stderr.write(`  [app] ${text}`)
+    })
+  })
+}
+
+/** Minimal MCP client over stdio. */
+function startMcpClient() {
+  const child = spawn(process.execPath, [mcpEntry], {
+    cwd: weaveRoot,
+    env: { ...process.env, WEAVE_USERDATA: userData },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+
+  const pending = new Map()
+  let nextId = 1
+  let buffer = ''
+
+  child.stdout.setEncoding('utf8')
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk
+    let newline
+    while ((newline = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, newline).trim()
+      buffer = buffer.slice(newline + 1)
+      if (!line) continue
+      let message
+      try {
+        message = JSON.parse(line)
+      } catch {
+        continue
+      }
+      if (message.id !== undefined && pending.has(message.id)) {
+        const { resolve, reject } = pending.get(message.id)
+        pending.delete(message.id)
+        if (message.error) reject(new Error(message.error.message))
+        else resolve(message.result)
+      }
+    }
+  })
+  child.stderr.setEncoding('utf8')
+  child.stderr.on('data', (d) => process.stderr.write(`  [mcp] ${d}`))
+
+  const request = (method, params) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++
+      pending.set(id, { resolve, reject })
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
+      setTimeout(() => {
+        if (pending.has(id)) {
+          pending.delete(id)
+          reject(new Error(`timeout waiting for ${method}`))
+        }
+      }, 20000)
+    })
+
+  const notify = (method, params) => {
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n')
+  }
+
+  return { child, request, notify }
+}
+
+async function main() {
+  if (!fs.existsSync(electronExe)) throw new Error(`electron missing: ${electronExe}`)
+  fs.rmSync(userData, { recursive: true, force: true })
+  fs.mkdirSync(userData, { recursive: true })
+
+  console.log('launching Weave…')
+  const app = await startApp()
+  const descriptorPath = path.join(userData, 'mcp.json')
+  check('app publishes an MCP descriptor', fs.existsSync(descriptorPath), descriptorPath)
+
+  const descriptor = JSON.parse(fs.readFileSync(descriptorPath, 'utf8'))
+  check(
+    'descriptor carries a loopback port and a token',
+    Number.isFinite(descriptor.port) && typeof descriptor.token === 'string' && descriptor.token.length >= 32,
+    `port=${descriptor.port}`,
+  )
+
+  // The bridge must reject an unauthenticated caller.
+  const unauthorised = await new Promise((resolve) => {
+    const payload = JSON.stringify({ tool: 'weave_get_context', args: {} })
+    const request = http.request(
+      { host: '127.0.0.1', port: descriptor.port, path: '/call', method: 'POST', headers: { 'content-type': 'application/json' } },
+      (response) => {
+        response.resume()
+        resolve(response.statusCode)
+      },
+    )
+    request.on('error', () => resolve(0))
+    request.write(payload)
+    request.end()
+  })
+  check('bridge rejects calls without the token', unauthorised === 401, `status=${unauthorised}`)
+
+  const client = startMcpClient()
+  try {
+    const init = await client.request('initialize', {
+      protocolVersion: '2024-11-05',
+      capabilities: {},
+      clientInfo: { name: 'weave-mcp-selftest', version: '0.1.0' },
+    })
+    check('MCP initialize succeeds', Boolean(init.protocolVersion), init.protocolVersion)
+    check('server advertises tools', Boolean(init.capabilities?.tools))
+    client.notify('notifications/initialized', {})
+
+    const list = await client.request('tools/list', {})
+    const names = (list.tools ?? []).map((t) => t.name)
+    check('tools/list returns the Weave surface', names.length >= 8, names.join(', '))
+    check(
+      'the surface is vendor-neutral (no DSH-specific names)',
+      names.every((n) => n.startsWith('weave_')),
+      names.filter((n) => !n.startsWith('weave_')).join(',') || 'all prefixed',
+    )
+
+    // File domain: read the real directory this repo lives in.
+    const listing = await client.request('tools/call', {
+      name: 'weave_list_dir',
+      arguments: { path: path.resolve(weaveRoot, '..') },
+    })
+    const listingText = listing.content?.[0]?.text ?? ''
+    check('weave_list_dir reads a real directory', listingText.includes('"count"'), listingText.slice(0, 60).replace(/\n/g, ' '))
+
+    const context = await client.request('tools/call', { name: 'weave_get_context', arguments: {} })
+    const contextText = context.content?.[0]?.text ?? ''
+    check('weave_get_context returns UI state', contextText.includes('tabs'), contextText.slice(0, 80).replace(/\n/g, ' '))
+
+    // Action table: the AI path must equal the user path.
+    const action = await client.request('tools/call', {
+      name: 'weave_run_action',
+      arguments: { action: 'pane.split', args: {} },
+    })
+    const actionText = action.content?.[0]?.text ?? ''
+    check('weave_run_action runs through the shared action table', actionText.includes('"ok": true'), actionText.slice(0, 60))
+
+    // Browser domain: needs a web pane, so open one first through the action table.
+    await client.request('tools/call', {
+      name: 'weave_run_action',
+      arguments: { action: 'web.open', args: { url: 'https://example.com/' } },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 3000))
+
+    const snapshot = await client.request('tools/call', { name: 'weave_browser_snapshot', arguments: {} })
+    const snapshotText = snapshot.content?.[0]?.text ?? ''
+    check(
+      'weave_browser_snapshot reads the visible page',
+      snapshotText.includes('example.com') && snapshotText.length > 100,
+      `${snapshotText.length} chars`,
+    )
+  } finally {
+    client.child.stdin.end()
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    client.child.kill()
+    app.kill()
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+  }
+
+  const passed = results.filter((r) => r.ok).length
+  console.log(`\n${passed}/${results.length} MCP checks passed`)
+  fs.writeFileSync(path.join(outDir, 'mcp-report.json'), JSON.stringify({ results, at: new Date().toISOString() }, null, 2))
+  process.exit(passed === results.length ? 0 : 1)
+}
+
+main().catch((error) => {
+  console.error('P3.1 FAILED: ' + error.message)
+  process.exit(1)
+})

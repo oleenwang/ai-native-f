@@ -17,6 +17,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 const fsService = require('./fs-service.cjs')
 const browserDriver = require('./browser-driver.cjs')
+const mcpTools = require('./mcp-tools.cjs')
+const mcpBridge = require('./mcp-bridge.cjs')
 const { applySecurity } = require('./security.cjs')
 
 const isDev = process.env.WEAVE_DEV === '1'
@@ -33,6 +35,8 @@ app.disableHardwareAcceleration()
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null
+/** @type {{ stop: () => Promise<void> } | null} */
+let mcpBridgeHandle = null
 
 /* ---------------------------------------------------------------------------
  * Window geometry persistence
@@ -135,6 +139,41 @@ app.whenReady().then(() => {
   // Security policy first: permissions, navigation, window-open, webview attach.
   applySecurity({ app, session: session.defaultSession })
 
+  /* ---- MCP: expose Weave to any MCP client -----------------------------
+   * The app holds the state, so the stdio forwarder asks the app through a
+   * loopback endpoint guarded by a per-run token. Renderer-side context and the
+   * action table are reached by evaluating a function the renderer publishes.
+   * -------------------------------------------------------------------- */
+  const runInRenderer = async (expression) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return null
+    try {
+      // Wrap in an async IIFE so the result is always a settled value, even when
+      // the published function is async.
+      return await mainWindow.webContents.executeJavaScript(`(async () => (${expression}))()`, true)
+    } catch (error) {
+      console.error(`renderer call failed: ${error.message}`)
+      return null
+    }
+  }
+
+  mcpTools.bind({
+    getContext: async () => {
+      const context = await runInRenderer('window.__weaveGetContext ? window.__weaveGetContext() : null')
+      return (
+        context ?? {
+          note: '界面上下文尚未就绪',
+          drivablePanes: browserDriver.listPanes(),
+        }
+      )
+    },
+    runAction: async (action, args) => {
+      const result = await runInRenderer(
+        `window.__weaveRunAction ? window.__weaveRunAction(${JSON.stringify(action)}, ${JSON.stringify(args ?? {})}) : null`,
+      )
+      return result ?? { ok: false, message: '界面尚未就绪，无法执行动作' }
+    },
+  })
+
   // The renderer asks for file data over these channels; it never touches Node.
   // Every handler resolves through fs-service, which enforces the root allowlist.
   ipcMain.handle('weave:fs:roots', () => fsService.rootsSnapshot())
@@ -183,9 +222,27 @@ app.whenReady().then(() => {
 
   createWindow()
 
+  // Start the MCP bridge once the window exists, so tools that need renderer
+  // context can reach it. The descriptor file is what the forwarder reads.
+  if (process.env.WEAVE_MCP !== '0') {
+    void mcpBridge
+      .start({ userDataPath: app.getPath('userData'), dispatch: mcpTools.dispatch })
+      .then((bridge) => {
+        mcpBridgeHandle = bridge
+        console.log(`WEAVE_MCP_READY ${bridge.port}`)
+      })
+      .catch((error) => {
+        console.error(`MCP bridge failed to start: ${error.message}`)
+      })
+  }
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+app.on('before-quit', () => {
+  if (mcpBridgeHandle) void mcpBridgeHandle.stop()
 })
 
 app.on('window-all-closed', () => {
