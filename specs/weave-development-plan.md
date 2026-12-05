@@ -272,10 +272,22 @@
 
 ### P2 — 浏览器窗格与采集引擎（M2）
 
-- [ ] **P2.1** `<webview>` 窗格替换 iframe
-  - 验收：跨域站点可正常显示与导航
-- [ ] **P2.2** 统一地址栏对接 webview 导航事件
-  - 验收：前进/后退/刷新/面包屑全部可用
+- [x] **P2.1** `<webview>` 窗格替换 iframe ✅ 2026-12-05 **完成**
+  - Electron 下网站窗格是**真 `<webview>`**（独立文档、独立 Chromium 历史、`persist:weave` 分区）；
+    浏览器下仍走 `<iframe>`，原型独立可跑
+  - 由于这套配置里 JSX 无法直接渲染该标签，元素改为**命令式创建**并挂进宿主 div
+  - `src/core/webview-bridge.ts`：按 paneId 注册元素，暴露 back/forward/reload/loadURL
+  - 安全侧沿用 P1.2 的 `will-attach-webview`：剥离页面自带 preload、强制 sandbox、只允许 http(s)
+  - 验收：`iframe=0`、`partition=persist:weave`、加载到 `https://example.com/`
+- [x] **P2.2** 地址栏对接 webview 导航事件 ✅ 2026-12-05 **完成**
+  - 监听 `did-navigate` / `did-navigate-in-page` / `page-title-updated` / `did-fail-load`
+  - 新增 `store.syncWebLocation(paneId, url, title)`：**只同步显示，不压历史** ——
+    真正的历史由 webview 自己拥有，store 只做镜像
+  - 后退/前进优先委托 webview（它有真实浏览器历史），失败才回落到 store 的目录栈
+  - 加载失败给出明确原因与"重试"按钮，而不是静默空白
+  - 验收：页面内导航后地址栏/面包屑跟着变；后退能回到上一页
+  - 踩坑：`loadURL` 的 promise 在上一次导航未完成时以 `ERR_ABORTED` 拒绝，
+    这是正常现象（被新导航取代），必须 catch 掉，否则冒泡成未处理异常
 - [ ] **P2.3** Playwright 持久化 Chrome profile
   - 验收：profile 跨重启保留 cookie
 - [ ] **P2.4** Cloudflare clearance 复用 + 人工接管

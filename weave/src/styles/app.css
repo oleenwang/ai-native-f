@@ -502,6 +502,20 @@ input {
   background: #fff;
 }
 
+/* Host for the Electron <webview>; the element itself is created imperatively. */
+.webpane__host {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  background: #fff;
+}
+
+.webpane__host webview {
+  flex: 1;
+  border: none;
+  background: #fff;
+}
+
 .webpane__placeholder {
   flex: 1;
   display: flex;

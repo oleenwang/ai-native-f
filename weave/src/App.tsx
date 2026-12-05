@@ -16,6 +16,7 @@ import ConfirmDialog from './components/ConfirmDialog'
 import { MockAssistantProvider } from './mock/assistant'
 import { listDirectory, MOCK_ROOT } from './mock/fs'
 import { defaultRoot, isElectron, createFolder, moveEntries, trashEntries, undoLast } from './core/fs-bridge'
+import { webviewReload } from './core/webview-bridge'
 
 const assistant = new MockAssistantProvider()
 void assistant.connect()
@@ -123,6 +124,9 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
       return { ok: true }
     case 'web.reload': {
       const pane = store.activePane()
+      if (pane.kind === 'web' && isElectron() && webviewReload(pane.id)) {
+        return { ok: true }
+      }
       if (pane.kind === 'web' && pane.web) {
         const key = pane.web.url
         store.updatePane(pane.id, { web: { ...pane.web, url: `${key}${key.includes('?') ? '&' : '?'}_=${Date.now()}` } })

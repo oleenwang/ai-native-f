@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { store, useStoreSnapshot } from '../state/store'
 import { createUrlShortcut, moveEntry } from '../mock/fs'
 import { isElectron, listDirectory } from '../core/fs-bridge'
+import { registerWebview, webviewBack, webviewForward } from '../core/webview-bridge'
 import { basename, pathSegments, urlSegments, toUrl } from '../core/location'
 import FilePreview from './FilePreview'
 import type { FileEntry, PaneState } from '../core/types'
@@ -337,6 +338,93 @@ export function FilePane({ pane }: { pane: PaneState }) {
 export function WebPane({ pane }: { pane: PaneState }) {
   const url = pane.web?.url ?? ''
   const [failed, setFailed] = useState(false)
+  const [failureReason, setFailureReason] = useState('')
+  const hostRef = useRef<HTMLDivElement>(null)
+  const webviewRef = useRef<HTMLElement | null>(null)
+  const appliedUrlRef = useRef('')
+
+  const electron = isElectron()
+
+  /* ---- Electron: a real <webview> -------------------------------------
+   * A webview is a separate document with its own Chromium history and session
+   * partition. That is what lets the same page be both what the user sees and
+   * what the agent drives over CDP (proven in P0.1).
+   *
+   * It cannot be rendered from JSX in this setup, so the element is created
+   * imperatively and mounted into a host div.
+   * -------------------------------------------------------------------- */
+  useEffect(() => {
+    if (!electron) return
+    const host = hostRef.current
+    if (!host) return
+
+    const element = document.createElement('webview') as HTMLElement & Record<string, unknown>
+    element.setAttribute('partition', 'persist:weave')
+    element.setAttribute('allowpopups', 'false')
+    element.setAttribute('src', url)
+    element.className = 'webpane__frame'
+    appliedUrlRef.current = url
+    host.replaceChildren(element)
+    webviewRef.current = element
+    const dispose = registerWebview(pane.id, element as never)
+
+    const sync = () => {
+      const current = typeof element.getURL === 'function' ? (element.getURL as () => string)() : url
+      const title = (element as unknown as { getTitle?: () => string }).getTitle?.() ?? ''
+      if (current) store.syncWebLocation(pane.id, current, title || undefined)
+    }
+
+    const onNavigate = () => {
+      setFailed(false)
+      sync()
+    }
+    const onTitle = (event: Event) => {
+      const title = (event as unknown as { title?: string }).title
+      const current = typeof element.getURL === 'function' ? (element.getURL as () => string)() : url
+      if (current) store.syncWebLocation(pane.id, current, title)
+    }
+    const onFail = (event: Event) => {
+      const detail = event as unknown as { errorDescription?: string; isMainFrame?: boolean }
+      if (detail.isMainFrame === false) return
+      setFailureReason(detail.errorDescription ?? '加载失败')
+      setFailed(true)
+    }
+
+    element.addEventListener('did-navigate', onNavigate)
+    element.addEventListener('did-navigate-in-page', onNavigate)
+    element.addEventListener('page-title-updated', onTitle)
+    element.addEventListener('did-fail-load', onFail)
+
+    return () => {
+      element.removeEventListener('did-navigate', onNavigate)
+      element.removeEventListener('did-navigate-in-page', onNavigate)
+      element.removeEventListener('page-title-updated', onTitle)
+      element.removeEventListener('did-fail-load', onFail)
+      dispose()
+      webviewRef.current = null
+      host.replaceChildren()
+    }
+    // The element is created once per pane; URL changes are applied below so the
+    // page is not torn down on every navigation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [electron, pane.id])
+
+  // Apply URL changes that came from the store (address bar, .url open, agent).
+  useEffect(() => {
+    if (!electron) return
+    const element = webviewRef.current as (HTMLElement & { loadURL?: (u: string) => void }) | null
+    if (!element || typeof element.loadURL !== 'function') return
+    if (!url || appliedUrlRef.current === url) return
+    appliedUrlRef.current = url
+    try {
+      // loadURL returns a promise that rejects with ERR_ABORTED when a newer
+      // navigation supersedes it; that is expected, not a failure.
+      const pending = (element as { loadURL: (u: string) => Promise<void> }).loadURL(url)
+      void Promise.resolve(pending).catch(() => {})
+    } catch {
+      /* the guest may not be ready yet; did-navigate will sync once it is */
+    }
+  }, [electron, url])
 
   if (!url) {
     return (
@@ -355,14 +443,22 @@ export function WebPane({ pane }: { pane: PaneState }) {
         {failed ? (
           <div className="webpane__placeholder">
             <div style={{ fontSize: 28 }}>⚠️</div>
-            <div>该站点拒绝在 iframe 中嵌入</div>
+            <div>{electron ? '页面加载失败' : '该站点拒绝在 iframe 中嵌入'}</div>
+            {failureReason && <div className="hint">{failureReason}</div>}
             <div className="webpane__url">{url}</div>
-            <div className="hint">
-              原型使用 iframe，因此部分站点（设置了 X-Frame-Options 或 CSP）无法显示。
-              <br />
-              产品版本使用 Electron 的 webview，不受此限制。
-            </div>
+            <button
+              className="iconbtn iconbtn--accent"
+              onClick={() => {
+                setFailed(false)
+                const element = webviewRef.current as (HTMLElement & { reload?: () => void }) | null
+                element?.reload?.()
+              }}
+            >
+              重试
+            </button>
           </div>
+        ) : electron ? (
+          <div className="webpane__host" ref={hostRef} />
         ) : (
           <iframe
             className="webpane__frame"
@@ -422,14 +518,22 @@ export function LocationBar({ pane }: { pane: PaneState }) {
       <button
         className="iconbtn"
         title="后退 (Ctrl+←)"
-        onClick={() => store.navigateHistory(-1)}
+        onClick={() => {
+          // A webview owns real browser history; fall back to the store's
+          // directory/URL stack only when it cannot go back.
+          if (pane.kind === 'web' && isElectron() && webviewBack(pane.id)) return
+          store.navigateHistory(-1)
+        }}
       >
         ←
       </button>
       <button
         className="iconbtn"
         title="前进 (Ctrl+→)"
-        onClick={() => store.navigateHistory(1)}
+        onClick={() => {
+          if (pane.kind === 'web' && isElectron() && webviewForward(pane.id)) return
+          store.navigateHistory(1)
+        }}
       >
         →
       </button>

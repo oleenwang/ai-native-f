@@ -233,6 +233,80 @@ async function main() {
       await page.screenshot({ path: path.join(outDir, '21-electron-web-pane.png') })
     }
 
+    // --- P2.1: the pane is a real <webview>, not an iframe ---------------
+    const webviewInfo = await page.evaluate(() => {
+      const element = document.querySelector('webview')
+      const iframes = document.querySelectorAll('iframe').length
+      if (!element) return { present: false, iframes }
+      let url = null
+      try {
+        url = typeof element.getURL === 'function' ? element.getURL() : null
+      } catch {
+        url = null
+      }
+      return { present: true, iframes, url, partition: element.getAttribute('partition') }
+    })
+    check('website pane uses a webview element', webviewInfo.present === true, `iframes=${webviewInfo.iframes}`)
+    check('webview is mounted on the persistent partition', webviewInfo.partition === 'persist:weave', String(webviewInfo.partition))
+    check(
+      'webview loaded the target page',
+      typeof webviewInfo.url === 'string' && webviewInfo.url.includes('example.com'),
+      String(webviewInfo.url),
+    )
+
+    // --- P2.2: navigation inside the pane updates the address bar --------
+    await page.evaluate(async () => {
+      const element = document.querySelector('webview')
+      if (element && typeof element.loadURL === 'function') {
+        try {
+          // Rejects with ERR_ABORTED if superseded; the navigation still runs.
+          await element.loadURL('https://example.org/')
+        } catch {
+          /* ignore */
+        }
+      }
+    })
+    await page.waitForTimeout(2500)
+
+    const afterNav = await page.evaluate(() => {
+      const element = document.querySelector('webview')
+      let url = null
+      try {
+        url = element && typeof element.getURL === 'function' ? element.getURL() : null
+      } catch {
+        url = null
+      }
+      const crumbs = [...document.querySelectorAll('.location__crumb')].map((c) => c.textContent)
+      return { url, crumbs }
+    })
+    check(
+      'webview followed the navigation',
+      typeof afterNav.url === 'string' && afterNav.url.includes('example.org'),
+      String(afterNav.url),
+    )
+    check(
+      'address bar mirrors the webview URL',
+      afterNav.crumbs.some((c) => (c ?? '').includes('example.org')),
+      afterNav.crumbs.join(' › '),
+    )
+
+    // Back should return to the previous page through the webview's history.
+    await page.locator('.location .iconbtn').first().click()
+    await page.waitForTimeout(2000)
+    const afterBack = await page.evaluate(() => {
+      const element = document.querySelector('webview')
+      try {
+        return element && typeof element.getURL === 'function' ? element.getURL() : null
+      } catch {
+        return null
+      }
+    })
+    check(
+      'back navigates the webview history',
+      typeof afterBack === 'string' && afterBack.includes('example.com'),
+      String(afterBack),
+    )
+
     // --- P1.5: layout persistence ---------------------------------------
     // Mutate the durable slice, let the debounce land, reload, then check it
     // came back. A reload is a real remount; it exercises the same path as a

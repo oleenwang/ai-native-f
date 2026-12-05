@@ -388,6 +388,27 @@ class Store {
     }))
   }
 
+  /**
+   * Mirror a navigation that already happened inside a webview.
+   *
+   * The webview owns real browser history; this only updates what the address
+   * bar and breadcrumbs display, so it must not push a new history entry.
+   */
+  syncWebLocation(paneId: string, url: string, title?: string): void {
+    const pane = this.state.panes.find((p) => p.id === paneId)
+    if (!pane || pane.kind !== 'web' || !pane.web) return
+    if (pane.web.url === url && (!title || pane.web.title === title)) return
+
+    this.updatePane(paneId, {
+      location: { kind: 'web', url },
+      web: {
+        ...pane.web,
+        url,
+        title: title || pane.web.title || url,
+      },
+    })
+  }
+
   /** Toggle the active pane between its file view and its web view. */
   togglePaneMode(): void {
     const pane = this.activePane()
