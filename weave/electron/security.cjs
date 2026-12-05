@@ -40,15 +40,22 @@ function applySecurity({ app, session }) {
 
   // --- 2. Every web contents, including future webviews -----------------
   app.on('web-contents-created', (_event, contents) => {
+    // A webview guest is the page the user is browsing: it must be free to
+    // navigate (following links, submitting forms). The guard below protects the
+    // SHELL from being navigated away; applying it to guests would break the
+    // browser it is meant to protect.
+    const isGuest = contents.getType() === 'webview'
+
     // Navigation guard: the shell only ever shows its own document. Anything
-    // else is either a web pane (a webview, handled separately) or should
-    // leave the app.
-    contents.on('will-navigate', (event, url) => {
-      if (!isOwnDocument(url)) {
-        event.preventDefault()
-        if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
-      }
-    })
+    // else is either a web pane (handled by its guest) or should leave the app.
+    if (!isGuest) {
+      contents.on('will-navigate', (event, url) => {
+        if (!isOwnDocument(url)) {
+          event.preventDefault()
+          if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+        }
+      })
+    }
 
     // Window-open guard: deny by default, hand https to the system browser.
     contents.setWindowOpenHandler(({ url }) => {

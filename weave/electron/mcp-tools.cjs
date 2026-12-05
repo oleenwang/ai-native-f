@@ -169,6 +169,83 @@ const TOOLS = [
     description: '读取 Weave 当前的权限与域名策略，让调用方知道哪些操作被允许。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  {
+    name: 'weave_rules_list',
+    description: '列出已保存的抓取规则。规则是用户可见的 JSON 文件，可读、可改、可 diff。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'weave_rules_save',
+    description:
+      '保存一条抓取规则。规则文件化是关键：站点改版时改 JSON 而不是改代码，AI 能读能改，用户能 diff。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        rule: {
+          type: 'object',
+          description:
+            '{ id, name, url, extract: {kind:"table"} | {kind:"records", root, fields}, output: {format:"csv"|"jsonl", name} }',
+          additionalProperties: true,
+        },
+      },
+      required: ['rule'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_rules_run',
+    description: '执行一条抓取规则：导航 → 抽取 → 序列化 → 落盘 → 写审计日志。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: '规则 id' },
+        paneId: { type: 'string', description: '可选，指定网站窗格' },
+        settleMs: { type: 'number', description: '导航后等待毫秒数，默认 1500' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_fill_form',
+    description: '批量填写当前网页的表单字段。用快照里的序号或 CSS 选择器定位。不会提交。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fields: {
+          type: 'array',
+          description: '[{ selector? | index?, value }]',
+          items: { type: 'object', additionalProperties: true },
+        },
+        paneId: { type: 'string' },
+      },
+      required: ['fields'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_submit_form',
+    description:
+      '提交当前网页的表单。属于高风险动作，会在 Weave 里弹出确认卡，由用户决定；AI 无法绕过。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        selector: { type: 'string', description: '可选，提交控件选择器' },
+        index: { type: 'number', description: '可选，快照序号' },
+        paneId: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_audit_recent',
+    description: '读取最近的审计记录：谁在何时对哪个目标做了什么、结果如何。',
+    inputSchema: {
+      type: 'object',
+      properties: { limit: { type: 'number', description: '默认 20' } },
+      additionalProperties: false,
+    },
+  },
 ]
 
 /** Pick the pane a browser tool should act on. */
@@ -259,6 +336,90 @@ async function dispatchInner(name, args) {
       })
       if (!saved.ok) return failure(saved.error ?? '保存失败')
       return text({ ok: true, path: saved.path, bytes: saved.bytes })
+    }
+
+    case 'weave_rules_list': {
+      const pipeline = require('./capture-pipeline.cjs')
+      return text({ rulesDir: pipeline.rulesDir(), rules: pipeline.listRules() })
+    }
+
+    case 'weave_rules_save': {
+      const pipeline = require('./capture-pipeline.cjs')
+      const result = pipeline.saveRule(input.rule ?? {})
+      if (!result.ok) return failure(`规则不合法：${(result.errors ?? []).join('；')}`)
+      require('./audit-log.cjs').append({
+        action: 'rules.save',
+        target: result.path,
+        outcome: 'ok',
+        meta: { ruleId: result.rule.id },
+      })
+      return text({ ok: true, path: result.path, rule: result.rule })
+    }
+
+    case 'weave_rules_run': {
+      const pipeline = require('./capture-pipeline.cjs')
+      const rule = pipeline.readRule(String(input.id ?? ''))
+
+      // A rule run must not depend on the user having a web pane open already:
+      // open one through the action table, so the pane is created exactly the
+      // way a user click would create it.
+      if (rule && browserDriver.listPanes().length === 0 && actionRunner) {
+        await actionRunner('web.open', { url: rule.url })
+        await new Promise((resolve) => setTimeout(resolve, 1800))
+      }
+
+      const result = await pipeline.runRule(String(input.id ?? ''), {
+        paneId: input.paneId,
+        settleMs: input.settleMs,
+      })
+      if (!result.ok) return failure(result.error ?? '执行失败')
+      return text(result)
+    }
+
+    case 'weave_fill_form': {
+      const paneId = resolvePane(input)
+      if (!paneId) return failure('没有可用的网站窗格')
+      const result = await browserDriver.fillForm(paneId, input.fields)
+      if (!result.ok) return failure(result.error ?? '填写失败')
+      require('./audit-log.cjs').append({
+        action: 'form.fill',
+        target: browserDriver.state(paneId).url,
+        outcome: 'ok',
+        detail: `${result.filled}/${result.total} 字段`,
+      })
+      return text({ ok: true, filled: result.filled, total: result.total })
+    }
+
+    case 'weave_submit_form': {
+      const paneId = resolvePane(input)
+      if (!paneId) return failure('没有可用的网站窗格')
+      // Submission goes through the action table so Weave's own confirmation
+      // gate applies. An assistant cannot submit a form on its own authority.
+      if (!actionRunner) return failure('动作表尚未就绪')
+      const result = await actionRunner('web.submit', {
+        selector: input.selector,
+        index: input.index,
+      })
+      if (!result || result.ok === false) {
+        require('./audit-log.cjs').append({
+          action: 'form.submit',
+          target: browserDriver.state(paneId).url,
+          outcome: 'denied',
+          detail: result?.message ?? 'user denied',
+        })
+        return failure(result?.message ?? '提交被拒绝')
+      }
+      require('./audit-log.cjs').append({
+        action: 'form.submit',
+        target: browserDriver.state(paneId).url,
+        outcome: 'ok',
+      })
+      return text({ ok: true, message: '已提交' })
+    }
+
+    case 'weave_audit_recent': {
+      const audit = require('./audit-log.cjs')
+      return text({ auditDir: audit.auditDir(), entries: audit.recent(Number(input.limit ?? 20)) })
     }
 
     case 'weave_reveal': {

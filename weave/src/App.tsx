@@ -122,6 +122,38 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
     case 'web.open':
       store.openWeb(String(args.url ?? 'https://example.com/'))
       return { ok: true }
+    case 'web.fill': {
+      const pane = store.activePane()
+      if (pane.kind !== 'web') {
+        store.showToast('当前窗格不是网页', 'warn')
+        return { ok: false, message: 'not a web pane' }
+      }
+      const fields = Array.isArray(args.fields) ? args.fields : []
+      const result = await window.weave?.browser?.fill?.(pane.id, fields)
+      if (!result?.ok) {
+        store.showToast(result?.error ?? '填写失败', 'warn')
+        return { ok: false, message: result?.error }
+      }
+      store.showToast(`已填写 ${result.filled ?? 0} 个字段`)
+      return { ok: true }
+    }
+    case 'web.submit': {
+      const pane = store.activePane()
+      if (pane.kind !== 'web') {
+        store.showToast('当前窗格不是网页', 'warn')
+        return { ok: false, message: 'not a web pane' }
+      }
+      const result = await window.weave?.browser?.submit?.(pane.id, {
+        selector: args.selector,
+        index: args.index,
+      })
+      if (!result?.ok) {
+        store.showToast(result?.error ?? '提交失败', 'warn')
+        return { ok: false, message: result?.error }
+      }
+      store.showToast('已提交表单')
+      return { ok: true }
+    }
     case 'web.reload': {
       const pane = store.activePane()
       if (pane.kind === 'web' && isElectron() && webviewReload(pane.id)) {

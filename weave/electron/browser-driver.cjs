@@ -193,6 +193,96 @@ async function challenge(paneId) {
   return detect({ evaluate }, paneId)
 }
 
+/**
+ * Fill several fields in one call.
+ *
+ * fields = [{ selector? | index?, value }]
+ *
+ * Either an explicit selector or an index from a snapshot. Values are set the
+ * way a real input would receive them (input + change events), so frameworks
+ * that listen for those see the change.
+ */
+async function fillForm(paneId, fields) {
+  if (!Array.isArray(fields) || !fields.length) return { ok: false, error: '需要至少一个字段' }
+  const payload = JSON.stringify(fields)
+  const script = `
+    (() => {
+      const fields = ${payload};
+      const results = [];
+      for (const field of fields) {
+        let el = null;
+        if (field.selector) el = document.querySelector(field.selector);
+        else if (field.index != null) el = document.querySelector('[data-weave-idx="' + field.index + '"]');
+        if (!el) { results.push({ ok: false, error: '元素未找到', field }); continue; }
+        el.focus();
+        if ('value' in el) {
+          el.value = String(field.value ?? '');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          results.push({ ok: true, tag: el.tagName.toLowerCase() });
+        } else if (el.isContentEditable) {
+          el.textContent = String(field.value ?? '');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          results.push({ ok: true, tag: el.tagName.toLowerCase() });
+        } else {
+          results.push({ ok: false, error: '该元素不接受输入' });
+        }
+      }
+      return { filled: results.filter((r) => r.ok).length, total: results.length, results };
+    })()
+  `
+  const result = await evaluate(paneId, script)
+  if (!result.ok) return result
+  return { ok: true, ...(result.value ?? {}) }
+}
+
+/**
+ * Submit the form containing a target element.
+ *
+ * Prefers a real click on the submit control — that is exactly what a user does,
+ * so validation, submit handlers and navigation all behave normally.
+ * `requestSubmit` is only a fallback for forms without a clickable control.
+ */
+async function submit(paneId, target = {}) {
+  const payload = JSON.stringify({
+    selector: target.selector ?? null,
+    index: target.index ?? null,
+  })
+  const script = `
+    (() => {
+      const t = ${payload};
+      let el = null;
+      if (t.selector) el = document.querySelector(t.selector);
+      else if (t.index != null) el = document.querySelector('[data-weave-idx="' + t.index + '"]');
+
+      // No explicit target: use the page's own submit control.
+      if (!el) {
+        el = document.querySelector('form button[type="submit"], form input[type="submit"], button[type="submit"]');
+      }
+      if (!el) return { ok: false, error: '没有找到可提交的表单' };
+
+      const form = el.form || el.closest('form');
+      el.focus();
+      el.click();
+
+      // A click normally navigates. If it did not, fall back to requestSubmit so
+      // forms driven purely by JS handlers still fire.
+      if (form && typeof form.requestSubmit === 'function') {
+        setTimeout(() => {
+          if (location.href === window.__weaveSubmitHref) {
+            try { form.requestSubmit(); } catch (e) { /* ignore */ }
+          }
+        }, 150);
+      }
+      window.__weaveSubmitHref = location.href;
+      return { ok: true, via: 'click', form: form ? (form.getAttribute('action') || location.href) : location.href };
+    })()
+  `
+  const result = await evaluate(paneId, script)
+  if (!result.ok) return result
+  return { ok: true, ...(result.value ?? {}) }
+}
+
 module.exports = {
   trackGuest,
   registerPane,
@@ -208,4 +298,6 @@ module.exports = {
   table,
   capture,
   challenge,
+  fillForm,
+  submit,
 }

@@ -46,7 +46,7 @@
 | **M1** 地基 | 版本控制 + Electron 外壳 + 真实文件系统 | 能在 Electron 里浏览真实磁盘 | ✅ **已达成**（P1.1–P1.7 全部完成，Electron 36/36 + 原型 35/35） | 2 周 |
 | **M2** 浏览器 | webview 窗格 + 采集引擎 + 反爬 | 能抓取一个 Cloudflare 站点并存成文件 | ✅ **已达成**（P2.1–P2.8 全部完成，Electron 70/70 + 原型 35/35） | 2 周 |
 | **M3** 大脑 | DSH 双向集成 | Agent 能在界面上驱动浏览器并落盘 | ✅ **已达成（架构改为厂商中立）**：P3.1–P3.6 完成，Electron 78/78 + MCP 13/13 + 原型 35/35 | 1.5 周 |
-| **M4** 闭环 | 爬取 → 落盘 → 清洗 → 回写 | 端到端双向链路可演示 | 1 周 |
+| **M4** 闭环 | 爬取 → 落盘 → 清洗 → 回写 | 端到端双向链路可演示 | ✅ **已达成**（P4.1–P4.5 完成，MCP 19/19 + Electron 83/83 + 原型 35/35） | 1 周 |
 | **M5** 插件 | 能力插件 + 面板插件 | 能装一个第三方插件 | 1 周 |
 | **M6** 发布 | 打磨 + 打包 + 文档 | 可安装的构建产物 | 1.5 周 |
 
@@ -490,12 +490,48 @@
 
 ### P4 — 融合闭环（M4）
 
-- [ ] **P4.1** 抓取管道编排（采集 → 落盘 → 结构化）
-- [ ] **P4.2** 抽取规则文件化（`rules/*.json`，可 diff / 可复用）
-- [ ] **P4.3** 回写链路（`fill_form` / `submit`）
-- [ ] **P4.4** 审计日志（谁、何时、对哪个域、做了什么）
-- [ ] **P4.5** 双向端到端验收
-  - 验收：一条命令完成"抓表 → 存 CSV → 改数据 → 填回网页"
+- [x] **P4.1** 抓取管道编排（采集 → 落盘 → 结构化）✅ 2026-12-05 **完成**
+  - `weave/electron/capture-pipeline.cjs`：一条规则跑完 **导航 → 抽取 → 序列化 → 落盘 → 审计**
+  - 返回结构化结果：`rowCount` / `format` / `path` / `bytes` / `durationMs`
+  - **管道自足**：没有网站窗格时，先经动作表 `web.open` 开一个 —— 跑规则不该依赖用户先手动开窗格
+  - 验收：`rows=3`、CSV 落盘、内容含表头与行
+- [x] **P4.2** 抽取规则文件化 ✅ 2026-12-05 **完成**
+  - 规则是 `<Documents>/Weave/rules/<id>.json`，**用户可见、可读、可改、可 diff**
+  - 形态：`{ id, name, url, extract: {kind:"table"} | {kind:"records", root, fields}, output: {format, name} }`
+  - `weave_rules_save` / `weave_rules_list` / `weave_rules_run`
+  - **这是爬虫与 Agent 的真正结合点**：站点改版时改的是 JSON 而不是代码，AI 能读能改，人能 diff
+  - 验收：保存成文件、出现在列表、**同一规则重放两次结果一致**
+- [x] **P4.3** 回写链路（`fill_form` / `submit`）✅ 2026-12-05 **完成**
+  - `weave_fill_form({ fields })`：按选择器或快照序号批量填写，派发 `input`/`change` 事件
+  - `weave_submit_form(...)`：**必须经动作表 `web.submit`**，因此走 Weave 的 `submit` 风险组
+    （默认关闭 → 每次弹确认卡），AI 无法自行提交
+  - 提交实现优先**模拟真实点击**，`requestSubmit` 作为兜底
+  - 验收：填 2 个字段 → 确认卡 → 允许 → 站点收到 `plan=专业版&price=99`
+- [x] **P4.4** 审计日志 ✅ 2026-12-05 **完成**
+  - `weave/electron/audit-log.cjs` → `<Documents>/Weave/audit/audit-YYYY-MM-DD.jsonl`
+  - 记录：时间、动作、目标（路径或 URL）、结果（ok/denied/failed）、细节、元数据
+  - **只记决策不记载荷**：不存文件内容、不存输入文本 —— 日志若复制它描述的数据，就多了一处泄漏点
+  - `weave_audit_recent` 工具供调用方自查
+  - 验收：`rules.save` / `capture.run` / `form.fill` / `form.submit` 都出现在日志里
+- [x] **P4.5** 双向端到端验收 ✅ 2026-12-05 **完成**
+  - 读侧（verify-mcp）：规则 → 导航 → 抽表 → CSV 落盘 → 重放 → 审计
+  - 写侧（verify-electron）：填表 → 确认卡 → 提交 → 站点收到值 → 审计
+  - **过程中抓到一个真 bug（见下）**
+
+### P4 附：双向验收抓出的真 bug
+
+**P1.2 的导航守卫拦掉了网页窗格里的正常跳转。**
+
+`security.cjs` 在 `web-contents-created` 里给**所有** web contents 都挂了 `will-navigate` 守卫，
+用来防止 shell 被导航走。但 webview guest 也是 web contents —— 于是网页里的
+**链接跳转、表单提交**都被当成"shell 想离开"，被 `preventDefault` 拦下。
+
+这个 bug 从 P2.1 就存在，但一直没暴露：之前的导航测试都走 `loadURL`（主进程发起，
+不触发渲染层的 `will-navigate`），所以只有**真正点击页面内元素**才会撞上。
+
+修复：守卫只作用于**非 guest** 的 web contents。guest 本来就是给用户浏览的，必须能自由导航。
+
+> 这条是"端到端验收"存在意义的最好例证：单点测试全绿，只有把读、写、点击串起来才会露出来。
 
 ### P5 — 插件体系（M5）
 

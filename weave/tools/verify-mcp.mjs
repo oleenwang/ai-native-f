@@ -231,6 +231,108 @@ async function main() {
       policyText.includes('readOnlyTools') && policyText.includes('domainPolicy'),
       policyText.length + ' chars',
     )
+
+    // --- P4.1 + P4.2: a replayable capture pipeline ---------------------
+    const FIXTURE = `<!doctype html><html><head><meta charset="utf-8"><title>套餐</title></head>
+      <body><table>
+        <thead><tr><th>名称</th><th>价格</th></tr></thead>
+        <tbody>
+          <tr><td>基础版</td><td>29</td></tr>
+          <tr><td>标准版</td><td>59</td></tr>
+          <tr><td>专业版</td><td>99</td></tr>
+        </tbody>
+      </table>
+      <div class="card"><span class="title">A</span><span class="price">1</span></div>
+      <div class="card"><span class="title">B</span><span class="price">2</span></div>
+      </body></html>`
+
+    const fixtureServer = http.createServer((request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      response.end(FIXTURE)
+    })
+    await new Promise((resolve) => fixtureServer.listen(0, '127.0.0.1', resolve))
+    const fixtureUrl = `http://127.0.0.1:${fixtureServer.address().port}/plans`
+
+    try {
+      // A rule is a file, not code — that is what makes it diffable and replayable.
+      const saved = await client.request('tools/call', {
+        name: 'weave_rules_save',
+        arguments: {
+          rule: {
+            id: 'plans-selftest',
+            name: '套餐自测',
+            url: fixtureUrl,
+            extract: { kind: 'table' },
+            output: { format: 'csv', name: 'plans-selftest' },
+          },
+        },
+      })
+      const savedText = saved.content?.[0]?.text ?? ''
+      check('a rule can be saved as a file', savedText.includes('"ok": true') && savedText.includes('.json'), savedText.replace(/\s+/g, ' ').slice(0, 80))
+
+      const listed = await client.request('tools/call', { name: 'weave_rules_list', arguments: {} })
+      const listedText = listed.content?.[0]?.text ?? ''
+      check('the rule shows up in the list', listedText.includes('plans-selftest'))
+
+      const run1 = await client.request('tools/call', {
+        name: 'weave_rules_run',
+        arguments: { id: 'plans-selftest', settleMs: 800 },
+      })
+      const run1Text = run1.content?.[0]?.text ?? ''
+      let run1Json = null
+      try {
+        run1Json = JSON.parse(run1Text)
+      } catch {
+        /* handled below */
+      }
+      check(
+        'running the rule captures and saves rows',
+        run1Json?.ok === true && run1Json.rowCount === 3 && typeof run1Json.path === 'string',
+        `rows=${run1Json?.rowCount} path=${run1Json?.path} raw=${run1Text.replace(/\s+/g, ' ').slice(0, 120)}`,
+      )
+
+      if (run1Json?.path && fs.existsSync(run1Json.path)) {
+        const csv = fs.readFileSync(run1Json.path, 'utf8')
+        check(
+          'the captured CSV has the expected content',
+          csv.includes('名称') && csv.includes('基础版') && csv.split('\n').length >= 4,
+          `${csv.split('\n').length} lines`,
+        )
+        fs.rmSync(run1Json.path, { force: true })
+      }
+
+      // Replay: the same rule, run again, must produce the same shape.
+      const run2 = await client.request('tools/call', {
+        name: 'weave_rules_run',
+        arguments: { id: 'plans-selftest', settleMs: 800 },
+      })
+      let run2Json = null
+      try {
+        run2Json = JSON.parse(run2.content?.[0]?.text ?? '')
+      } catch {
+        /* handled below */
+      }
+      check(
+        'the rule replays without changes',
+        run2Json?.ok === true && run2Json.rowCount === run1Json?.rowCount,
+        `rows=${run2Json?.rowCount}`,
+      )
+      if (run2Json?.path) fs.rmSync(run2Json.path, { force: true })
+
+      // --- P4.4: the run is in the audit trail --------------------------
+      const auditCall = await client.request('tools/call', {
+        name: 'weave_audit_recent',
+        arguments: { limit: 20 },
+      })
+      const auditText = auditCall.content?.[0]?.text ?? ''
+      check(
+        'captures are recorded in the audit log',
+        auditText.includes('capture.run') && auditText.includes('rules.save'),
+        auditText.replace(/\s+/g, ' ').slice(0, 90),
+      )
+    } finally {
+      await new Promise((resolve) => fixtureServer.close(resolve))
+    }
   } finally {
     client.child.stdin.end()
     await new Promise((resolve) => setTimeout(resolve, 400))

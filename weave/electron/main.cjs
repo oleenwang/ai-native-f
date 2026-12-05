@@ -234,6 +234,8 @@ app.whenReady().then(() => {
   ipcMain.handle('weave:browser:table', (_e, paneId, selector) => browserDriver.table(paneId, selector))
   ipcMain.handle('weave:browser:capture', (_e, paneId, format) => browserDriver.capture(paneId, format))
   ipcMain.handle('weave:browser:challenge', (_e, paneId) => browserDriver.challenge(paneId))
+  ipcMain.handle('weave:browser:fill', (_e, paneId, fields) => browserDriver.fillForm(paneId, fields))
+  ipcMain.handle('weave:browser:submit', (_e, paneId, target) => browserDriver.submit(paneId, target))
 
   // Domain policy: allow/deny lists and the per-domain rate window.
   const domainPolicy = require('./domain-policy.cjs')

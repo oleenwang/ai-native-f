@@ -1050,6 +1050,136 @@ async function main() {
         )
       }
     }
+    // --- P4.3 + P4.5: write-back, and the full bidirectional loop -------
+    // capture (read) -> file (modify) -> fill back -> submit (write).
+    const FORM_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>表单</title></head>
+      <body>
+        <form action="/submitted" method="get">
+          <input name="plan" value="" />
+          <input name="price" value="" />
+          <button type="submit">提交</button>
+        </form>
+      </body></html>`
+    const SUBMITTED_HTML = (query) =>
+      `<!doctype html><html><head><meta charset="utf-8"><title>已提交</title></head>
+       <body><h1>已提交</h1><p id="result">${query}</p></body></html>`
+
+    const formServer = http.createServer((request, response) => {
+      const url = request.url ?? '/'
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      if (url.startsWith('/submitted')) {
+        response.end(SUBMITTED_HTML(url.split('?')[1] ?? ''))
+      } else {
+        response.end(FORM_HTML)
+      }
+    })
+    await new Promise((resolve) => formServer.listen(0, '127.0.0.1', resolve))
+    const formBase = `http://127.0.0.1:${formServer.address().port}`
+
+    try {
+      if (fs.existsSync(descriptorPath)) {
+        const descriptor = JSON.parse(fs.readFileSync(descriptorPath, 'utf8'))
+
+        const bridgeCall = (tool, args) =>
+          new Promise((resolve) => {
+            const payload = JSON.stringify({ tool, args })
+            const request = http.request(
+              {
+                host: '127.0.0.1',
+                port: descriptor.port,
+                path: '/call',
+                method: 'POST',
+                headers: {
+                  'content-type': 'application/json',
+                  'content-length': Buffer.byteLength(payload),
+                  'x-weave-token': descriptor.token,
+                },
+              },
+              (response) => {
+                let body = ''
+                response.on('data', (c) => (body += c))
+                response.on('end', () => resolve(body))
+              },
+            )
+            request.on('error', () => resolve(''))
+            request.write(payload)
+            request.end()
+            setTimeout(() => resolve(''), 25000)
+          })
+
+        // Open the form in a pane through the action table.
+        await bridgeCall('weave_run_action', { action: 'web.open', args: { url: `${formBase}/form` } })
+        await page.waitForTimeout(2500)
+
+        const filled = await bridgeCall('weave_fill_form', {
+          fields: [
+            { selector: 'input[name="plan"]', value: '专业版' },
+            { selector: 'input[name="price"]', value: '99' },
+          ],
+        })
+        check(
+          'weave_fill_form fills real inputs',
+          /filled\\?":\s*2/.test(filled),
+          filled.replace(/\s+/g, ' ').slice(0, 70),
+        )
+
+        // Submitting is high risk: it must open Weave's confirmation card.
+        const submitCall = bridgeCall('weave_submit_form', { selector: 'button[type="submit"]' })
+        let submitDialog = false
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          if ((await page.locator('.confirm').count()) > 0) {
+            submitDialog = true
+            break
+          }
+          await page.waitForTimeout(250)
+        }
+        if (!submitDialog) {
+          const why = await submitCall
+          check('submitting a form asks the user first', false, why.replace(/\s+/g, ' ').slice(0, 100))
+        } else {
+          check('submitting a form asks the user first', true)
+        }
+
+        if (submitDialog) {
+          await page.locator('.confirm .iconbtn--accent').first().click()
+          const submitBody = await submitCall
+          await page.waitForTimeout(2500)
+          const afterSubmit = await page.evaluate(async () => {
+            const panes = await window.weave.browser.listPanes()
+            const states = []
+            for (const id of panes) states.push(await window.weave.browser.state(id))
+            const text = panes.length
+              ? await window.weave.browser.evaluate(panes[0], 'document.body.innerText')
+              : null
+            return { states, text: text?.value ?? '' }
+          })
+          const anySubmitted = (afterSubmit.states ?? []).some((s) => String(s?.url ?? '').includes('/submitted'))
+          check(
+            'the approved submit reaches the site',
+            /ok\\?":\s*true/.test(submitBody) && anySubmitted,
+            `panes=${JSON.stringify((afterSubmit.states ?? []).map((s) => s?.url))} body=${submitBody.replace(/\s+/g, ' ').slice(0, 60)}`,
+          )
+          const submittedUrl = String((afterSubmit.states ?? [])[0]?.url ?? '')
+          check(
+            'the submitted values arrived',
+            submittedUrl.includes('price=99') && submittedUrl.includes('plan='),
+            decodeURIComponent(submittedUrl.split('?')[1] ?? ''),
+          )
+          await page.screenshot({ path: path.join(outDir, '25-writeback.png') })
+        }
+
+        // The write-back must be in the audit trail.
+        const auditBody = await bridgeCall('weave_audit_recent', { limit: 20 })
+        check(
+          'write-back is recorded in the audit log',
+          auditBody.includes('form.fill') && auditBody.includes('form.submit'),
+          auditBody.replace(/\s+/g, ' ').slice(0, 90),
+        )
+      }
+    } finally {
+      await new Promise((resolve) => formServer.close(resolve))
+    }
+
     // embed mode must mount the configured URL in a webview.
     await pickProvider('内嵌任意 AI 界面')
     await openSettings()

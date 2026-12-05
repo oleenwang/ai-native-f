@@ -60,6 +60,8 @@ contextBridge.exposeInMainWorld('weave', {
     saveCapture: (request) => ipcRenderer.invoke('weave:fs:saveCapture', request),
     outputRoot: () => ipcRenderer.invoke('weave:fs:outputRoot'),
     challenge: (paneId) => ipcRenderer.invoke('weave:browser:challenge', paneId),
+    fill: (paneId, fields) => ipcRenderer.invoke('weave:browser:fill', paneId, fields),
+    submit: (paneId, target) => ipcRenderer.invoke('weave:browser:submit', paneId, target),
   },
 
   /** Domain allow/deny and rate limiting for agent-driven navigation. */

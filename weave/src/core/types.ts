@@ -16,6 +16,7 @@ export type Risk =
   | 'external'
   | 'delete'
   | 'permanent_delete'
+  | 'submit'
   | 'user_only'
 
 export type PermissionGroup =

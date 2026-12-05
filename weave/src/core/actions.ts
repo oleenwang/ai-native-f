@@ -202,6 +202,22 @@ export function createActions(apply: (id: string, args: Record<string, unknown>)
       run: (args) => apply('web.open', args),
     },
     {
+      id: 'web.fill',
+      title: '填写网页表单',
+      risk: 'view',
+      surfaces: ['palette'],
+      keywords: ['fill', 'form', '填写', '表单'],
+      run: (args) => apply('web.fill', args),
+    },
+    {
+      id: 'web.submit',
+      title: '提交网页表单',
+      risk: 'submit',
+      surfaces: ['palette'],
+      keywords: ['submit', 'form', '提交', '表单', '支付'],
+      run: (args) => apply('web.submit', args),
+    },
+    {
       id: 'web.reload',
       title: '刷新网页',
       risk: 'view',

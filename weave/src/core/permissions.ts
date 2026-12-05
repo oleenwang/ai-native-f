@@ -22,6 +22,9 @@ export const RISK_GROUP: Record<Risk, PermissionGroup> = {
   permanent_delete: 'files',
   system: 'external',
   external: 'external',
+  // Submitting a web form commits something to a remote system; it belongs with
+  // the money-and-irreversible group, not with ordinary file moves.
+  submit: 'submit',
   user_only: 'locked',
 }
 
