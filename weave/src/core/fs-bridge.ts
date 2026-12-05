@@ -59,6 +59,25 @@ declare global {
         }>
         click(paneId: string, index: number): Promise<{ ok: boolean; tag?: string; error?: string }>
         type(paneId: string, index: number, text: string): Promise<{ ok: boolean; tag?: string; error?: string }>
+        extract(
+          paneId: string,
+          spec: { root: string; fields: Record<string, { selector?: string; attr?: string }>; limit?: number },
+        ): Promise<{ ok: boolean; count?: number; rows?: Record<string, string | null>[]; error?: string }>
+        table(
+          paneId: string,
+          selector?: string,
+        ): Promise<{ ok: boolean; headers?: string[]; rows?: string[][]; rowCount?: number; error?: string }>
+        capture(
+          paneId: string,
+          format: 'html' | 'text',
+        ): Promise<{ ok: boolean; content?: string; error?: string }>
+        saveCapture(request: {
+          url?: string
+          name?: string
+          format?: string
+          content: string
+        }): Promise<{ ok: boolean; path?: string; bytes?: number; error?: string }>
+        outputRoot(): Promise<string>
       }
       fsWrite: {
         createFolder(dir: string, name: string): Promise<OpResult>

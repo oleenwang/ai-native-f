@@ -145,4 +145,58 @@ function listPanes() {
   return [...paneToGuest.keys()]
 }
 
-module.exports = { trackGuest, registerPane, unregisterPane, evaluate, navigate, state, listPanes, snapshot, click, typeInto }
+/** Structured extraction: repeated elements to records. */
+async function extract(paneId, spec) {
+  const { buildExtractScript } = require('./page-extract.cjs')
+  let script
+  try {
+    script = buildExtractScript(spec)
+  } catch (error) {
+    return { ok: false, error: error.message }
+  }
+  const result = await evaluate(paneId, script)
+  if (!result.ok) return result
+  return { ok: true, ...(result.value ?? {}) }
+}
+
+/** Table extraction: headers plus rows. */
+async function table(paneId, selector) {
+  const { buildTableScript } = require('./page-extract.cjs')
+  const result = await evaluate(paneId, buildTableScript(selector))
+  if (!result.ok) return result
+  const value = result.value ?? {}
+  if (value.ok === false) return { ok: false, error: value.error }
+  return { ok: true, ...value }
+}
+
+/** Raw page content for saving: html, text, or the current title/url. */
+async function capture(paneId, format) {
+  const kind = String(format ?? 'text')
+  if (kind === 'html') {
+    const result = await evaluate(paneId, 'document.documentElement.outerHTML')
+    return result.ok ? { ok: true, content: String(result.value ?? '') } : result
+  }
+  if (kind === 'text') {
+    const result = await evaluate(paneId, 'document.body ? document.body.innerText : ""')
+    return result.ok ? { ok: true, content: String(result.value ?? '') } : result
+  }
+  const contents = guestFor(paneId)
+  if (!contents) return { ok: false, error: '该窗格没有可驱动的网页' }
+  return { ok: false, error: `不支持的格式：${kind}` }
+}
+
+module.exports = {
+  trackGuest,
+  registerPane,
+  unregisterPane,
+  evaluate,
+  navigate,
+  state,
+  listPanes,
+  snapshot,
+  click,
+  typeInto,
+  extract,
+  table,
+  capture,
+}

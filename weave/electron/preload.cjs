@@ -54,5 +54,10 @@ contextBridge.exposeInMainWorld('weave', {
     snapshot: (paneId) => ipcRenderer.invoke('weave:browser:snapshot', paneId),
     click: (paneId, index) => ipcRenderer.invoke('weave:browser:click', paneId, index),
     type: (paneId, index, text) => ipcRenderer.invoke('weave:browser:type', paneId, index, text),
+    extract: (paneId, spec) => ipcRenderer.invoke('weave:browser:extract', paneId, spec),
+    table: (paneId, selector) => ipcRenderer.invoke('weave:browser:table', paneId, selector),
+    capture: (paneId, format) => ipcRenderer.invoke('weave:browser:capture', paneId, format),
+    saveCapture: (request) => ipcRenderer.invoke('weave:fs:saveCapture', request),
+    outputRoot: () => ipcRenderer.invoke('weave:fs:outputRoot'),
   },
 })

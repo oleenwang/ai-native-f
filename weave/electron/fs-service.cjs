@@ -227,6 +227,64 @@ async function readBinary(target, maxBytes = 12 * 1024 * 1024) {
   }
 }
 
+/* ---------------------------------------------------------------------------
+ * Capture output
+ *
+ * Saved pages and extracted data go to a fixed, discoverable folder rather than
+ * wherever the user happens to be browsing: `<Documents>/Weave/data/<host>/`.
+ * Keeping it predictable is what makes the "page became a file" idea usable.
+ * ------------------------------------------------------------------------- */
+
+function outputRoot() {
+  const { app } = require('electron')
+  return path.join(app.getPath('documents'), 'Weave', 'data')
+}
+
+/** Turn a URL into a safe folder name. */
+function hostFolder(url) {
+  try {
+    const host = new URL(url).hostname || 'unknown'
+    return host.replace(/[^a-z0-9.-]/gi, '_')
+  } catch {
+    return 'unknown'
+  }
+}
+
+function slugify(name, fallback = 'capture') {
+  const text = String(name ?? '')
+    .replace(/[\\/:*?"<>|]/g, '-')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '')
+    .slice(0, 80)
+  return text || fallback
+}
+
+/**
+ * Write a capture under the output root.
+ *
+ * @param {{ url?: string, name?: string, format?: string, content: string }} request
+ */
+async function saveCapture(request) {
+  const format = String(request?.format ?? 'txt').replace(/^\./, '')
+  const content = String(request?.content ?? '')
+  if (!content) return { ok: false, error: '内容为空，没有可保存的东西' }
+
+  const folder = path.join(outputRoot(), hostFolder(request?.url))
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+  const base = slugify(request?.name ?? 'capture')
+  const filename = `${base}-${stamp}.${format}`
+  const target = path.join(folder, filename)
+
+  try {
+    await fsp.mkdir(folder, { recursive: true })
+    await fsp.writeFile(target, content, 'utf8')
+    return { ok: true, path: target, bytes: Buffer.byteLength(content, 'utf8') }
+  } catch (error) {
+    return { ok: false, error: error.message }
+  }
+}
+
 module.exports = {
   defaultRoots,
   setRoots,
@@ -243,6 +301,8 @@ module.exports = {
   trashEntries,
   undoLast,
   undoDepth,
+  saveCapture,
+  outputRoot,
 }
 
 /* ---------------------------------------------------------------------------

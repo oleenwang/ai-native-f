@@ -401,6 +401,114 @@ async function main() {
         `#${clickable.target.i} <${clickable.target.tag}> "${clickable.target.text}"`,
       )
     }
+    // --- P2.6 + P2.7: structured extraction and saving -------------------
+    // A local fixture gives a table and repeated cards to extract from.
+    const FIXTURE_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>套餐页</title></head>
+      <body>
+        <h1>套餐</h1>
+        <table>
+          <thead><tr><th>名称</th><th>价格</th><th>流量</th></tr></thead>
+          <tbody>
+            <tr><td>基础版</td><td>29</td><td>50GB</td></tr>
+            <tr><td>标准版</td><td>59</td><td>200GB</td></tr>
+            <tr><td>专业版</td><td>99</td><td>1TB</td></tr>
+          </tbody>
+        </table>
+        <div class="card"><span class="title">卡片A</span><span class="price">11</span></div>
+        <div class="card"><span class="title">卡片B</span><span class="price">22</span></div>
+      </body></html>`
+
+    const fixtureServer = http.createServer((request, response) => {
+      if ((request.url ?? '').startsWith('/plans')) {
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        response.end(FIXTURE_HTML)
+      } else {
+        response.writeHead(404).end('not found')
+      }
+    })
+    await new Promise((resolve) => fixtureServer.listen(0, '127.0.0.1', resolve))
+    const fixturePort = fixtureServer.address().port
+    const fixtureUrl = `http://127.0.0.1:${fixturePort}/plans`
+
+    try {
+      const extracted = await page.evaluate(async (url) => {
+        const panes = await window.weave.browser.listPanes()
+        const paneId = panes[0]
+        if (!paneId) return { error: 'no pane' }
+
+        await window.weave.browser.navigate(paneId, url)
+        await new Promise((resolve) => setTimeout(resolve, 1600))
+
+        const table = await window.weave.browser.table(paneId)
+        const cards = await window.weave.browser.extract(paneId, {
+          root: '.card',
+          fields: { title: { selector: '.title' }, price: { selector: '.price' } },
+        })
+        const root = await window.weave.browser.outputRoot()
+        return { paneId, table, cards, root }
+      }, fixtureUrl)
+
+      check(
+        'table extraction reads headers and rows',
+        extracted.table?.ok === true &&
+          extracted.table.headers?.length === 3 &&
+          extracted.table.rows?.length === 3,
+        `headers=${JSON.stringify(extracted.table?.headers)} rows=${extracted.table?.rows?.length}`,
+      )
+      check(
+        'table cell values are correct',
+        extracted.table?.rows?.[0]?.[0] === '基础版' && extracted.table?.rows?.[2]?.[1] === '99',
+        JSON.stringify(extracted.table?.rows?.[0]),
+      )
+      check(
+        'record extraction reads repeated elements',
+        extracted.cards?.ok === true &&
+          extracted.cards.count === 2 &&
+          extracted.cards.rows?.[0]?.title === '卡片A' &&
+          extracted.cards.rows?.[1]?.price === '22',
+        JSON.stringify(extracted.cards?.rows),
+      )
+
+      // Save the extracted table as CSV through the same pipeline the UI uses.
+      const saved = await page.evaluate(async (payload) => {
+        const { table } = payload
+        const header = table.headers ?? []
+        const escape = (value) => {
+          const text = value == null ? '' : String(value)
+          return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+        }
+        const csv =
+          [header.map(escape).join(',')]
+            .concat((table.rows ?? []).map((row) => row.map(escape).join(',')))
+            .join('\n') + '\n'
+        return window.weave.browser.saveCapture({
+          url: 'http://fixture.local/plans',
+          name: '套餐数据',
+          format: 'csv',
+          content: csv,
+        })
+      }, { table: extracted.table })
+
+      check('save writes the capture to disk', saved.ok === true, saved.path ?? saved.error ?? '')
+      check(
+        'saved file lands under the output root',
+        typeof saved.path === 'string' && saved.path.includes('Weave') && saved.path.endsWith('.csv'),
+        saved.path ?? '',
+      )
+      if (saved.ok && saved.path) {
+        const onDisk = fs.readFileSync(saved.path, 'utf8')
+        check(
+          'saved CSV contains the extracted rows',
+          onDisk.includes('基础版') && onDisk.split('\n').length >= 4,
+          `${onDisk.split('\n').length} lines`,
+        )
+        fs.rmSync(saved.path, { force: true })
+      }
+      recordMetric('capture output root', extracted.root ?? 'unknown')
+    } finally {
+      await new Promise((resolve) => fixtureServer.close(resolve))
+    }
+
     // Mutate the durable slice, let the debounce land, reload, then check it
     // came back. A reload is a real remount; it exercises the same path as a
     // restart for renderer state.

@@ -166,6 +166,13 @@ app.whenReady().then(() => {
   ipcMain.handle('weave:browser:snapshot', (_e, paneId) => browserDriver.snapshot(paneId))
   ipcMain.handle('weave:browser:click', (_e, paneId, index) => browserDriver.click(paneId, index))
   ipcMain.handle('weave:browser:type', (_e, paneId, index, text) => browserDriver.typeInto(paneId, index, text))
+  ipcMain.handle('weave:browser:extract', (_e, paneId, spec) => browserDriver.extract(paneId, spec))
+  ipcMain.handle('weave:browser:table', (_e, paneId, selector) => browserDriver.table(paneId, selector))
+  ipcMain.handle('weave:browser:capture', (_e, paneId, format) => browserDriver.capture(paneId, format))
+
+  // Saving a capture writes under <Documents>/Weave/data/<host>/.
+  ipcMain.handle('weave:fs:saveCapture', (_e, request) => fsService.saveCapture(request))
+  ipcMain.handle('weave:fs:outputRoot', () => fsService.outputRoot())
 
   createWindow()
 
