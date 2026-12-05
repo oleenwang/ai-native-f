@@ -76,8 +76,9 @@
   - 验收：Playwright 带 cookie 访问需要登录的页面成功
 - [x] **P0.5** 版本控制落地（**硬阻塞**）✅ 2026-12-05（本地完成，远端待建）
   - 本机无 git → 下载便携版 MinGit 2.56.1 到 `.tools/mingit/`（GitHub CDN 不可达，走 npmmirror 镜像）
-  - 仓库根 = 工作区根，白名单式 `.gitignore` 只纳入 `weave/` + `specs/weave-*.md` + 根 README
-  - 首提交：59 个文件，`node_modules`/`.tools`/`dist` 已排除
+  - **项目根：`D:\work\ai-native-f`**（C 盘仅剩 31.7 GB，已从 C 盘迁出）
+  - 白名单式 `.gitignore` 只纳入 `weave/` + `specs/weave-*.md` + 根 README
+  - 提交身份 `oleenwang <oleenwang@users.noreply.github.com>`
   - **未完成**：GitHub 远端 `ai-native-f` 尚未创建（Token 失效，见 R10）
 - [x] **P0.6** 自动化验收基线 ✅ 2026-12-05
   - `tools/check.mjs` 一条命令：构建 → 起临时服务 → 跑 verify → 关服务 → 返回退出码

@@ -62,19 +62,21 @@ node tools/serve.mjs     # http://127.0.0.1:5184/
 
 ## 开发环境备忘
 
+项目位于 **`D:\work\ai-native-f`**（C 盘空间紧张，不要放回 C 盘）。
+
 这台机器原本没有 git。仓库用便携版 MinGit 管理，**未加入 PATH**：
 
 ```
-.tools/mingit/cmd/git.exe
+D:\work\ai-native-f\.tools\mingit\cmd\git.exe
 ```
 
-建议加入 PATH 或建别名：
+建议加入 PATH：
 
 ```powershell
-$env:PATH = "C:\Users\oleen\Documents\deepseek-harness\default-workspace\.tools\mingit\cmd;$env:PATH"
+$env:PATH = "D:\work\ai-native-f\.tools\mingit\cmd;$env:PATH"
 ```
 
-同样地，这台机器没有 npm / pnpm 可用，依赖安装走 `weave/tools/install-deps.mjs`（直连 registry 解 tarball）。
+同样地，这台机器没有 npm / pnpm 可用，依赖安装走 `weave/tools/install-deps.mjs`（直连 registry 解 tarball，GitHub CDN 不可达时走 npmmirror 镜像）。
 
 ### 提交身份
 
