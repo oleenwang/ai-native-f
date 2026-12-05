@@ -49,8 +49,21 @@ const result = spawnSync(
   { cwd: REPO_ROOT, stdio: 'inherit' },
 )
 
-if (result.status !== 0) {
-  console.error('\n推送失败。常见原因：token 过期或被撤销、仓库不存在、没有 repo 权限。')
-  process.exit(result.status ?? 1)
+if (result.status === 0) {
+  console.log(`\n已推送 ${branch} → origin（git 协议）`)
+  process.exit(0)
 }
-console.log(`\n已推送 ${branch} → origin`)
+
+// git-over-HTTPS is unreliable on some networks (connection reset / cannot
+// reach port 443) even when ordinary HTTPS works. Fall back to the REST API,
+// which moves the same objects without the git wire protocol.
+console.error('\ngit 推送失败，改用 GitHub REST API 重试…')
+const fallback = spawnSync(process.execPath, [path.join(import.meta.dirname, 'push-api.mjs')], {
+  cwd: REPO_ROOT,
+  stdio: 'inherit',
+  env: process.env,
+})
+if (fallback.status === 0) process.exit(0)
+
+console.error('\n两条通道都失败了。常见原因：token 过期或被撤销、仓库不存在、没有 repo 权限。')
+process.exit(fallback.status ?? 1)

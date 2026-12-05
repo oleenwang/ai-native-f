@@ -1,0 +1,222 @@
+// Push commits through the GitHub REST API instead of the git protocol.
+//
+// Why this exists: on some networks the git-over-HTTPS transport gets reset or
+// cannot open port 443 reliably, while plain HTTPS requests from Node succeed.
+// The REST API moves the same objects (blobs → tree → commit → ref) without
+// speaking the git wire protocol, so it still lands the work.
+//
+//   node weave/tools/push-api.mjs
+//
+// Reads GITHUB_TOKEN from .env. Uses the local repo as the source of truth and
+// pushes the delta between origin/main and HEAD.
+
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { loadEnv, REPO_ROOT } from './env.mjs'
+
+const env = loadEnv()
+const token = process.env.GITHUB_TOKEN
+if (!token) {
+  console.error(`GITHUB_TOKEN 为空。填进 ${env.file}`)
+  process.exit(1)
+}
+
+const gitExe = process.env.WEAVE_GIT ?? path.join(REPO_ROOT, '.tools', 'mingit', 'cmd', 'git.exe')
+const API = 'https://api.github.com'
+
+function git(args, options = {}) {
+  return execFileSync(gitExe, args, { cwd: REPO_ROOT, encoding: 'utf8', ...options }).trim()
+}
+
+async function api(pathname, options = {}) {
+  const response = await fetch(`${API}${pathname}`, {
+    ...options,
+    headers: {
+      authorization: `Bearer ${token}`,
+      accept: 'application/vnd.github+json',
+      'x-github-api-version': '2022-11-28',
+      'user-agent': 'weave-push-api',
+      ...(options.body ? { 'content-type': 'application/json' } : {}),
+    },
+  })
+  const text = await response.text()
+  let body
+  try {
+    body = text ? JSON.parse(text) : null
+  } catch {
+    body = text
+  }
+  if (!response.ok) {
+    throw new Error(`${options.method ?? 'GET'} ${pathname} -> ${response.status} ${JSON.stringify(body)?.slice(0, 300)}`)
+  }
+  return body
+}
+
+function splitRepo() {
+  let remote
+  try {
+    remote = git(['remote', 'get-url', 'origin'])
+  } catch {
+    throw new Error('没有 origin 远端')
+  }
+  const match = /github\.com[/:]([^/]+)\/([^/.]+?)(?:\.git)?$/.exec(remote)
+  if (!match) throw new Error(`无法从 origin 解析 owner/repo：${remote}`)
+  return { owner: match[1], repo: match[2] }
+}
+
+async function main() {
+  const { owner, repo } = splitRepo()
+  console.log(`repo: ${owner}/${repo}`)
+
+  const branch = git(['branch', '--show-current']) || 'main'
+  const headSha = git(['rev-parse', 'HEAD'])
+
+  // Where the remote currently points.
+  let baseSha
+  try {
+    baseSha = (await api(`/repos/${owner}/${repo}/git/ref/heads/${branch}`)).object.sha
+  } catch (error) {
+    if (!/404/.test(error.message)) throw error
+    baseSha = null
+  }
+
+  if (baseSha === headSha) {
+    console.log('远端已是最新，无需推送')
+    return
+  }
+
+  // Files that differ between the remote base and HEAD.
+  //
+  // Fast path: a normal `git diff` delta, but only when the base commit exists
+  // locally. After a previous API push the base was created server-side and is
+  // absent here, so fall back to uploading the whole tracked file set. GitHub
+  // dedups identical blobs by SHA, so the full path is safe and idempotent —
+  // it just costs one request per file.
+  const range = baseSha ? `${baseSha}..${headSha}` : headSha
+  let nameStatus = []
+  let baseKnownLocally = false
+  if (baseSha) {
+    try {
+      git(['cat-file', '-e', `${baseSha}^{commit}`])
+      baseKnownLocally = true
+      nameStatus = git(['diff', '--name-status', range]).split('\n').filter(Boolean)
+    } catch {
+      baseKnownLocally = false
+    }
+  } else {
+    nameStatus = git(['diff', '--name-status', '--root', headSha]).split('\n').filter(Boolean)
+  }
+
+  let fullUpload = !baseKnownLocally && Boolean(baseSha)
+  if (fullUpload) {
+    const tracked = git(['ls-files']).split('\n').filter(Boolean)
+    console.log(`远端基线不在本地，改为整树上传 ${tracked.length} 个文件`)
+    nameStatus = tracked.map((filePath) => `M\t${filePath}`)
+  } else {
+    console.log(`变更 ${nameStatus.length} 个文件`)
+  }
+
+  if (!nameStatus.length) {
+    console.log('没有文件差异')
+    return
+  }
+
+  // Resolve the base tree so the delta path is a delta, not a full re-upload.
+  let baseTree
+  if (baseSha && baseKnownLocally) {
+    const baseCommit = await api(`/repos/${owner}/${repo}/git/commits/${baseSha}`)
+    baseTree = baseCommit.tree.sha
+  }
+
+  const entries = []
+  for (const line of nameStatus) {
+    const [status, ...rest] = line.split('\t')
+    const filePath = rest.join('\t')
+    const absolute = path.join(REPO_ROOT, filePath)
+
+    if (status === 'D') {
+      entries.push({ path: filePath, mode: '100644', type: 'blob', sha: null })
+      continue
+    }
+
+    // Renames come as R100 old new: treat as delete + add.
+    if (status.startsWith('R')) {
+      const [from, to] = rest
+      entries.push({ path: from, mode: '100644', type: 'blob', sha: null })
+      const content = fs.readFileSync(path.join(REPO_ROOT, to))
+      const blob = await api(`/repos/${owner}/${repo}/git/blobs`, {
+        method: 'POST',
+        body: JSON.stringify({ content: content.toString('base64'), encoding: 'base64' }),
+      })
+      entries.push({ path: to, mode: '100644', type: 'blob', sha: blob.sha })
+      continue
+    }
+
+    if (!fs.existsSync(absolute)) continue
+    const content = fs.readFileSync(absolute)
+    const blob = await api(`/repos/${owner}/${repo}/git/blobs`, {
+      method: 'POST',
+      body: JSON.stringify({ content: content.toString('base64'), encoding: 'base64' }),
+    })
+    entries.push({ path: filePath, mode: '100644', type: 'blob', sha: blob.sha })
+    // A full upload is quiet; a delta is worth listing.
+    if (!fullUpload) console.log(`  ${status} ${filePath}`)
+  }
+  if (fullUpload) console.log(`  已上传 ${entries.length} 个 blob`)
+
+  const tree = await api(`/repos/${owner}/${repo}/git/trees`, {
+    method: 'POST',
+    body: JSON.stringify({ ...(baseTree ? { base_tree: baseTree } : {}), tree: entries }),
+  })
+  console.log(`tree: ${tree.sha}`)
+
+  // Compose the message from the local commits being pushed. When the remote
+  // base is unknown locally there is no usable range, so use the newest commit.
+  let message
+  try {
+    message =
+      baseSha && baseKnownLocally
+        ? git(['log', '--format=%s%n%n%b', range])
+        : git(['log', '-1', '--format=%s%n%n%b', headSha])
+  } catch {
+    message = ''
+  }
+  message = (message || 'Update from Weave').slice(0, 60000)
+
+  const commit = await api(`/repos/${owner}/${repo}/git/commits`, {
+    method: 'POST',
+    body: JSON.stringify({
+      message,
+      tree: tree.sha,
+      ...(baseSha ? { parents: [baseSha] } : {}),
+    }),
+  })
+  console.log(`commit: ${commit.sha.slice(0, 7)}`)
+
+  if (baseSha) {
+    await api(`/repos/${owner}/${repo}/git/refs/heads/${branch}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ sha: commit.sha, force: false }),
+    })
+  } else {
+    await api(`/repos/${owner}/${repo}/git/refs`, {
+      method: 'POST',
+      body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: commit.sha }),
+    })
+  }
+
+  // Keep the local remote-tracking ref honest so status stops saying "ahead".
+  try {
+    git(['update-ref', `refs/remotes/origin/${branch}`, commit.sha])
+  } catch {
+    /* best effort */
+  }
+
+  console.log(`\n已通过 API 推送 ${branch} -> ${commit.sha.slice(0, 7)}`)
+}
+
+main().catch((error) => {
+  console.error('FAILED: ' + error.message)
+  process.exit(1)
+})
