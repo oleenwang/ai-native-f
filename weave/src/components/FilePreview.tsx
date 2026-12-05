@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { readMockFile, urlFromShortcut, type MockFileContent } from '../mock/content'
 import { isElectron, readImageDataUrl, readTextFile } from '../core/fs-bridge'
+import MediaPreview from './previews/MediaPreview'
+import { mediaKindFor, type MediaKind } from './previews/media-kinds'
 
 /**
  * File preview.
@@ -10,6 +12,11 @@ import { isElectron, readImageDataUrl, readTextFile } from '../core/fs-bridge'
  *
  * When a real `path` is supplied and the app runs in Electron, content comes
  * from disk instead of the mock table and the same renderers are reused.
+ *
+ * Three formats are not read into the page at all: PDF, archives and video. For
+ * those the main process returns metadata only, so `MediaPreview` takes over and
+ * the file is opened through the OS instead of being loaded as a document or a
+ * media source (which the CSP forbids, and which would expose local paths).
  */
 
 interface Props {
@@ -37,12 +44,21 @@ function kindFor(name: string): MockFileContent['kind'] {
 
 export default function FilePreview({ name, path, onOpenWeb, compact = false }: Props) {
   const useDisk = Boolean(path) && isElectron()
+  const mediaKind: MediaKind | null = useDisk && path ? mediaKindFor(name) : null
   const [disk, setDisk] = useState<{ loading: boolean; content?: MockFileContent; error?: string }>({
-    loading: useDisk,
+    loading: useDisk && mediaKind === null,
   })
 
   useEffect(() => {
     if (!useDisk || !path) return
+
+    // PDF / archives / video are measured by the main process and rendered by
+    // their own cards; nothing is read into this component.
+    if (mediaKind) {
+      setDisk({ loading: false, content: { kind: 'binary' } })
+      return
+    }
+
     let cancelled = false
     setDisk({ loading: true })
     const kind = kindFor(name)
@@ -77,11 +93,14 @@ export default function FilePreview({ name, path, onOpenWeb, compact = false }: 
     return () => {
       cancelled = true
     }
-  }, [name, path, useDisk])
+  }, [mediaKind, name, path, useDisk])
 
   const mockContent = useMemo(() => readMockFile(name), [name])
 
   if (useDisk) {
+    if (mediaKind && path) {
+      return <MediaPreview kind={mediaKind} path={path} compact={compact} />
+    }
     if (disk.loading) return <div className="preview__empty">正在读取…</div>
     if (disk.error) return <div className="preview__empty">{disk.error}</div>
     return (

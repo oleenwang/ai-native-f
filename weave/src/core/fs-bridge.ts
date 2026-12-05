@@ -24,11 +24,27 @@ interface WeaveFsBridge {
   imageInfo(path: string): Promise<ImageInfo>
 }
 
+/**
+ * The non-image preview channels: PDF, archives and video.
+ *
+ * Metadata only. The renderer never receives bytes or a `file://` URL for these
+ * formats — the document CSP forbids local sources, and handing one to the page
+ * would be a security escape hatch. Opening happens through `open()`, which asks
+ * the main process to hand the file to the OS.
+ */
+interface WeavePreviewBridge {
+  pdfInfo(path: string): Promise<PdfInfo>
+  archiveList(path: string): Promise<ArchiveListing>
+  videoInfo(path: string): Promise<VideoInfo>
+  open(path: string): Promise<PreviewOpenResult>
+}
+
 declare global {
   interface Window {
     weave?: {
       runtime: { platform: string; isElectron: boolean; versions: Record<string, string> }
       fs: WeaveFsBridge
+      preview?: WeavePreviewBridge
       browser?: {
         registerPane(paneId: string, guestId: number): Promise<{ ok: boolean; error?: string }>
         unregisterPane(paneId: string): Promise<{ ok: boolean }>
@@ -195,6 +211,75 @@ export interface ImageInfo {
   error?: string
 }
 
+/**
+ * PDF metadata, read from the document's own structure.
+ *
+ * `pageCount` is counted from page objects (with the page tree's `/Count` as the
+ * fallback for compressed object streams); a document we cannot read reports
+ * `ok: false` with a reason rather than a guessed number.
+ */
+export interface PdfInfo {
+  ok: boolean
+  path?: string
+  size?: number
+  pageCount?: number | null
+  title?: string | null
+  author?: string | null
+  encrypted?: boolean
+  /** Machine-readable failure: not-a-pdf, pages-unknown, too-large, not-allowed… */
+  reason?: string
+  error?: string
+  cached?: boolean
+}
+
+/** One entry of a ZIP central directory. `size` is the uncompressed size. */
+export interface ArchiveEntry {
+  name: string
+  size: number
+  compressedSize: number
+  dir: boolean
+}
+
+/** A ZIP listing. `total` counts every entry, even ones not returned. */
+export interface ArchiveListing {
+  ok: boolean
+  path?: string
+  size?: number
+  format?: string
+  entries?: ArchiveEntry[]
+  total?: number
+  totalSize?: number
+  truncated?: boolean
+  encrypted?: boolean
+  reason?: string
+  error?: string
+  cached?: boolean
+}
+
+/** Duration and frame size from a video container header. */
+export interface VideoInfo {
+  ok: boolean
+  path?: string
+  size?: number
+  format?: string
+  durationMs?: number | null
+  width?: number | null
+  height?: number | null
+  reason?: string
+  error?: string
+  cached?: boolean
+}
+
+/** Result of asking the OS to open a file with its default application. */
+export interface PreviewOpenResult {
+  ok: boolean
+  path?: string
+  opened?: boolean
+  message?: string
+  reason?: string
+  error?: string
+}
+
 export function isElectron(): boolean {
   return Boolean(window.weave?.runtime?.isElectron && window.weave?.fs)
 }
@@ -276,6 +361,55 @@ export async function loadImageInfo(path: string): Promise<ImageInfo> {
     return { ok: false, reason: 'unavailable', error: '浏览器原型不读取图片元信息' }
   }
   return window.weave!.fs.imageInfo(path)
+}
+
+/* ---------------------------------------------------------------------------
+ * Non-image previews (PDF / archive / video)
+ *
+ * All three are metadata-only reads. A failure is a value with a `reason`, so a
+ * card can explain why it is degraded instead of rendering nothing — and the
+ * "open in the system application" affordance stays available even then.
+ * ------------------------------------------------------------------------- */
+
+const PREVIEW_UNAVAILABLE: PreviewOpenResult = {
+  ok: false,
+  reason: 'unavailable',
+  error: '浏览器原型不读取真实文件',
+}
+
+/** Page count and the document info dictionary of a PDF. */
+export async function loadPdfInfo(path: string): Promise<PdfInfo> {
+  if (!isElectron() || !window.weave?.preview) {
+    return { ok: false, reason: 'unavailable', error: '浏览器原型不读取 PDF 元信息' }
+  }
+  return window.weave.preview.pdfInfo(path)
+}
+
+/** Central-directory listing of a ZIP archive. */
+export async function loadArchiveListing(path: string): Promise<ArchiveListing> {
+  if (!isElectron() || !window.weave?.preview) {
+    return { ok: false, reason: 'unavailable', error: '浏览器原型不读取压缩包目录' }
+  }
+  return window.weave.preview.archiveList(path)
+}
+
+/** Duration and frame size from a video container header. */
+export async function loadVideoInfo(path: string): Promise<VideoInfo> {
+  if (!isElectron() || !window.weave?.preview) {
+    return { ok: false, reason: 'unavailable', error: '浏览器原型不读取视频元信息' }
+  }
+  return window.weave.preview.videoInfo(path)
+}
+
+/**
+ * Hand a file to the OS default application.
+ *
+ * This is the only way a preview can "open" a file: the page never loads local
+ * content itself. The main process re-validates the path first.
+ */
+export async function openInSystemApp(path: string): Promise<PreviewOpenResult> {
+  if (!isElectron() || !window.weave?.preview) return PREVIEW_UNAVAILABLE
+  return window.weave.preview.open(path)
 }
 
 /** Suggested starting folders for the navigation tree. */

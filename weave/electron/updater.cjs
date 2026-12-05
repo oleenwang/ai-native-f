@@ -124,14 +124,25 @@ function pickDownloadUrl(release) {
   return typeof release.html_url === 'string' && release.html_url ? release.html_url : null
 }
 
-function buildHeaders() {
+/**
+ * Build request headers.
+ *
+ * @param {string} [explicitToken] token supplied by the caller. The packaged app
+ *   has no useful environment, so a token read from settings has to be passed in
+ *   rather than picked up from `process.env`.
+ */
+function buildHeaders(explicitToken) {
   const headers = {
     Accept: 'application/vnd.github+json',
     'User-Agent': USER_AGENT,
     'X-GitHub-Api-Version': '2022-11-28',
   }
-  // 有 token 就用（限流额度高很多）；没有也能查，只是匿名额度小。
-  const token = process.env.WEAVE_GITHUB_TOKEN || process.env.GITHUB_TOKEN || process.env.GH_TOKEN
+  // 有 token 就用（私有仓库必需、限流额度也高很多）；没有也能查公开仓库。
+  const token =
+    explicitToken ||
+    process.env.WEAVE_GITHUB_TOKEN ||
+    process.env.GITHUB_TOKEN ||
+    process.env.GH_TOKEN
   if (token) headers.Authorization = `Bearer ${token}`
   return headers
 }
@@ -217,7 +228,7 @@ async function checkForUpdate(options = {}) {
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   let response
   try {
-    response = await fetchImpl(url, { headers: buildHeaders(), signal: controller.signal })
+    response = await fetchImpl(url, { headers: buildHeaders(options.token), signal: controller.signal })
   } catch (error) {
     const aborted = controller.signal.aborted || (error && error.name === 'AbortError')
     return failure(

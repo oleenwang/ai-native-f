@@ -34,6 +34,19 @@ contextBridge.exposeInMainWorld('weave', {
     imageInfo: (path) => ipcRenderer.invoke('weave:fs:imageInfo', path),
   },
 
+  /**
+   * Previews for formats that are not images or plain text: PDF, archives and
+   * video. The main process returns metadata only — no bytes, no `file://` URL —
+   * and `open` hands the file to the system application instead of letting the
+   * page load it.
+   */
+  preview: {
+    pdfInfo: (path) => ipcRenderer.invoke('weave:preview:pdf', path),
+    archiveList: (path) => ipcRenderer.invoke('weave:preview:archive', path),
+    videoInfo: (path) => ipcRenderer.invoke('weave:preview:video', path),
+    open: (path) => ipcRenderer.invoke('weave:preview:open', path),
+  },
+
   /** Mutating filesystem operations. The main process re-validates every path. */
   fsWrite: {
     createFolder: (dir, name) => ipcRenderer.invoke('weave:fs:createFolder', dir, name),

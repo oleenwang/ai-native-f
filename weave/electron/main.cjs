@@ -22,6 +22,7 @@ const mcpBridge = require('./mcp-bridge.cjs')
 const pluginHost = require('./plugin-host.cjs')
 const searchService = require('./search-service.cjs')
 const thumbnailService = require('./thumbnail.cjs')
+const previewExtra = require('./preview-extra.cjs')
 const { applySecurity } = require('./security.cjs')
 
 const isDev = process.env.WEAVE_DEV === '1'
@@ -288,6 +289,18 @@ app.whenReady().then(() => {
   // re-check the allowlist inside the thumbnail service.
   ipcMain.handle('weave:fs:thumbnail', (_e, target, maxSize) => thumbnailService.thumbnail(target, maxSize))
   ipcMain.handle('weave:fs:imageInfo', (_e, target) => thumbnailService.imageMetadata(target))
+
+  /* PDF / archive / video previews.
+   *
+   * These return metadata only — never bytes and never a `file://` URL — so a
+   * local path can never end up as an `src` in the renderer (the document CSP
+   * forbids it, and building such a URL would be a security escape hatch).
+   * "Open it properly" means handing the file to the OS, and `openPath` re-checks
+   * the allowlist before it does. */
+  ipcMain.handle('weave:preview:pdf', (_e, target) => previewExtra.pdfInfo(target))
+  ipcMain.handle('weave:preview:archive', (_e, target) => previewExtra.archiveList(target))
+  ipcMain.handle('weave:preview:video', (_e, target) => previewExtra.videoInfo(target))
+  ipcMain.handle('weave:preview:open', (_e, target) => previewExtra.openPath(target))
 
   // File search streams hits back as events so results appear while walking.
   ipcMain.handle('weave:fs:search', (event, request) => {

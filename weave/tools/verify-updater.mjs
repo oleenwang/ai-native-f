@@ -337,6 +337,60 @@ if (real && real.ok === true) {
   console.log(`\n真实网络结果: 查不到（可接受）-- ${real.error}`)
 }
 
+// --- 真实网络：带 token（私有仓库的成功路径）------------------------------
+// 仓库是私有的，未认证请求一律 404，所以上面那项只能断言"不抛 + 错误可读"。
+// 这里再用 .env 里的 token 走一遍成功路径，证明 release 真的能被读到。
+// 没有 .env 或没有 token 时跳过，不让离线环境因此变红。
+
+let token = process.env.GITHUB_TOKEN ?? ''
+if (!token) {
+  try {
+    const envPath = new URL('../../.env', import.meta.url)
+    const raw = fs.readFileSync(envPath, 'utf8')
+    const match = raw.match(/^GITHUB_TOKEN=(.+)$/m)
+    if (match) token = match[1].trim()
+  } catch {
+    /* 没有 .env 就用匿名，走上面的分支 */
+  }
+}
+
+if (token) {
+  const authedStartedAt = Date.now()
+  let authed = null
+  let authedThrew = null
+  try {
+    authed = await updater.checkForUpdate({
+      owner: 'oleenwang',
+      repo: 'ai-native-f',
+      currentVersion: '0.2.0',
+      token,
+      timeoutMs: 8000,
+    })
+  } catch (error) {
+    authedThrew = error
+  }
+  const authedElapsed = Date.now() - authedStartedAt
+
+  check(
+    '带 token：能读到私有仓库的 release',
+    authedThrew === null && authed?.ok === true && typeof authed.latest === 'string',
+    authedThrew ? String(authedThrew.message ?? authedThrew) : JSON.stringify(authed)?.slice(0, 160),
+  )
+  check(
+    '带 token：同版本时 hasUpdate 为 false',
+    authed?.ok === true && authed.hasUpdate === false,
+    `current=${authed?.current} latest=${authed?.latest} hasUpdate=${authed?.hasUpdate}`,
+  )
+  if (authed?.ok) {
+    console.log(
+      `\n带 token 结果: latest=${authed.latest} hasUpdate=${authed.hasUpdate} name=${JSON.stringify(authed.name)} (${authedElapsed}ms)`,
+    )
+  }
+} else {
+  console.log('\n跳过「带 token」项：没有 GITHUB_TOKEN（.env 里也没有）')
+}
+
+
 // --- 汇总 --------------------------------------------------------------
 
 const passed = results.filter((result) => result.ok).length
