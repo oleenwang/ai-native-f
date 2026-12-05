@@ -59,5 +59,13 @@ contextBridge.exposeInMainWorld('weave', {
     capture: (paneId, format) => ipcRenderer.invoke('weave:browser:capture', paneId, format),
     saveCapture: (request) => ipcRenderer.invoke('weave:fs:saveCapture', request),
     outputRoot: () => ipcRenderer.invoke('weave:fs:outputRoot'),
+    challenge: (paneId) => ipcRenderer.invoke('weave:browser:challenge', paneId),
+  },
+
+  /** Domain allow/deny and rate limiting for agent-driven navigation. */
+  policy: {
+    get: () => ipcRenderer.invoke('weave:policy:get'),
+    set: (next) => ipcRenderer.invoke('weave:policy:set', next),
+    check: (url) => ipcRenderer.invoke('weave:policy:check', url),
   },
 })

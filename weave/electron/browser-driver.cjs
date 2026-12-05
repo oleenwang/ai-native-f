@@ -65,13 +65,15 @@ async function evaluate(paneId, expression) {
   }
 }
 
-/** Navigate the guest to a URL. */
+/** Navigate the guest to a URL, subject to the domain policy. */
 async function navigate(paneId, url) {
   const contents = guestFor(paneId)
   if (!contents) return { ok: false, error: '该窗格没有可驱动的网页' }
-  if (!/^https?:\/\//i.test(String(url ?? ''))) {
-    return { ok: false, error: '只允许 http(s) 地址' }
-  }
+
+  const policy = require('./domain-policy.cjs')
+  const verdict = policy.check(url)
+  if (!verdict.ok) return { ok: false, error: verdict.error, code: verdict.code, host: verdict.host }
+
   try {
     // A superseded navigation rejects with ERR_ABORTED; that is expected.
     await contents.loadURL(url).catch(() => {})
@@ -185,6 +187,12 @@ async function capture(paneId, format) {
   return { ok: false, error: `不支持的格式：${kind}` }
 }
 
+/** Detect an anti-bot challenge so the caller can ask the user to take over. */
+async function challenge(paneId) {
+  const { detect } = require('./page-challenge.cjs')
+  return detect({ evaluate }, paneId)
+}
+
 module.exports = {
   trackGuest,
   registerPane,
@@ -199,4 +207,5 @@ module.exports = {
   extract,
   table,
   capture,
+  challenge,
 }

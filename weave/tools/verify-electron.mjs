@@ -401,6 +401,135 @@ async function main() {
         `#${clickable.target.i} <${clickable.target.tag}> "${clickable.target.text}"`,
       )
     }
+    // --- P2.8: domain policy and rate limiting ---------------------------
+    const policyChecks = await page.evaluate(async () => {
+      const out = {}
+
+      // Loopback is always allowed so local fixtures and dev keep working.
+      out.loopback = await window.weave.policy.check('http://127.0.0.1:9/x')
+      out.badScheme = await window.weave.policy.check('file:///etc/passwd')
+
+      // Deny list wins over everything except loopback.
+      await window.weave.policy.set({ deny: ['blocked.example'], allow: [], limit: { max: 100, windowMs: 60000 } })
+      out.denied = await window.weave.policy.check('https://blocked.example/page')
+      out.allowedAfterDeny = await window.weave.policy.check('https://open.example/page')
+
+      // A non-empty allow list is exclusive.
+      await window.weave.policy.set({ allow: ['only.example'], deny: [] })
+      out.notOnAllowList = await window.weave.policy.check('https://other.example/page')
+      out.onAllowList = await window.weave.policy.check('https://only.example/page')
+
+      // Rate window: the third navigation inside a 2-request window is refused.
+      await window.weave.policy.set({ allow: [], deny: [], limit: { max: 2, windowMs: 60000 } })
+      out.rate1 = await window.weave.policy.check('https://ratelimited.example/a')
+      out.rate2 = await window.weave.policy.check('https://ratelimited.example/b')
+      out.rate3 = await window.weave.policy.check('https://ratelimited.example/c')
+
+      // Restore defaults so later checks are unaffected.
+      await window.weave.policy.set({ allow: [], deny: [], limit: { max: 100, windowMs: 60000 } })
+      return out
+    })
+
+    check('loopback navigation is always allowed', policyChecks.loopback?.ok === true, policyChecks.loopback?.host ?? '')
+    check('non-http schemes are refused', policyChecks.badScheme?.ok === false, policyChecks.badScheme?.code ?? '')
+    check('deny list blocks a domain', policyChecks.denied?.ok === false, policyChecks.denied?.error ?? '')
+    check('deny list leaves other domains alone', policyChecks.allowedAfterDeny?.ok === true)
+    check('a non-empty allow list is exclusive', policyChecks.notOnAllowList?.ok === false, policyChecks.notOnAllowList?.error ?? '')
+    check('allow-listed domain passes', policyChecks.onAllowList?.ok === true)
+    check(
+      'rate limit refuses the request over the window',
+      policyChecks.rate1?.ok === true && policyChecks.rate2?.ok === true && policyChecks.rate3?.ok === false,
+      policyChecks.rate3?.error ?? '',
+    )
+
+    // The driver must enforce the same policy, not just the standalone check.
+    const driverBlocked = await page.evaluate(async () => {
+      await window.weave.policy.set({ deny: ['127.0.0.1'], allow: [], limit: { max: 100, windowMs: 60000 } })
+      const panes = await window.weave.browser.listPanes()
+      // Loopback bypasses the deny list by design, so use a public host instead.
+      await window.weave.policy.set({ deny: ['blocked-by-driver.example'], allow: [], limit: { max: 100, windowMs: 60000 } })
+      const denied = await window.weave.browser.navigate(panes[0], 'https://blocked-by-driver.example/x')
+      await window.weave.policy.set({ allow: [], deny: [], limit: { max: 100, windowMs: 60000 } })
+      return denied
+    })
+    check(
+      'the driver enforces the domain policy',
+      driverBlocked?.ok === false && driverBlocked?.code === 'denied',
+      driverBlocked?.error ?? '',
+    )
+
+    // --- P2.4: challenge detection and clearance persistence -------------
+    // A page that looks like a Cloudflare interstitial must be reported as a
+    // challenge rather than parsed as data.
+    const CHALLENGE_HTML = `<!doctype html><html><head><meta charset="utf-8">
+      <title>Just a moment...</title></head><body>
+      <div id="cf-challenge-running">Checking your browser before accessing</div>
+      <form id="challenge-form" action="/cdn-cgi/l/chk_jschl"></form>
+      </body></html>`
+    const PLAIN_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>普通页面</title></head>
+      <body><h1>正常内容</h1><p>没有验证。</p></body></html>`
+
+    const challengeServer = http.createServer((request, response) => {
+      const url = request.url ?? ''
+      if (url.startsWith('/challenge')) {
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        response.end(CHALLENGE_HTML)
+      } else if (url.startsWith('/setcookie')) {
+        response.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'set-cookie': 'weave_persist=kept; Path=/; Max-Age=86400',
+        })
+        response.end(PLAIN_HTML)
+      } else {
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        response.end(PLAIN_HTML)
+      }
+    })
+    await new Promise((resolve) => challengeServer.listen(0, '127.0.0.1', resolve))
+    const challengePort = challengeServer.address().port
+    const challengeBase = `http://127.0.0.1:${challengePort}`
+
+    try {
+      const challengeResult = await page.evaluate(async (base) => {
+        const panes = await window.weave.browser.listPanes()
+        const paneId = panes[0]
+
+        await window.weave.browser.navigate(paneId, `${base}/challenge`)
+        await new Promise((resolve) => setTimeout(resolve, 1400))
+        const onChallenge = await window.weave.browser.challenge(paneId)
+
+        await window.weave.browser.navigate(paneId, `${base}/plain`)
+        await new Promise((resolve) => setTimeout(resolve, 1400))
+        const onPlain = await window.weave.browser.challenge(paneId)
+
+        // A cookie set by the site must survive inside the persistent partition.
+        await window.weave.browser.navigate(paneId, `${base}/setcookie`)
+        await new Promise((resolve) => setTimeout(resolve, 1400))
+        const cookie = await window.weave.browser.evaluate(paneId, 'document.cookie')
+
+        return { onChallenge, onPlain, cookie: cookie.value }
+      }, challengeBase)
+
+      check(
+        'a challenge page is detected as a challenge',
+        challengeResult.onChallenge?.challenge === true,
+        `kind=${challengeResult.onChallenge?.kind} title="${challengeResult.onChallenge?.title}"`,
+      )
+      check(
+        'detection explains what the user should do',
+        typeof challengeResult.onChallenge?.hint === 'string' && challengeResult.onChallenge.hint.length > 0,
+        challengeResult.onChallenge?.hint ?? '',
+      )
+      check('a normal page is not flagged', challengeResult.onPlain?.challenge === false)
+      check(
+        'cookies from a site persist in the pane partition',
+        typeof challengeResult.cookie === 'string' && challengeResult.cookie.includes('weave_persist=kept'),
+        String(challengeResult.cookie).slice(0, 60),
+      )
+    } finally {
+      await new Promise((resolve) => challengeServer.close(resolve))
+    }
+
     // --- P2.6 + P2.7: structured extraction and saving -------------------
     // A local fixture gives a table and repeated cards to extract from.
     const FIXTURE_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>套餐页</title></head>

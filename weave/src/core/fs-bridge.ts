@@ -78,6 +78,24 @@ declare global {
           content: string
         }): Promise<{ ok: boolean; path?: string; bytes?: number; error?: string }>
         outputRoot(): Promise<string>
+        challenge(paneId: string): Promise<{
+          ok: boolean
+          challenge?: boolean
+          kind?: string
+          title?: string
+          hasPasswordField?: boolean
+          hint?: string
+          error?: string
+        }>
+      }
+      policy?: {
+        get(): Promise<{ allow: string[]; deny: string[]; limit: { max: number; windowMs: number } }>
+        set(next: {
+          allow?: string[]
+          deny?: string[]
+          limit?: { max: number; windowMs: number }
+        }): Promise<{ allow: string[]; deny: string[]; limit: { max: number; windowMs: number } }>
+        check(url: string): Promise<{ ok: boolean; host?: string; code?: string; error?: string }>
       }
       fsWrite: {
         createFolder(dir: string, name: string): Promise<OpResult>

@@ -169,6 +169,13 @@ app.whenReady().then(() => {
   ipcMain.handle('weave:browser:extract', (_e, paneId, spec) => browserDriver.extract(paneId, spec))
   ipcMain.handle('weave:browser:table', (_e, paneId, selector) => browserDriver.table(paneId, selector))
   ipcMain.handle('weave:browser:capture', (_e, paneId, format) => browserDriver.capture(paneId, format))
+  ipcMain.handle('weave:browser:challenge', (_e, paneId) => browserDriver.challenge(paneId))
+
+  // Domain policy: allow/deny lists and the per-domain rate window.
+  const domainPolicy = require('./domain-policy.cjs')
+  ipcMain.handle('weave:policy:get', () => domainPolicy.snapshot())
+  ipcMain.handle('weave:policy:set', (_e, next) => domainPolicy.configure(next))
+  ipcMain.handle('weave:policy:check', (_e, url) => domainPolicy.check(url))
 
   // Saving a capture writes under <Documents>/Weave/data/<host>/.
   ipcMain.handle('weave:fs:saveCapture', (_e, request) => fsService.saveCapture(request))
