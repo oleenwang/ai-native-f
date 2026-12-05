@@ -78,6 +78,11 @@ if (gb18030Support) {
 }
 // 带 BOM 的 UTF-8。
 fs.writeFileSync(path.join(root, 'bom.txt'), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('城市记录\n', 'utf8')]))
+// 带 BOM 的 UTF-16LE：满屏 NUL，但它是文本，不能被当二进制跳过。
+fs.writeFileSync(
+  path.join(root, 'utf16.txt'),
+  Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('城市记录\n', 'utf16le')]),
+)
 // SKIP_DIRS 里的目录：能被看见才算 bug。
 fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true })
 fs.writeFileSync(path.join(root, 'node_modules', '城市.md'), '')
@@ -300,12 +305,17 @@ try {
       hasHit(byContent.hits, 'gbk.txt', 'content'),
       byContent.hits.map((hit) => hit.name).join(', '),
     )
-    check(
-      'mode=content：UTF-8 BOM 文件正常命中',
-      hasHit(byContent.hits, 'bom.txt', 'content'),
-      byContent.hits.map((hit) => hit.name).join(', '),
-    )
   }
+  check(
+    'mode=content：UTF-8 BOM 文件正常命中',
+    hasHit(byContent.hits, 'bom.txt', 'content'),
+    byContent.hits.map((hit) => hit.name).join(', '),
+  )
+  check(
+    'mode=content：UTF-16LE BOM 文件不被 NUL 误判成二进制',
+    hasHit(byContent.hits, 'utf16.txt', 'content'),
+    byContent.hits.map((hit) => hit.name).join(', '),
+  )
 
   const cappedRead = await run({ query: '城市', mode: 'content', maxContentBytes: 8 })
   check(

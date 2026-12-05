@@ -35,8 +35,8 @@ const DEFAULTS = {
   maxDepth: 12,
   maxVisited: 200_000,
   // Reading a file to search it is the expensive branch of this walk, so it is
-  // capped hard. Beyond this, matching only the first megabyte is not worth the
-  // risk of reporting a false "not found" on a huge log: the file is skipped.
+  // capped hard: only the first megabyte of a file is searched, so a 2 GB log
+  // cannot stall the walk. Hits past that boundary are not reported.
   maxContentBytes: 1_000_000,
 }
 
@@ -54,8 +54,15 @@ const REPLACEMENT = '\uFFFD'
 /** Running searches, keyed by a caller-provided id. */
 const running = new Map()
 
-/** A NUL byte near the start is the cheapest reliable binary signal. */
+/**
+ * A NUL byte near the start is the cheapest reliable binary signal — but a BOM
+ * names the encoding first: UTF-16 text is full of NULs and is still text.
+ */
 function looksBinary(buffer) {
+  if (buffer.length >= 2) {
+    if ((buffer[0] === 0xff && buffer[1] === 0xfe) || (buffer[0] === 0xfe && buffer[1] === 0xff)) return false
+  }
+  if (buffer.length >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf) return false
   const limit = Math.min(buffer.length, BINARY_SNIFF)
   for (let index = 0; index < limit; index += 1) {
     if (buffer[index] === 0) return true
