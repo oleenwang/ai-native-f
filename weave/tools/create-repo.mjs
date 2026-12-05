@@ -1,30 +1,34 @@
 // Create the ai-native-f repository on GitHub and push the local repo to it.
 //
-//   $env:GITHUB_TOKEN = "<token>"
-//   node tools/create-repo.mjs
+//   node weave/tools/create-repo.mjs
 //
-// The token arrives through the environment and is never written to disk, never
-// embedded in the remote URL, and never logged. Push authentication uses a
-// one-shot credential helper instead of storing the secret in .git/config.
+// Reads GITHUB_TOKEN from .env (see .env.example) or the environment. The
+// token is used as a one-shot credential header and never written to disk or
+// to .git/config.
 
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { loadEnv, REPO_ROOT } from './env.mjs'
+
+const envInfo = loadEnv()
+if (!envInfo.found) {
+  console.warn(`提示：没有找到 ${envInfo.file}，将只使用环境变量。`)
+}
 
 const token = process.env.GITHUB_TOKEN
 if (!token) {
-  console.error('GITHUB_TOKEN is not set')
+  console.error('GITHUB_TOKEN 为空。')
+  console.error(`把它填进 ${envInfo.file}（参考 .env.example），或临时设成环境变量。`)
   process.exit(1)
 }
 
-const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const workspaceRoot = path.resolve(projectRoot, '..')
+const workspaceRoot = REPO_ROOT
 const gitExe =
   process.env.WEAVE_GIT ??
   path.join(workspaceRoot, '.tools', 'mingit', 'cmd', 'git.exe')
 
-const REPO = process.env.WEAVE_REPO ?? 'ai-native-f'
+const REPO = process.env.GITHUB_REPO ?? 'ai-native-f'
 const API = 'https://api.github.com'
 
 function git(args, options = {}) {

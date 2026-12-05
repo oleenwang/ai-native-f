@@ -8,6 +8,7 @@
 !/specs/
 !/README.md
 !/.gitignore
+!/.env.example
 
 # specs 里只纳入 Weave 自己的文档
 /specs/*
@@ -36,5 +37,8 @@ weave/shots/
 *.tmp
 Thumbs.db
 .DS_Store
+
+# 本地密钥。模板 .env.example 入库，真实 .env 永不入库。
 .env
 .env.local
+.env.*.local

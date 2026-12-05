@@ -89,17 +89,39 @@ oleenwang <oleenwang@users.noreply.github.com>
 
 ```powershell
 git config user.name  "oleenwang"
-git config user.email "oleenwang@users.noreply.github.com"
+git config user.email "oleen.wang@gmail.com"
 ```
 
 ### 远端
 
-GitHub 仓库 `ai-native-f` 待创建。拿到有效 Token 后一条命令完成：
+仓库：**https://github.com/oleenwang/ai-native-f**（private）
+
+### 本地密钥（.env）
+
+Token 不写进代码、不写进 `.git/config`、不贴进对话。放在仓库根的 `.env` 里：
 
 ```powershell
-$env:GITHUB_TOKEN = "<token>"
-node weave/tools/create-repo.mjs
+Copy-Item .env.example .env      # 只需一次
+notepad .env                      # 填入 GITHUB_TOKEN=ghp_...
 ```
+
+`.env` 已被 `.gitignore` 排除，`.env.example` 是入库的模板。
+
+填好后：
+
+```powershell
+node weave/tools/push.mjs          # 推送当前分支
+node weave/tools/create-repo.mjs   # 建仓库并推送（仓库已存在时会复用）
+```
+
+环境变量优先级高于 `.env`，所以临时覆盖也行：
+
+```powershell
+$env:GITHUB_TOKEN = "ghp_xxx"; node weave/tools/push.mjs
+```
+
+**Token 要求**：经典 PAT（classic），勾选 `repo` 权限，`ghp_` 开头共 40 字符。
+生成地址 https://github.com/settings/tokens 。用完请撤销。
 
 ---
 
