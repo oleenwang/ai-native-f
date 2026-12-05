@@ -188,7 +188,9 @@ for (let attempt = 0; attempt < 5 && (await dockShape()) !== 'bottom'; attempt +
   await page.locator('.assistant__header .iconbtn').last().click()
   await page.waitForTimeout(350)
 }
-check('F8 docking cycles back to bottom', (await page.locator('.detailbar').count()) > 0, await dockShape())
+// The right-hand detail bar was removed on purpose (hover preview replaced it),
+// so "back to bottom" is asserted on the dock shape itself.
+check('F8 docking cycles back to bottom', (await dockShape()) === 'bottom', await dockShape())
 
 // F9 — command palette.
 await page.keyboard.press('Control+Shift+K')
@@ -197,47 +199,68 @@ check('F9 command palette lists actions', (await page.locator('.palette__row').c
 await page.screenshot({ path: path.join(outDir, '06-command-palette.png') })
 await page.keyboard.press('Escape')
 
-// F10 — selecting a file fills the detail bar, with a real preview.
+// F10 — previews. The right-hand detail bar was removed on purpose (hover
+// preview replaced it), so every preview assertion goes through the hover card.
 await page.locator('.pane').first().click({ position: { x: 30, y: 60 } }).catch(() => {})
 await page.locator('.filerow', { hasText: '项目A' }).first().click()
 await page.waitForTimeout(300)
-const detailText = await page.locator('.detailbar').first().innerText()
-check('F10 detail bar shows selection', detailText.includes('项目A'), detailText.split('\n')[0])
+check(
+  'F10 selecting a row marks it selected',
+  (await page.locator('.filerow--selected').count()) > 0,
+  `${await page.locator('.filerow--selected').count()} selected`,
+)
+
+/** Hover a row and return once the hover card has had time to mount. */
+const hoverRow = async (name) => {
+  await page.locator('.filerow', { hasText: name }).first().hover()
+  await page.waitForTimeout(900)
+}
 
 // Walk into a folder holding a Markdown file and confirm the preview renders.
 await page.locator('.filerow', { hasText: '项目A' }).first().dblclick()
 await page.waitForTimeout(400)
-await page.locator('.filerow', { hasText: 'README.md' }).first().click()
-await page.waitForTimeout(500)
-check('F10 markdown preview renders headings', (await page.locator('.detailbar .preview__md h1').count()) > 0)
+await hoverRow('README.md')
+check('F10 markdown preview renders headings', (await page.locator('.hovercard .preview__md h1').count()) > 0)
+await page.mouse.move(10, 500)
+await page.waitForTimeout(300)
 
 // A document with inline marks and task list items.
 await page.locator('.shell-item, .navtree__item', { hasText: '素材' }).first().click()
 await page.waitForTimeout(300)
 await page.locator('.filerow', { hasText: '品牌设计' }).first().dblclick()
 await page.waitForTimeout(300)
-await page.locator('.filerow', { hasText: '配色方案.md' }).first().click()
-await page.waitForTimeout(500)
-check('F10 markdown renders inline marks', (await page.locator('.detailbar .preview__md strong').count()) > 0)
-check('F10 markdown renders checkboxes', (await page.locator('.detailbar .preview__checkbox').count()) > 0)
+await hoverRow('配色方案.md')
+check('F10 markdown renders inline marks', (await page.locator('.hovercard .preview__md strong').count()) > 0)
+check('F10 markdown renders checkboxes', (await page.locator('.hovercard .preview__checkbox').count()) > 0)
 await page.screenshot({ path: path.join(outDir, '09-preview-markdown.png') })
+await page.mouse.move(10, 500)
+await page.waitForTimeout(300)
 
 // Hover preview on an image in the same folder.
-await page.locator('.filerow', { hasText: 'logo.svg' }).first().hover()
-await page.waitForTimeout(900)
+await hoverRow('logo.svg')
 check('F10 hover preview appears', (await page.locator('.hovercard').count()) > 0)
 await page.screenshot({ path: path.join(outDir, '10-hover-preview.png') })
 await page.mouse.move(10, 500)
+await page.waitForTimeout(300)
 
 // CSV renders as a table.
 await page.locator('.shell-item, .navtree__item', { hasText: '项目A' }).first().click()
 await page.waitForTimeout(300)
 await page.locator('.filerow', { hasText: 'data' }).first().dblclick()
 await page.waitForTimeout(300)
-await page.locator('.filerow', { hasText: 'plans.csv' }).first().click()
-await page.waitForTimeout(400)
-const csvRows = await page.locator('.detailbar .preview__table tbody tr').count()
-check('F10 csv preview renders a table', csvRows > 5, `${csvRows} rows`)
+await hoverRow('plans.csv')
+const csvRows = await page.locator('.hovercard .preview__table tbody tr').count()
+const csvCard = await page.locator('.hovercard').first().innerText()
+// The hover card renders the table in compact mode, so it truncates the row
+// list on purpose; assert a real table with real data rather than a row count
+// that only the full-size preview used to satisfy.
+check(
+  'F10 csv preview renders a table',
+  csvRows >= 4 && csvCard.includes('基础版'),
+  `${csvRows} rows`,
+)
+await page.mouse.move(10, 500)
+await page.waitForTimeout(300)
 
 // Back to the root folder before the rename test.
 // The address bar is an input now: navigate to the mock root by typing it.

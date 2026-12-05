@@ -7,7 +7,6 @@ import { matchShortcut } from './core/shortcuts'
 import TitleBar from './components/TitleBar'
 import NavTree from './components/NavTree'
 import PaneGrid from './components/PaneGrid'
-import DetailBar from './components/DetailBar'
 import AssistantPanel from './components/AssistantPanel'
 import StatusBar from './components/StatusBar'
 import CommandPalette from './components/CommandPalette'
@@ -441,7 +440,6 @@ export default function App() {
   // A side-docked assistant plus the detail bar would leave the panes too
   // narrow to read, so the detail bar yields while the assistant is docked
   // beside them.
-  const sideDock = state.assistantOpen && (state.assistantDock === 'left' || state.assistantDock === 'right')
 
   return (
     <div className="app">
@@ -473,7 +471,7 @@ export default function App() {
           <AssistantPanel onOpenArtifact={onOpenArtifact} />
         )}
 
-        {!sideDock && <DetailBar />}
+        {/* 右侧详情栏已移除：悬停预览覆盖了它的用途，把宽度还给窗格。 */}
       </div>
 
       {/* Floating assistant: a bottom-left card over the content.

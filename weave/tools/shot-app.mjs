@@ -73,6 +73,16 @@ async function main() {
   await page.screenshot({ path: path.join(outDir, 'app-1-main.png') })
   console.log('ok app-1-main')
 
+  // 视图切换：五视图逐个截图
+  for (const mode of ['icons', 'list', 'content', 'wall']) {
+    await page.locator('[data-view-mode="' + mode + '"]').first().click().catch(() => {})
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: path.join(outDir, 'app-view-' + mode + '.png') })
+    console.log('ok app-view-' + mode)
+  }
+  await page.locator('[data-view-mode="detail"]').first().click().catch(() => {})
+  await page.waitForTimeout(300)
+
   // 侧栏切到图标栏
   await page.evaluate(() => {
     const btn = document.querySelector('[aria-label*="侧栏"], .shell-sidebar__toggle, aside button')

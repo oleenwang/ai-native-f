@@ -802,20 +802,28 @@ async function main() {
     await previewInput.press('Enter')
     await page.waitForTimeout(900)
 
+    // The right-hand detail bar was removed on purpose: the hover card is now
+    // the only preview surface, so these assertions target it instead.
+    const hoverFile = async (name) => {
+      await page.locator('.filerow', { hasText: name }).first().hover()
+      await page.waitForTimeout(1000)
+    }
+
     await page.locator('.filerow', { hasText: 'notes.md' }).first().click()
-    await page.waitForTimeout(900)
-    check('detail bar mounts for a selection', (await page.locator('.detailbar').count()) > 0)
-    const mdHeading = await page.locator('.detailbar .preview__md h1').first().textContent().catch(() => null)
+    await page.waitForTimeout(400)
+    await hoverFile('notes.md')
+    check('hover preview mounts for a selection', (await page.locator('.hovercard').count()) > 0)
+    const mdHeading = await page.locator('.hovercard .preview__md h1').first().textContent().catch(() => null)
     check(
       'markdown preview renders real file content',
       (mdHeading ?? '').includes('真实文件预览'),
       `${mdHeading ?? 'none'}`,
     )
+    await page.mouse.move(10, 500)
 
-    await page.locator('.filerow', { hasText: 'pixel.png' }).first().click()
-    await page.waitForTimeout(1200)
+    await hoverFile('pixel.png')
     const imageSrc = await page
-      .locator('.detailbar .preview__image img')
+      .locator('.hovercard .preview__image img')
       .first()
       .getAttribute('src')
       .catch(() => null)
@@ -824,10 +832,10 @@ async function main() {
       Boolean(imageSrc) && imageSrc.startsWith('data:image/png;base64,'),
       (imageSrc ?? 'none').slice(0, 32),
     )
+    await page.mouse.move(10, 500)
 
-    await page.locator('.filerow', { hasText: 'blob.bin' }).first().click()
-    await page.waitForTimeout(700)
-    const binaryNote = await page.locator('.detailbar .preview__empty').first().textContent().catch(() => null)
+    await hoverFile('blob.bin')
+    const binaryNote = await page.locator('.hovercard .preview__empty').first().textContent().catch(() => null)
     check(
       'unknown binary shows a clear non-preview state',
       Boolean(binaryNote) && binaryNote.includes('不预览'),

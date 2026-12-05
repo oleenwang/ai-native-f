@@ -18,6 +18,7 @@ import type {
   Location,
   PaneState,
   ToolCall,
+  ViewMode,
   WeaveContext,
   Workspace,
 } from '../core/types'
@@ -445,6 +446,18 @@ class Store {
    * The webview owns real browser history; this only updates what the address
    * bar and breadcrumbs display, so it must not push a new history entry.
    */
+  /**
+   * Switch a pane's view mode.
+   *
+   * Stored on the pane's file state so each directory remembers how it was last
+   * shown; the mode travels with navigation instead of being a global setting.
+   */
+  setViewMode(paneId: string, mode: ViewMode): void {
+    const pane = this.state.panes.find((p) => p.id === paneId)
+    if (!pane || !pane.files) return
+    this.updatePane(paneId, { files: { ...pane.files, viewMode: mode } })
+  }
+
   syncWebLocation(paneId: string, url: string, title?: string): void {
     const pane = this.state.panes.find((p) => p.id === paneId)
     if (!pane || pane.kind !== 'web' || !pane.web) return

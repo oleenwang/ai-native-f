@@ -84,12 +84,16 @@ export interface PaneState {
   web?: WebPaneState
 }
 
+export type ViewMode = 'detail' | 'icons' | 'list' | 'content' | 'wall'
+
 export interface FilePaneState {
   path: string
   selected: string[]
   scrollTop: number
   history: string[]
   historyIndex: number
+  /** Which of the five views this directory remembers. */
+  viewMode?: ViewMode
 }
 
 export interface WebPaneState {

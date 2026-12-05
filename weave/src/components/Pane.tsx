@@ -3,6 +3,7 @@ import { store, useStoreSnapshot } from '../state/store'
 import { createUrlShortcut, moveEntry } from '../mock/fs'
 import { isElectron, listDirectory } from '../core/fs-bridge'
 import { registerWebview, webviewBack, webviewForward } from '../core/webview-bridge'
+import FileList from './FileList'
 import { basename, pathSegments, urlSegments, toUrl } from '../core/location'
 import FilePreview from './FilePreview'
 import { LocationBar } from './LocationBar'
@@ -200,6 +201,43 @@ export function FilePane({ pane }: { pane: PaneState }) {
       store.refresh()
     }
     return targetPath
+  }
+
+  /* Non-detail views are rendered by FileList.
+   *
+   * The detail view keeps its own renderer on purpose: it owns drag-and-drop,
+   * the hover preview and the virtual scroller, none of which FileList has.
+   * Replacing it wholesale would trade working behaviour for uniformity. */
+  const viewMode = pane.files?.viewMode ?? 'detail'
+  if (viewMode !== 'detail') {
+    return (
+      <div className="pane__body">
+        {loading && entries.length === 0 && <div className="empty">正在读取…</div>}
+        {!loading && loadError && <div className="empty">无法读取：{loadError}</div>}
+        {!loading && !loadError && (
+          <FileList
+            entries={entries}
+            mode={viewMode}
+            selected={selected}
+            path={path}
+            onSelect={(target, additive) => {
+              store.setActivePane(pane.id)
+              if (additive) store.toggleSelection(target)
+              else {
+                store.clearSelection()
+                store.toggleSelection(target)
+              }
+            }}
+            onOpen={(target) => {
+              const entry = entries.find((item) => item.path === target)
+              if (!entry) return
+              if (entry.type === 'directory') store.openPath(target, pane.id)
+              else store.toggleSelection(target)
+            }}
+          />
+        )}
+      </div>
+    )
   }
 
   return (

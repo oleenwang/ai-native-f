@@ -499,3 +499,31 @@ button.shell-statusbar__status:hover {
 .shell-dot--off {
   background: var(--wg-text-faint);
 }
+/* View switcher, sits at the end of the pane toolbar row. */
+.viewseg {
+  display: flex;
+  gap: 1px;
+  padding: 2px;
+  border-radius: var(--wg-radius, 6px);
+  background: var(--wg-bg-sunken, #0a0c0f);
+  flex-shrink: 0;
+}
+
+.viewseg__btn {
+  width: 26px;
+  height: 24px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  color: var(--wg-text-faint, #6a7280);
+}
+
+.viewseg__btn:hover {
+  color: var(--wg-text, #e4e7ec);
+  background: var(--wg-bg-hover, #22272f);
+}
+
+.viewseg__btn--on {
+  color: var(--wg-text, #e4e7ec);
+  background: var(--wg-bg-active, #2a313b);
+}

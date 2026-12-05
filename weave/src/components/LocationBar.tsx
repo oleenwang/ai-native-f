@@ -143,8 +143,7 @@ function IconSearch() {
   )
 }
 
-function IconClose() {
-  return (
+function IconClose() {  return (
     <Icon>
       <path d="M4.5 4.5l7 7" />
       <path d="M11.5 4.5l-7 7" />
@@ -527,6 +526,89 @@ export function LocationBar({ pane }: { pane: PaneState }) {
           )}
         </div>
       )}
+
+      {/* View switcher: only file panes have views. Kept here because this is
+          the pane's toolbar row, and it belongs next to the address. */}
+      {pane.kind === 'files' && (
+        <div className="viewseg" role="group" aria-label="视图切换">
+          {(
+            [
+              ['detail', '详细信息', IconDetail],
+              ['icons', '图标', IconGrid],
+              ['list', '列表', IconList],
+              ['content', '内容', IconContent],
+              ['wall', '照片墙', IconWall],
+            ] as const
+          ).map(([mode, label, Icon]) => {
+            const current = (pane.files?.viewMode ?? 'detail') === mode
+            return (
+              <button
+                key={mode}
+                type="button"
+                className={`viewseg__btn${current ? ' viewseg__btn--on' : ''}`}
+                title={label}
+                aria-label={label}
+                aria-pressed={current}
+                data-view-mode={mode}
+                onClick={() => store.setViewMode(pane.id, mode)}
+              >
+                <Icon />
+              </button>
+            )
+          })}
+        </div>
+      )}
     </div>
+  )
+}
+
+/* View-mode glyphs. Same stroke language as the rest of the pane chrome. */
+function IconDetail() {
+  return (
+    <Icon>
+      <path d="M2 4h12M2 8h12M2 12h12" />
+    </Icon>
+  )
+}
+
+function IconGrid() {
+  return (
+    <Icon>
+      <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+      <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+      <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+      <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+    </Icon>
+  )
+}
+
+function IconList() {
+  return (
+    <Icon>
+      <path d="M5 4h9M5 8h9M5 12h9" />
+      <circle cx="2.5" cy="4" r=".9" fill="currentColor" />
+      <circle cx="2.5" cy="8" r=".9" fill="currentColor" />
+      <circle cx="2.5" cy="12" r=".9" fill="currentColor" />
+    </Icon>
+  )
+}
+
+function IconContent() {
+  return (
+    <Icon>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="1.5" />
+      <path d="M5 6h6M5 9h6M5 12h3" />
+    </Icon>
+  )
+}
+
+function IconWall() {
+  return (
+    <Icon>
+      <rect x="2" y="3" width="5" height="5" rx="1" />
+      <rect x="9" y="3" width="5" height="5" rx="1" />
+      <rect x="2" y="9.5" width="5" height="3.5" rx="1" />
+      <rect x="9" y="9.5" width="5" height="3.5" rx="1" />
+    </Icon>
   )
 }
