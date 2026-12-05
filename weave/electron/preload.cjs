@@ -81,4 +81,12 @@ contextBridge.exposeInMainWorld('weave', {
       return () => ipcRenderer.removeListener('weave:mcp:activity', listener)
     },
   },
+
+  /** Plugin discovery and lifecycle. */
+  plugins: {
+    list: () => ipcRenderer.invoke('weave:plugins:list'),
+    setEnabled: (id, enabled) => ipcRenderer.invoke('weave:plugins:setEnabled', id, enabled),
+    reload: () => ipcRenderer.invoke('weave:plugins:reload'),
+    root: () => ipcRenderer.invoke('weave:plugins:root'),
+  },
 })

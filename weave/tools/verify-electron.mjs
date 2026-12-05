@@ -79,6 +79,16 @@ async function main() {
   const userData = path.join(here, '.electron-userdata')
   fs.rmSync(userData, { recursive: true, force: true })
 
+  // Install the example plugins the way a user would.
+  const pluginsDir = path.join(userData, 'plugins')
+  fs.mkdirSync(pluginsDir, { recursive: true })
+  const examplesDir = path.join(weaveRoot, 'examples', 'plugins')
+  for (const name of fs.readdirSync(examplesDir)) {
+    const from = path.join(examplesDir, name)
+    if (!fs.statSync(from).isDirectory()) continue
+    fs.cpSync(from, path.join(pluginsDir, name), { recursive: true })
+  }
+
   // The window must actually be shown: a hidden BrowserWindow produces no
   // compositor frames, and CDP screenshots then hang waiting for a paint.
   const env = { ...process.env, WEAVE_SHOW: '1', WEAVE_USERDATA: userData }
@@ -92,7 +102,7 @@ async function main() {
   })
   child.stdout.on('data', (d) => {
     const text = d.toString()
-    if (text.includes('WEAVE_WINDOW_READY') || /Error/i.test(text)) process.stdout.write(`  [main] ${text}`)
+    if (text.includes('WEAVE_WINDOW_READY') || text.includes('WEAVE_PLUGINS_READY') || /Error/i.test(text)) process.stdout.write(`  [main] ${text}`)
   })
   child.stderr.on('data', (d) => {
     const text = d.toString()
@@ -1179,6 +1189,74 @@ async function main() {
     } finally {
       await new Promise((resolve) => formServer.close(resolve))
     }
+
+    // --- P5.3 + P5.5: plugin UI, enable/disable, and a panel plugin ------
+    await page.locator('.assistant__tab', { hasText: '插件' }).first().click()
+    await page.waitForTimeout(800)
+
+    const pluginList = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.assistant .toolcard')]
+      return rows.map((row) => ({
+        name: row.querySelector('.toolcard__name')?.textContent ?? '',
+        summary: row.querySelector('.toolcard__summary')?.textContent ?? '',
+        hasOpen: [...row.querySelectorAll('.iconbtn')].some((b) => b.textContent === '打开'),
+      }))
+    })
+    check(
+      'installed plugins are listed in the UI',
+      pluginList.length >= 2 && pluginList.some((p) => p.name.includes('CSV')),
+      JSON.stringify(pluginList.map((p) => p.name)),
+    )
+    check(
+      'a capability plugin shows its tool count',
+      pluginList.some((p) => /个工具/.test(p.summary)),
+      pluginList.map((p) => p.summary).join(' | ').slice(0, 80),
+    )
+
+    // Disabling a plugin must drop its tools from the MCP surface.
+    const beforeToggle = await page.evaluate(async () => {
+      const list = await window.weave.plugins.list()
+      return list.find((p) => p.id === 'csv-tools')?.tools ?? []
+    })
+    await page.locator('.assistant .toolcard', { hasText: 'CSV' }).locator('.iconbtn', { hasText: '停用' }).first().click()
+    await page.waitForTimeout(1200)
+    const afterToggle = await page.evaluate(async () => {
+      const list = await window.weave.plugins.list()
+      return list.find((p) => p.id === 'csv-tools')?.tools ?? []
+    })
+    check(
+      'disabling a plugin removes its tools',
+      beforeToggle.length > 0 && afterToggle.length === 0,
+      `${beforeToggle.length} -> ${afterToggle.length}`,
+    )
+
+    // Re-enable so the final state is the shipped default.
+    await page.locator('.assistant .toolcard', { hasText: 'CSV' }).locator('.iconbtn', { hasText: '启用' }).first().click()
+    await page.waitForTimeout(1200)
+
+    // A panel plugin opens inside Weave.
+    await page.locator('.assistant .toolcard', { hasText: '便签' }).locator('.iconbtn', { hasText: '打开' }).first().click()
+    await page.waitForTimeout(1500)
+    const panelState = await page.evaluate(() => {
+      const element = document.querySelector('.assistant__embedhost webview')
+      return {
+        present: Boolean(element),
+        src: element ? element.getAttribute('src') : null,
+        partition: element ? element.getAttribute('partition') : null,
+      }
+    })
+    check(
+      'a panel plugin renders inside Weave',
+      panelState.present === true && String(panelState.src).includes('panel.html'),
+      `${String(panelState.src).slice(-30)} partition=${panelState.partition}`,
+    )
+    await page.screenshot({ path: path.join(outDir, '26-plugin-panel.png') })
+
+    // Back out of the panel and return to the assistant tab.
+    await page.locator('.assistant__header .iconbtn', { hasText: '←' }).first().click().catch(() => {})
+    await page.waitForTimeout(400)
+    await page.locator('.assistant__tab', { hasText: '助手' }).first().click().catch(() => {})
+    await page.waitForTimeout(300)
 
     // embed mode must mount the configured URL in a webview.
     await pickProvider('内嵌任意 AI 界面')

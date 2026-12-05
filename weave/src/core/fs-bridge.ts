@@ -97,6 +97,26 @@ declare global {
         }): Promise<{ allow: string[]; deny: string[]; limit: { max: number; windowMs: number } }>
         check(url: string): Promise<{ ok: boolean; host?: string; code?: string; error?: string }>
       }
+      plugins?: {
+        list(): Promise<
+          {
+            id: string
+            name: string
+            version: string | null
+            description: string
+            enabled: boolean
+            valid: boolean
+            errors: string[]
+            hasMcp: boolean
+            hasPanel: boolean
+            panel: { title: string; url: string } | null
+            tools: string[]
+          }[]
+        >
+        setEnabled(id: string, enabled: boolean): Promise<{ ok: boolean; error?: string }>
+        reload(): Promise<unknown>
+        root(): Promise<string>
+      }
       fsWrite: {
         createFolder(dir: string, name: string): Promise<OpResult>
         rename(target: string, newName: string): Promise<OpResult>

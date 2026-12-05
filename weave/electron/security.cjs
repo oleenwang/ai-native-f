@@ -71,8 +71,15 @@ function applySecurity({ app, session }) {
       webPreferences.contextIsolation = true
       webPreferences.sandbox = true
 
-      // Only http(s) may be shown in a pane.
-      if (!/^https?:\/\//i.test(params.src ?? '')) event.preventDefault()
+      const src = String(params.src ?? '')
+      if (/^https?:\/\//i.test(src)) return
+
+      // One narrow exception: a panel plugin ships local HTML, so a file:// URL
+      // is allowed when it resolves inside the plugins directory. Anything else
+      // (arbitrary local files) stays blocked.
+      if (/^file:\/\//i.test(src) && isInsidePlugins(src)) return
+
+      event.preventDefault()
     })
   })
 }
@@ -88,6 +95,21 @@ function isOwnDocument(url) {
     const target = new URL(url)
     const dev = new URL(devUrl)
     return target.origin === dev.origin
+  } catch {
+    return false
+  }
+}
+
+/** True when a file:// URL resolves inside the plugin directory. */
+function isInsidePlugins(url) {
+  const path = require('node:path')
+  const { pathToFileURL, fileURLToPath } = require('node:url')
+  try {
+    const pluginsRoot = path.join(require('electron').app.getPath('userData'), 'plugins')
+    const filePath = path.resolve(fileURLToPath(url))
+    const root = path.resolve(pluginsRoot)
+    const prefix = root.endsWith(path.sep) ? root : root + path.sep
+    return filePath === root || filePath.startsWith(prefix)
   } catch {
     return false
   }

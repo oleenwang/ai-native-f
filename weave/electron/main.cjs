@@ -19,6 +19,7 @@ const fsService = require('./fs-service.cjs')
 const browserDriver = require('./browser-driver.cjs')
 const mcpTools = require('./mcp-tools.cjs')
 const mcpBridge = require('./mcp-bridge.cjs')
+const pluginHost = require('./plugin-host.cjs')
 const { applySecurity } = require('./security.cjs')
 
 const isDev = process.env.WEAVE_DEV === '1'
@@ -198,6 +199,52 @@ app.whenReady().then(() => {
     enabled: Boolean(mcpBridgeHandle),
     port: mcpBridgeHandle?.port ?? null,
   }))
+
+  // Plugins live beside the app's data so they survive updates and are easy to
+  // find. Each is a folder with a plugin.json; see plugin-host.cjs.
+  pluginHost.setRoot(path.join(app.getPath('userData'), 'plugins'))
+
+  ipcMain.handle('weave:plugins:list', () =>
+    pluginHost.discover().map((plugin) => ({
+      id: plugin.id,
+      dir: plugin.dir,
+      name: plugin.manifest?.name ?? plugin.id,
+      version: plugin.manifest?.version ?? null,
+      description: plugin.manifest?.description ?? '',
+      enabled: plugin.enabled,
+      valid: plugin.valid,
+      errors: plugin.errors ?? [],
+      hasMcp: plugin.hasMcp,
+      hasPanel: plugin.hasPanel,
+      panel: plugin.manifest?.panel
+        ? {
+            title: plugin.manifest.panel.title,
+            // Resolve to an absolute file:// URL; security.cjs allows exactly
+            // the plugin directory for this.
+            url: require('node:url').pathToFileURL(
+              path.join(plugin.dir, String(plugin.manifest.panel.url)),
+            ).href,
+          }
+        : null,
+      // Tool names are sanitised (a plugin id may contain '-' or '.'), so the
+      // prefix must be sanitised the same way or the filter silently matches
+      // nothing.
+      tools: pluginHost
+        .pluginTools()
+        .filter((tool) => tool.name.startsWith(`weave_plugin_${String(plugin.id).replace(/[^a-zA-Z0-9_]/g, '_')}_`))
+        .map((t) => t.name),
+    })),
+  )
+  ipcMain.handle('weave:plugins:setEnabled', (_e, id, enabled) => pluginHost.setEnabled(id, enabled))
+  ipcMain.handle('weave:plugins:reload', () => pluginHost.startAll())
+  ipcMain.handle('weave:plugins:root', () => pluginHost.root())
+
+  // Start enabled plugins once the window exists; failures are reported per
+  // plugin, never fatal to the app.
+  void pluginHost
+    .startAll()
+    .then((report) => console.log(`WEAVE_PLUGINS_READY ${JSON.stringify(report)}`))
+    .catch((error) => console.error(`plugin start failed: ${error.message}`))
 
   // The renderer asks for file data over these channels; it never touches Node.
   // Every handler resolves through fs-service, which enforces the root allowlist.

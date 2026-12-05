@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>便签</title>
+    <style>
+      /* A panel plugin brings its own styles; it inherits Weave's colour tokens
+         where they are available so it does not look foreign. */
+      :root {
+        color-scheme: dark light;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+        background: var(--wg-bg-sunken, #0f1114);
+        color: var(--wg-text, #e6e9ef);
+      }
+      .wrap {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        padding: 10px 12px;
+        gap: 8px;
+        box-sizing: border-box;
+      }
+      h1 {
+        font-size: 13px;
+        margin: 0;
+        font-weight: 600;
+      }
+      textarea {
+        flex: 1;
+        resize: none;
+        padding: 8px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--wg-border, #2a2f38);
+        background: var(--wg-bg-raised, #1b1e24);
+        color: inherit;
+        font: inherit;
+        font-size: 12.5px;
+        line-height: 1.6;
+      }
+      textarea:focus {
+        outline: 2px solid var(--wg-accent, #4c8dff);
+        outline-offset: 1px;
+      }
+      .hint {
+        font-size: 11px;
+        color: var(--wg-text-faint, #6b7484);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>便签</h1>
+      <div class="hint">这是一个声明式面板插件：清单里只写了 title 和 url，没有一行宿主代码。</div>
+      <textarea id="note" placeholder="随手记点什么…"></textarea>
+      <div class="hint" id="status"></div>
+    </div>
+    <script>
+      // Panels get their own storage scope; nothing here can reach the app.
+      const key = 'weave-plugin-notes'
+      const note = document.getElementById('note')
+      const status = document.getElementById('status')
+
+      try {
+        note.value = localStorage.getItem(key) || ''
+      } catch {
+        /* storage unavailable */
+      }
+
+      let timer = null
+      note.addEventListener('input', () => {
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(() => {
+          try {
+            localStorage.setItem(key, note.value)
+            status.textContent = `已保存 · ${new Date().toLocaleTimeString()}`
+          } catch {
+            status.textContent = '无法保存（存储不可用）'
+          }
+        }, 400)
+      })
+    </script>
+  </body>
+</html>

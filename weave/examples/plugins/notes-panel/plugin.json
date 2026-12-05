@@ -1,0 +1,11 @@
+{
+  "id": "notes-panel",
+  "name": "便签面板",
+  "version": "1.0.0",
+  "description": "在 Weave 里加一个便签页：演示只用声明式清单 + 一个 HTML 文件就能扩展界面。",
+  "enabled": true,
+  "panel": {
+    "title": "便签",
+    "url": "panel.html"
+  }
+}

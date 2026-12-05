@@ -1,0 +1,11 @@
+{
+  "id": "csv-tools",
+  "name": "CSV 工具",
+  "version": "1.0.0",
+  "description": "为任意 AI 客户端提供 CSV 汇总能力：行数、列类型、数值统计。",
+  "enabled": true,
+  "mcp": {
+    "command": "node",
+    "args": ["server.mjs"]
+  }
+}

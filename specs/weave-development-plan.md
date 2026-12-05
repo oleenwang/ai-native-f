@@ -535,11 +535,36 @@
 
 ### P5 — 插件体系（M5）
 
-- [ ] **P5.1** 插件清单格式（MCP + 面板声明）
-- [ ] **P5.2** MCP 能力插件加载与生命周期
-- [ ] **P5.3** 声明式面板插件
-- [ ] **P5.4** 示例插件 ×2（一个能力、一个面板）
-- [ ] **P5.5** 插件安装/启用/卸载 UI
+- [x] **P5.1** 插件清单格式（MCP + 面板声明）✅ 2026-12-05 **完成**
+  - `weave/electron/plugin-host.cjs`；插件是 `<userData>/plugins/<id>/plugin.json` 文件夹
+  - 清单：`{ id, name, version, description, enabled, mcp?: {command,args,env}, panel?: {title,url} }`
+  - 校验：id 合法且与目录名一致、必须有 name/version、`mcp` 与 `panel` 至少其一、
+    `mcp.command` 非空、`mcp.args` 是数组、`panel.title/url` 非空
+  - 坏插件只被**报告**，不会让应用启动失败
+- [x] **P5.2** MCP 能力插件加载与生命周期 ✅ 2026-12-05 **完成**
+  - 为每个启用的能力插件 spawn 一个 stdio MCP 客户端，`initialize` → `tools/list`
+  - **工具合并进 Weave 自己的 MCP 面**，命名 `weave_plugin_<id>_<tool>`，客户端无需知道有插件
+  - 调用代理：`weave_plugin_*` 转发给插件进程
+  - **信任边界是进程**：插件崩了不会拖垮 Weave，也拿不到应用内存
+  - **不要求用户装 Node**：插件写 `command: "node"` 时，Weave 用自己的 Electron 运行时
+    （`ELECTRON_RUN_AS_NODE`）代替 —— 这台机器 PATH 上本来就没有 node
+  - 验收：装示例插件后 MCP 客户端列出 `weave_plugin_csv_tools_summarise_csv` 并成功调用
+- [x] **P5.3** 声明式面板插件 ✅ 2026-12-05 **完成**
+  - 清单里只写 `panel: { title, url }`，**没有一行宿主代码**就能加一个界面
+  - 面板在独立 webview + 独立分区（`persist:weave-plugin-panel`）里渲染
+  - 安全：`will-attach-webview` 只对**插件目录内**的 `file://` 放行，其余本地文件仍被拦
+  - 验收：便签面板在 Weave 内渲染，`src` 指向 `plugins/notes-panel/panel.html`
+- [x] **P5.4** 示例插件 ×2 ✅ 2026-12-05 **完成**
+  - `weave/examples/plugins/csv-tools/` —— 能力插件：`summarise_csv`（行数、列类型、数值统计）
+  - `weave/examples/plugins/notes-panel/` —— 面板插件：一个自包含的便签页
+  - 两者都是**可直接复制到插件目录就能用**的完整示例
+- [x] **P5.5** 插件安装/启用/卸载 UI ✅ 2026-12-05 **完成**
+  - 助手面板新增「插件」页：列出名称/版本/工具数/面板、校验状态与错误
+  - 可**启用/停用**（改写清单后重启插件宿主）、可**打开**面板插件
+  - IPC：`weave:plugins:list|setEnabled|reload|root`
+  - 验收：列表显示两个示例；停用后工具数 `1 -> 0`；面板可打开
+  - 踩坑：工具名前缀过滤用了**未规范化**的插件 id（`csv-tools` 带连字符），
+    而实际导出名是 `csv_tools` —— 过滤静默匹配不到任何东西。两边必须同样规范化
 
 ### P6 — 打磨与发布（M6）
 

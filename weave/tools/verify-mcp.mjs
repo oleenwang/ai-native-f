@@ -122,6 +122,17 @@ async function main() {
   fs.rmSync(userData, { recursive: true, force: true })
   fs.mkdirSync(userData, { recursive: true })
 
+  // Install the example plugins the way a user would: copy folders into the
+  // app's plugin directory. Nothing about them is special-cased.
+  const pluginsDir = path.join(userData, 'plugins')
+  fs.mkdirSync(pluginsDir, { recursive: true })
+  const examplesDir = path.join(weaveRoot, 'examples', 'plugins')
+  for (const name of fs.readdirSync(examplesDir)) {
+    const from = path.join(examplesDir, name)
+    if (!fs.statSync(from).isDirectory()) continue
+    fs.cpSync(from, path.join(pluginsDir, name), { recursive: true })
+  }
+
   console.log('launching Weave…')
   const app = await startApp()
   const descriptorPath = path.join(userData, 'mcp.json')
@@ -163,12 +174,37 @@ async function main() {
 
     const list = await client.request('tools/list', {})
     const names = (list.tools ?? []).map((t) => t.name)
-    check('tools/list returns the Weave surface', names.length >= 8, names.join(', '))
+    const builtins = names.filter((n) => !n.startsWith('weave_plugin_'))
+    check('tools/list returns the Weave surface', builtins.length >= 8, builtins.join(', '))
     check(
       'the surface is vendor-neutral (no DSH-specific names)',
-      names.every((n) => n.startsWith('weave_')),
-      names.filter((n) => !n.startsWith('weave_')).join(',') || 'all prefixed',
+      builtins.every((n) => n.startsWith('weave_')),
+      builtins.filter((n) => !n.startsWith('weave_')).join(',') || 'all prefixed',
     )
+
+    // --- P5.1 + P5.2: a plugin contributes capability through MCP --------
+    const pluginTool = names.find((n) => n.includes('csv_tools') || n.includes('csv-tools'))
+    check(
+      'an installed plugin contributes a namespaced tool',
+      Boolean(pluginTool),
+      pluginTool ?? `tools: ${names.filter((n) => n.startsWith('weave_plugin_')).join(',') || 'none'}`,
+    )
+
+    if (pluginTool) {
+      const csvPath = path.join(userData, 'plugin-input.csv')
+      fs.writeFileSync(csvPath, 'name,price\nbasic,29\nstandard,59\npro,99\n', 'utf8')
+      const called = await client.request('tools/call', {
+        name: pluginTool,
+        arguments: { path: csvPath },
+      })
+      const calledText = called.content?.[0]?.text ?? ''
+      check(
+        'the plugin tool actually runs',
+        calledText.includes('"rowCount": 3') && calledText.includes('"sum": 187'),
+        calledText.replace(/\s+/g, ' ').slice(0, 90),
+      )
+      fs.rmSync(csvPath, { force: true })
+    }
 
     // File domain: read the real directory this repo lives in.
     const listing = await client.request('tools/call', {

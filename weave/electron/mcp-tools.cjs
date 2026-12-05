@@ -11,6 +11,7 @@
 
 const fsService = require('./fs-service.cjs')
 const browserDriver = require('./browser-driver.cjs')
+const pluginHost = require('./plugin-host.cjs')
 
 /** Set by main.cjs from the renderer's published state. */
 let contextProvider = () => ({})
@@ -261,7 +262,18 @@ async function dispatchInner(name, args) {
 
   // The forwarder asks for the catalogue so there is one definition of the
   // tool surface, owned by the app.
-  if (name === '__list_tools__') return { tools: TOOLS }
+  if (name === '__list_tools__') {
+    // Plugin tools are merged in here: a plugin can add capability without the
+    // client knowing a plugin exists.
+    return { tools: [...TOOLS, ...pluginHost.pluginTools()] }
+  }
+
+  // Anything namespaced to a plugin is proxied to that plugin's process.
+  if (name.startsWith('weave_plugin_')) {
+    const result = await pluginHost.callPluginTool(name, input)
+    if (!result.ok) return failure(result.error ?? '插件调用失败')
+    return result.result
+  }
 
   switch (name) {
     case 'weave_get_context':

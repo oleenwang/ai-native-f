@@ -52,13 +52,21 @@ export default function AssistantPanel({
         <span className="assistant__title">{providerFor(mode).label}</span>
 
         <div className="assistant__tabs">
-          {(['panel', 'artifacts', 'activity', 'settings'] as const).map((key) => (
+          {(['panel', 'artifacts', 'activity', 'plugins', 'settings'] as const).map((key) => (
             <button
               key={key}
               className={`assistant__tab${tab === key ? ' assistant__tab--active' : ''}`}
               onClick={() => setTab(key)}
             >
-              {key === 'panel' ? '助手' : key === 'artifacts' ? '产物' : key === 'activity' ? '活动' : '设置'}
+              {key === 'panel'
+                ? '助手'
+                : key === 'artifacts'
+                  ? '产物'
+                  : key === 'activity'
+                    ? '活动'
+                    : key === 'plugins'
+                      ? '插件'
+                      : '设置'}
             </button>
           ))}
         </div>
@@ -101,6 +109,7 @@ export default function AssistantPanel({
 
       {tab === 'artifacts' && <ArtifactsTab onOpenArtifact={onOpenArtifact} />}
       {tab === 'activity' && <ActivityTab />}
+      {tab === 'plugins' && <PluginsTab />}
       {tab === 'settings' && <SettingsTab />}
     </section>
   )
@@ -267,6 +276,127 @@ function ActivityTab() {
       <ActivityList />
     </div>
   )
+}
+
+/* --------------------------------------------------------------------------
+ * plugins: list, enable/disable, and render a panel plugin
+ * ------------------------------------------------------------------------ */
+
+interface PluginInfo {
+  id: string
+  name: string
+  version: string | null
+  description: string
+  enabled: boolean
+  valid: boolean
+  errors: string[]
+  hasMcp: boolean
+  hasPanel: boolean
+  panel: { title: string; url: string } | null
+  tools: string[]
+}
+
+function PluginsTab() {
+  const [plugins, setPlugins] = useState<PluginInfo[]>([])
+  const [root, setRoot] = useState('')
+  const [openPanel, setOpenPanel] = useState<PluginInfo | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+
+  const load = () => {
+    void window.weave?.plugins?.list?.().then((list) => setPlugins(Array.isArray(list) ? list : []))
+  }
+
+  useEffect(() => {
+    load()
+    void window.weave?.plugins?.root?.().then((dir) => setRoot(dir ?? ''))
+  }, [])
+
+  const toggle = async (plugin: PluginInfo) => {
+    setBusy(plugin.id)
+    try {
+      await window.weave?.plugins?.setEnabled?.(plugin.id, !plugin.enabled)
+      load()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  if (openPanel?.panel) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+        <div className="assistant__header" style={{ borderBottom: '1px solid var(--wg-border)' }}>
+          <button className="iconbtn" onClick={() => setOpenPanel(null)}>
+            ←
+          </button>
+          <span className="assistant__title">{openPanel.panel.title}</span>
+        </div>
+        <PluginPanelFrame url={openPanel.panel.url} />
+      </div>
+    )
+  }
+
+  return (
+    <div className="assistant__log">
+      <div className="hint">
+        插件是带 <code>plugin.json</code> 的文件夹。能力插件通过 MCP 贡献工具，任何 AI 客户端都能调用；
+        面板插件贡献一个页面。插件跑在独立进程里，崩了不会拖垮 Weave。
+      </div>
+      {root && <div className="detailbar__row"><span className="detailbar__key">插件目录</span><span className="detailbar__val">{root}</span></div>}
+
+      {plugins.length === 0 && <div className="hint">还没有安装插件。</div>}
+
+      {plugins.map((plugin) => (
+        <div key={plugin.id} className="toolcard" style={{ marginTop: 6 }}>
+          <div className="toolcard__head" style={{ cursor: 'default' }}>
+            <span className={`toolcard__status toolcard__status--${plugin.valid ? 'ok' : 'error'}`}>
+              {plugin.valid ? '✓' : '✕'}
+            </span>
+            <span className="toolcard__name">{plugin.name}</span>
+            <span className="toolcard__summary">
+              {plugin.version ? `v${plugin.version}` : ''}
+              {plugin.tools.length ? ` · ${plugin.tools.length} 个工具` : ''}
+              {plugin.hasPanel ? ' · 面板' : ''}
+            </span>
+            <button className="iconbtn" disabled={busy === plugin.id} onClick={() => void toggle(plugin)}>
+              {plugin.enabled ? '停用' : '启用'}
+            </button>
+            {plugin.hasPanel && plugin.panel && (
+              <button className="iconbtn" onClick={() => setOpenPanel(plugin)}>
+                打开
+              </button>
+            )}
+          </div>
+          {(plugin.description || plugin.errors.length > 0) && (
+            <div className="toolcard__body">
+              {plugin.description}
+              {plugin.errors.length > 0 && `\n错误：${plugin.errors.join('；')}`}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function PluginPanelFrame({ url }: { url: string }) {
+  const hostRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host || !isElectron()) return
+    const element = document.createElement('webview') as HTMLElement
+    element.setAttribute('src', url)
+    // A panel gets its own partition: it must not share cookies with browsing.
+    element.setAttribute('partition', 'persist:weave-plugin-panel')
+    element.className = 'assistant__embed'
+    host.replaceChildren(element)
+    return () => host.replaceChildren()
+  }, [url])
+
+  if (!isElectron()) {
+    return <div className="assistant__log"><div className="hint">浏览器原型里不加载面板插件。</div></div>
+  }
+  return <div className="assistant__embedhost" ref={hostRef} />
 }
 
 /* --------------------------------------------------------------------------
