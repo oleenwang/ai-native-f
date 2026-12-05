@@ -1,0 +1,349 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { store, useStoreSnapshot } from './state/store'
+import { createActions, ActionRegistry, type ActionResult } from './core/actions'
+import { checkPermission, defaultPermissions, type PermissionState } from './core/permissions'
+import { resolveLocation, joinPath, basename } from './core/location'
+import TitleBar from './components/TitleBar'
+import NavTree from './components/NavTree'
+import PaneGrid from './components/PaneGrid'
+import DetailBar from './components/DetailBar'
+import AssistantPanel from './components/AssistantPanel'
+import StatusBar from './components/StatusBar'
+import CommandPalette from './components/CommandPalette'
+import RenameDialog from './components/RenameDialog'
+import ContextMenu from './components/ContextMenu'
+import ConfirmDialog from './components/ConfirmDialog'
+import { MockAssistantProvider } from './mock/assistant'
+import { listDirectory, MOCK_ROOT } from './mock/fs'
+
+const assistant = new MockAssistantProvider()
+void assistant.connect()
+
+/**
+ * Single entry point for every state change.
+ *
+ * Menus, keyboard shortcuts, the command palette and the assistant all call
+ * this, which is what keeps the UI and the agent from diverging.
+ */
+async function applyAction(id: string, args: Record<string, unknown>): Promise<ActionResult> {
+  const ctx = store.context()
+  const registry = useRegistryRef.current
+  const def = registry?.get(id)
+
+  if (!def) {
+    store.showToast(`未知动作：${id}`, 'warn')
+    return { ok: false, message: `unknown action ${id}` }
+  }
+
+  // Permission gate. The prototype shows the prompt inline as a toast; the
+  // product renders a real confirmation card.
+  const outcome = checkPermission(def.risk, usePermissionsRef.current, {
+    domain: typeof args.url === 'string' ? safeHost(args.url) : undefined,
+    approvedDomains: useApprovedDomainsRef.current,
+  })
+
+  if (outcome.kind === 'refuse') {
+    store.showToast(outcome.reason, 'warn')
+    return { ok: false, message: outcome.reason }
+  }
+
+  if (outcome.kind === 'ask') {
+    const approved = await store.requestConfirm({
+      actionId: id,
+      title: def.title,
+      reason: outcome.reason,
+      group: outcome.group,
+      args,
+    })
+    if (!approved) {
+      store.showToast('已取消', 'info')
+      return { ok: false, message: 'user denied' }
+    }
+  }
+
+  switch (id) {
+    case 'nav.go': {
+      const location = resolveLocation(String(args.location ?? ''))
+      if (location.kind === 'web') store.openWeb(location.url)
+      else store.openPath(location.path)
+      return { ok: true }
+    }
+    case 'nav.back':
+      store.navigateHistory(-1)
+      return { ok: true }
+    case 'nav.forward':
+      store.navigateHistory(1)
+      return { ok: true }
+    case 'tab.new':
+      store.newTab()
+      return { ok: true }
+    case 'tab.close':
+      store.closeTab(String(args.tabId ?? store.getSnapshot().activeTabId))
+      return { ok: true }
+    case 'tab.next': {
+      const { tabs, activeTabId } = store.getSnapshot()
+      const index = tabs.findIndex((t) => t.id === activeTabId)
+      store.selectTab(tabs[(index + 1) % tabs.length].id)
+      return { ok: true }
+    }
+    case 'pane.split':
+      store.splitPane()
+      return { ok: true }
+    case 'pane.close':
+      store.closePane(String(args.paneId ?? store.activePane().id))
+      return { ok: true }
+    case 'pane.focus':
+      store.setActivePane(String(args.paneId ?? ctx.activePaneId))
+      return { ok: true }
+    case 'file.open': {
+      const path = String(args.path ?? '')
+      const entries = listDirectory(dirOf(path))
+      const entry = entries.find((e) => e.path === path)
+      if (entry?.type === 'directory') {
+        store.openPath(path)
+        return { ok: true }
+      }
+      // A .url entry opens as a website, in this pane.
+      if (entry?.url) {
+        store.openWeb(entry.url)
+        return { ok: true }
+      }
+      store.showToast(`已选择 ${basename(path)}（预览见右侧详情）`)
+      return { ok: true }
+    }
+    case 'file.openWeb': {
+      const path = String(args.path ?? '')
+      const entry = listDirectory(dirOf(path)).find((e) => e.path === path)
+      store.openWeb(entry?.url ?? String(args.url ?? 'https://example.com/'))
+      return { ok: true }
+    }
+    case 'web.open':
+      store.openWeb(String(args.url ?? 'https://example.com/'))
+      return { ok: true }
+    case 'web.reload': {
+      const pane = store.activePane()
+      if (pane.kind === 'web' && pane.web) {
+        const key = pane.web.url
+        store.updatePane(pane.id, { web: { ...pane.web, url: `${key}${key.includes('?') ? '&' : '?'}_=${Date.now()}` } })
+      }
+      return { ok: true }
+    }
+    case 'bookmark.add': {
+      const location = store.activePane().location
+      const label = location.kind === 'web' ? safeHost(location.url) : basename(location.path)
+      const state = store.getSnapshot()
+      store.set({
+        bookmarks: [
+          ...state.bookmarks,
+          { id: `b${Date.now()}`, label, location },
+        ],
+      })
+      store.showToast(`已添加到快速访问：${label}`)
+      return { ok: true }
+    }
+    case 'file.newFolder': {
+      const pane = store.activePane()
+      const path = pane.files?.path ?? MOCK_ROOT
+      store.showToast(`将在 ${path} 新建文件夹（原型中不实际写入磁盘）`)
+      return { ok: true }
+    }
+    case 'file.rename':
+      store.setRenameDialog(true)
+      return { ok: true }
+    case 'file.move':
+      store.showToast('移动到（原型中为占位）')
+      return { ok: true }
+    case 'file.delete':
+      store.showToast('移到回收站（原型中为占位）', 'warn')
+      return { ok: true }
+    case 'assistant.toggle':
+      store.toggleAssistant()
+      return { ok: true }
+    case 'assistant.dock':
+      store.setAssistantDock((args.dock as never) ?? 'bottom')
+      return { ok: true }
+    case 'assistant.send':
+      await sendToAssistant(String(args.text ?? ''))
+      return { ok: true }
+    default:
+      return { ok: true }
+  }
+}
+
+function dirOf(path: string): string {
+  const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  return index > 0 ? path.slice(0, index) : path
+}
+
+function safeHost(url: string): string {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return url
+  }
+}
+
+async function sendToAssistant(text: string) {
+  const messageId = `m${Date.now()}`
+  store.pushMessage({ id: messageId, role: 'user', text, tools: [], artifacts: [] })
+  const replyId = `m${Date.now()}-r`
+  store.pushMessage({ id: replyId, role: 'assistant', text: '', tools: [], artifacts: [] })
+
+  let acc = ''
+  for await (const event of assistant.send(text)) {
+    if (event.type === 'text') {
+      acc += event.text
+      store.updateMessage(replyId, { text: acc })
+    } else if (event.type === 'tool' && event.tool) {
+      const existing = store.getSnapshot().messages.find((m) => m.id === replyId)
+      const tools = existing?.tools ?? []
+      const index = tools.findIndex((t) => t.id === event.tool!.id)
+      if (index >= 0) {
+        const next = [...tools]
+        next[index] = event.tool!
+        store.updateMessage(replyId, { tools: next })
+      } else {
+        store.updateMessage(replyId, { tools: [...tools, event.tool!] })
+      }
+    } else if (event.type === 'artifact' && event.artifact) {
+      const existing = store.getSnapshot().messages.find((m) => m.id === replyId)
+      store.updateMessage(replyId, { artifacts: [...(existing?.artifacts ?? []), event.artifact!] })
+    } else if (event.type === 'error') {
+      store.updateMessage(replyId, { text: event.error ?? '出错' })
+    }
+  }
+}
+
+export default function App() {
+  const state = useStoreSnapshot()
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark')
+  const [permissions] = useState<PermissionState>(defaultPermissions)
+  const [approvedDomains] = useState<string[]>([])
+  const registry = useMemo(() => new ActionRegistry(), [])
+
+  usePermissionsRef.current = permissions
+  useApprovedDomainsRef.current = approvedDomains
+  useRegistryRef.current = registry
+
+  useEffect(() => {
+    registry.register(...createActions(applyAction))
+    // The command palette reads the same registry the menus and the assistant
+    // use, so every registered action is reachable from the keyboard.
+    ;(window as never as { __weaveRegistry?: ActionRegistry }).__weaveRegistry = registry
+  }, [registry])
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
+
+  // Global shortcuts.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement
+      const typing = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA'
+
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        store.setCommandPalette(true)
+        return
+      }
+      if (event.key === 'Escape') {
+        if (store.getSnapshot().commandPaletteOpen) store.setCommandPalette(false)
+        return
+      }
+      if (typing) return
+
+      if (event.key === 'Tab' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault()
+        store.togglePaneMode()
+        return
+      }
+      if (event.ctrlKey || event.metaKey) {
+        const key = event.key.toLowerCase()
+        if (key === 't' && !event.shiftKey) {
+          event.preventDefault()
+          store.newTab()
+        } else if (key === 'w' && !event.shiftKey) {
+          event.preventDefault()
+          store.closeTab(store.getSnapshot().activeTabId)
+        } else if (key === 'arrowleft') {
+          event.preventDefault()
+          void applyAction('nav.back', {})
+        } else if (key === 'arrowright') {
+          event.preventDefault()
+          void applyAction('nav.forward', {})
+        } else if (key === 'j') {
+          event.preventDefault()
+          void applyAction('assistant.toggle', {})
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const onOpenArtifact = useCallback((path: string) => {
+    const dir = dirOf(path)
+    store.openPath(dir)
+    store.showToast(`已在文件窗格打开 ${basename(path)} 所在目录`)
+  }, [])
+
+  // A side-docked assistant plus the detail bar would leave the panes too
+  // narrow to read, so the detail bar yields while the assistant is docked
+  // beside them.
+  const sideDock = state.assistantOpen && (state.assistantDock === 'left' || state.assistantDock === 'right')
+
+  return (
+    <div className="app">
+      <TitleBar
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+      />
+
+      <div className="app__body">
+        <NavTree />
+
+        {/* A left-docked assistant sits between the navigation tree and the
+            panes, which is what "bottom left corner" means visually. */}
+        {state.assistantDock === 'left' && state.assistantOpen && (
+          <AssistantPanel onOpenArtifact={onOpenArtifact} />
+        )}
+
+        <div className="app__center">
+          <div className="app__body">
+            <PaneGrid />
+          </div>
+
+          {state.assistantDock === 'bottom' && state.assistantOpen && (
+            <AssistantPanel onOpenArtifact={onOpenArtifact} />
+          )}
+        </div>
+
+        {state.assistantDock === 'right' && state.assistantOpen && (
+          <AssistantPanel onOpenArtifact={onOpenArtifact} />
+        )}
+
+        {!sideDock && <DetailBar />}
+      </div>
+
+      <StatusBar />
+
+      {state.commandPaletteOpen && <CommandPalette />}
+
+      {state.renameDialogOpen && <RenameDialog onClose={() => store.setRenameDialog(false)} />}
+
+      <ContextMenu />
+
+      <ConfirmDialog />
+
+      {state.toast && (
+        <div className={`toast${state.toast.kind === 'warn' ? ' toast--warn' : ''}`}>{state.toast.text}</div>
+      )}
+    </div>
+  )
+}
+
+// Refs keep the action closure stable while still reading current state.
+const usePermissionsRef = { current: defaultPermissions() } as { current: PermissionState }
+const useApprovedDomainsRef = { current: [] as string[] } as { current: string[] }
+const useRegistryRef = { current: null as ActionRegistry | null }

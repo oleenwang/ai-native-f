@@ -1,0 +1,22 @@
+{
+  "name": "weave",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI-Native file manager with embedded browser and DSH assistant",
+  "type": "module",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "build": "node tools/build.js",
+    "web": "vite",
+    "web:build": "vite build",
+    "web:preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  }
+}

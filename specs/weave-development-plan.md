@@ -1,0 +1,234 @@
+# Weave 开发计划与 Checklist
+
+> 版本 v1.0 · 2026-12-05
+> 关联：[产品形态](weave-v0.3-pulse-based-design.md) · [原型规格](weave-prototype-spec.md) · [原型代码](../weave/)
+
+---
+
+## 1. 项目现状
+
+| 项 | 状态 |
+|---|---|
+| 产品形态规划 | ✅ 完成（v0.3） |
+| 产品原型 | ✅ 完成（v0.1.0，35 项自动验收） |
+| 技术栈验证 | 🟡 部分（Playwright/Cloudflare/npm 已验证；Electron/MCP 未验证） |
+| 版本控制 | 🔴 **缺失**（本机无 git，项目未纳管） |
+| 自动化验收 | ✅ 有（`tools/verify.mjs`，35 项） |
+| 开发计划 | ✅ 本文档 |
+
+### 1.1 已验证的技术事实（可直接依赖）
+
+| 事实 | 证据 |
+|---|---|
+| `playwright-core` 可驱动系统 Chrome 155 | `tmp/pwtest/probe.js` 实测 |
+| 无需下载浏览器二进制 | `executablePath` 指向系统 Chrome |
+| stealth 补丁**打不穿** Cloudflare | 三组对比实测 |
+| 持久化 profile + `cf_clearance` 复用**有效** | 三阶段实测 |
+| 直解 npm tarball 可装依赖 | 无 npm/pnpm CLI 环境 |
+| DSH 有 `mcpManager`，支持 stdio MCP | `cordis_inspect_query` |
+| DSH 的 `browserUse` 是空的官方 provider 槽 | `cordis_inspect_query` |
+
+### 1.2 待验证的高风险假设
+
+| 假设 | 影响 | 验证阶段 |
+|---|---|---|
+| Electron `<webview>` 可被 Playwright 附加 | 决定网站窗格与采集器能否合体 | **P0.1** |
+| DSH 可作为 MCP Server 被外部连接 | 决定助手面板能否自绘 | **P0.2** |
+| `<webview>` 登录态可导出给 Playwright | 决定能否共用登录 | **P0.4** |
+
+---
+
+## 2. 里程碑
+
+| 里程碑 | 内容 | 验收标志 | 预估 |
+|---|---|---|---|
+| **M0** 原型 | 形态验证 | 35 项自动验收通过 | ✅ 已完成 |
+| **M1** 地基 | 版本控制 + Electron 外壳 + 真实文件系统 | 能在 Electron 里浏览真实磁盘 | 2 周 |
+| **M2** 浏览器 | webview 窗格 + 采集引擎 + 反爬 | 能抓取一个 Cloudflare 站点并存成文件 | 2 周 |
+| **M3** 大脑 | DSH 双向集成 | Agent 能在界面上驱动浏览器并落盘 | 1.5 周 |
+| **M4** 闭环 | 爬取 → 落盘 → 清洗 → 回写 | 端到端双向链路可演示 | 1 周 |
+| **M5** 插件 | 能力插件 + 面板插件 | 能装一个第三方插件 | 1 周 |
+| **M6** 发布 | 打磨 + 打包 + 文档 | 可安装的构建产物 | 1.5 周 |
+
+**总计约 9 周**（单人全职估算；并行可压缩）。
+
+---
+
+## 3. 分阶段 Checklist
+
+> 勾选规则：**只有通过该任务的验收标准才能打勾**。验收标准写在任务后的括号里。
+> 每个任务同时登记到团队任务板，看板是执行视图，本文档是计划视图。
+
+### P0 — 技术验证与地基（阻塞后续一切）
+
+- [ ] **P0.1** Electron `<webview>` 能否被 Playwright 附加
+  - 起最小 Electron 应用 + `<webview>`，尝试 `webContents.debugger.attach` 与 CDP 连接
+  - 验收：能给页面发 `Page.navigate` 并读回 `document.title`
+  - **若失败**：走 storageState 同步方案（已验证可行），网站窗格与采集器分开
+- [ ] **P0.2** DSH 能否作为 MCP Server 被外部连接
+  - 检查 DSH 是否有 server 侧能力；若无，评估 `api-remotes` 自绘方案
+  - 验收：外部进程能连上并拿到会话列表
+- [ ] **P0.3** DSH 能否连接 Weave 的 MCP Server
+  - 写一个最小 stdio MCP server，用 `ctx.mcpManager.register` 挂载
+  - 验收：DSH 能调用该 server 的工具
+- [ ] **P0.4** `<webview>` 登录态 → Playwright `storageState` 复用
+  - 在 webview 登录某站 → 导出 cookie → Playwright 复用
+  - 验收：Playwright 带 cookie 访问需要登录的页面成功
+- [ ] **P0.5** 版本控制落地（**硬阻塞**）
+  - 本机无 git。安装便携版 git 或改用可用的 VCS
+  - 初始化仓库、`.gitignore`（排除 `node_modules/`、`dist/`、`shots/`、`.cache/`）
+  - 验收：`git status` 正常，首次提交完成
+- [x] **P0.6** 自动化验收基线 ✅ 2026-12-05
+  - `tools/check.mjs` 一条命令：构建 → 起临时服务 → 跑 verify → 关服务 → 返回退出码
+  - 验收：成功退出 0；**已做负向验证**——把 `newTab()` 改成空操作后，构建通过、`F1b` 两项 FAIL、退出 1
+  - 依赖拆分：`tools/static-server.mjs`（可复用）、`serve.mjs`、`check.mjs`
+
+### P1 — Electron 外壳与真实文件系统（M1）
+
+- [ ] **P1.1** Electron 三进程骨架（main / preload / renderer）
+  - 验收：`electron .` 起窗口，渲染现有 React UI
+- [ ] **P1.2** 安全基线
+  - `contextIsolation: true`、`nodeIntegration: false`、preload 白名单 IPC
+  - 验收：renderer 无法直接 `require('fs')`
+- [ ] **P1.3** 真实文件系统接入（替换 `mock/fs.ts`）
+  - 走 DSH `workspaceFiles` 或 Node `fs`；保持 `listDirectory/statFile` 接口不变
+  - 验收：能浏览真实磁盘目录，大目录不卡
+- [ ] **P1.4** 文件操作：新建 / 重命名 / 移动 / 复制 / 回收站删除
+  - 验收：每个操作可撤销，失败有明确原因
+- [ ] **P1.5** 布局持久化
+  - 每标签页布局、窗口尺寸、停靠位置、折叠状态
+  - 验收：重启后完全恢复
+- [ ] **P1.6** 大目录性能
+  - 虚拟滚动，万级条目可用
+  - 验收：10000 条目目录滚动帧率 ≥ 50fps
+- [ ] **P1.7** 真实文件预览接入
+  - 图片 / PDF / 代码高亮 / Markdown 用真实文件
+  - 验收：现有 6 类预览在真实文件上工作
+
+### P2 — 浏览器窗格与采集引擎（M2）
+
+- [ ] **P2.1** `<webview>` 窗格替换 iframe
+  - 验收：跨域站点可正常显示与导航
+- [ ] **P2.2** 统一地址栏对接 webview 导航事件
+  - 验收：前进/后退/刷新/面包屑全部可用
+- [ ] **P2.3** Playwright 持久化 Chrome profile
+  - 验收：profile 跨重启保留 cookie
+- [ ] **P2.4** Cloudflare clearance 复用 + 人工接管
+  - headed 弹窗让人过挑战 → clearance 落库 → headless 复用
+  - 验收：过一个真实 CF 站点后，后续抓取无需人工
+- [ ] **P2.5** 语义快照 `read_page`
+  - 压缩可交互元素为带序号清单
+  - 验收：单页 token 数 < 2000
+- [ ] **P2.6** 结构化抽取 `extract` / `to_table`
+  - 验收：能从真实表格页抽成 CSV
+- [ ] **P2.7** 落盘 `save`
+  - 验收：抓取产物出现在文件窗格并可被 `read` 读取
+- [ ] **P2.8** 域名策略与速率限制
+  - 白名单、每域 QPS、robots 尊重开关
+  - 验收：超限被拒绝并给出原因
+
+### P3 — DSH 双向集成（M3）
+
+- [ ] **P3.1** `DshAssistantProvider`（MCP 客户端）
+  - 替换 `MockAssistantProvider`，保留 `AssistantProvider` 接口
+  - 验收：助手面板显示真实 DSH 回复
+- [ ] **P3.2** Weave MCP Server（文件域 + 浏览器域）
+  - 暴露 `list_dir`/`read_file`/`search`/`browser_*`/`get_context`
+  - 验收：DSH 能调用并返回真实数据
+- [ ] **P3.3** `run_action` 桥接
+  - AI 调用即走同一张动作表
+  - 验收：AI 执行的动作在 UI 上等价于用户点击
+- [ ] **P3.4** 真实工具调用卡片
+  - 用 DSH 流式事件渲染，非 mock
+  - 验收：卡片状态与真实执行一致
+- [ ] **P3.5** 产物联动
+  - DSH `present` 的文件能在 Weave 直接打开
+  - 验收：点击产物定位到文件窗格
+- [ ] **P3.6** 权限门与 DSH 审批打通
+  - 高风险动作走 DSH `ctx.approval` 或 Weave 自绘卡
+  - 验收：删除/支付类操作必须人工确认
+
+### P4 — 融合闭环（M4）
+
+- [ ] **P4.1** 抓取管道编排（采集 → 落盘 → 结构化）
+- [ ] **P4.2** 抽取规则文件化（`rules/*.json`，可 diff / 可复用）
+- [ ] **P4.3** 回写链路（`fill_form` / `submit`）
+- [ ] **P4.4** 审计日志（谁、何时、对哪个域、做了什么）
+- [ ] **P4.5** 双向端到端验收
+  - 验收：一条命令完成"抓表 → 存 CSV → 改数据 → 填回网页"
+
+### P5 — 插件体系（M5）
+
+- [ ] **P5.1** 插件清单格式（MCP + 面板声明）
+- [ ] **P5.2** MCP 能力插件加载与生命周期
+- [ ] **P5.3** 声明式面板插件
+- [ ] **P5.4** 示例插件 ×2（一个能力、一个面板）
+- [ ] **P5.5** 插件安装/启用/卸载 UI
+
+### P6 — 打磨与发布（M6）
+
+- [ ] **P6.1** 启动性能（冷启动 < 2s）
+- [ ] **P6.2** 内存（空闲 < 300MB）
+- [ ] **P6.3** 无障碍（键盘全可达、焦点可见、屏幕阅读器标签）
+- [ ] **P6.4** 快捷键完整表 + 冲突检测
+- [ ] **P6.5** 设置页（权限、代理、profile、主题）
+- [ ] **P6.6** 打包分发（安装包、自动更新）
+- [ ] **P6.7** 文档（用户手册、插件开发指南）
+
+---
+
+## 4. Definition of Done
+
+一个任务只有全部满足才算完成：
+
+1. **代码**：实现完整，无 `TODO` 遗留
+2. **验收**：该任务列的验收标准逐条通过
+3. **自动化**：至少有 1 条 `verify.mjs` 检查覆盖（不能手动验就算完）
+4. **回归**：跑完整套 `verify.mjs`，无新增失败
+5. **文档**：README 或规格文档同步
+6. **无障碍**：新 UI 键盘可达、有可访问名称
+
+---
+
+## 5. 风险登记表
+
+| ID | 风险 | 概率 | 影响 | 对策 | 触发点 |
+|---|---|---|---|---|---|
+| R1 | `<webview>` 无法附加 CDP | 中 | 高 | 退回 storageState 同步（已验证） | P0.1 |
+| R2 | DSH 无 MCP server 侧 | 中 | 高 | 用 `api-remotes` 自绘会话 | P0.2 |
+| R3 | 无 git 导致代码丢失/无法协作 | **高** | **高** | P0.5 立即解决 | 现在 |
+| R4 | CF 站点需要手机验证 | 中 | 中 | 人工接管兜底 | P2.4 |
+| R5 | Playwright 与 Electron Chromium 版本冲突 | 中 | 中 | 采集始终用系统 Chrome | P2.3 |
+| R6 | 大目录性能不达标 | 中 | 中 | 虚拟滚动 + 分页 | P1.6 |
+| R7 | Electron 内存过高 | 中 | 中 | 标签页按需渲染 | P6.2 |
+| R8 | 插件生态冷启动 | 高 | 低 | 首版只求 2 个示例 | P5 |
+| R9 | 权限门被误认为安全沙箱 | 中 | 中 | 文档明确"是 UX 门不是沙箱" | P3.6 |
+
+---
+
+## 6. 看板使用规则
+
+1. **任务板是唯一执行视图**。新增工作必须先建任务，不允许"顺手做"。
+2. **任务粒度**：不超过 2 天。超过则拆分。
+3. **认领**：`claim` 前先 `get` 拿最新 revision。
+4. **依赖**：P0.x 未完成时，P1+ 任务标记 `blocked_by`。
+5. **写作用域**：任务声明 `write_scopes`，避免并行冲突。
+6. **完成**：先跑验收，再 `complete`。不允许"代码写完就标完成"。
+
+---
+
+## 7. 当前迭代（Sprint 1）
+
+**目标**：清掉所有地基阻塞项，产出 M1 的可运行骨架。
+
+| 顺序 | 任务 | 阻塞谁 |
+|---|---|---|
+| 1 | P0.5 版本控制 | 全部 |
+| 2 | P0.1 webview + Playwright | P2.1 |
+| 3 | P0.2 DSH MCP server 侧 | P3.1 |
+| 4 | P0.3 DSH 连 Weave MCP | P3.2 |
+| 5 | P0.4 登录态导出 | P2.4 |
+| 6 | P0.6 CI 基线 | 全部 |
+| 7 | P1.1 Electron 骨架 | P1.* |
+
+**Sprint 1 完成标准**：P0 全部打勾 + Electron 窗口能起 + CI 一命令可跑。

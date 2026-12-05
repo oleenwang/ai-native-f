@@ -1,0 +1,519 @@
+/**
+ * Application store.
+ *
+ * A single owner of all state so that actions, the UI and the assistant all
+ * mutate through the same path. This mirrors the reference design's "one
+ * action table, five entry points" rule: the UI never mutates state directly,
+ * it dispatches an action.
+ *
+ * Tabs each own a full pane layout. The snapshot also exposes `panes`,
+ * `layouts` and `activePaneId` as mirrors of the active tab, so components
+ * read the active layout without knowing tabs exist.
+ */
+
+import { useSyncExternalStore } from 'react'
+import type {
+  AssistantDock,
+  Artifact,
+  Location,
+  PaneState,
+  ToolCall,
+  WeaveContext,
+  Workspace,
+} from '../core/types'
+import { basename, joinPath } from '../core/location'
+import { listDirectory, MOCK_ROOT, MOCK_TREE } from '../mock/fs'
+import type { ActionResult } from '../core/actions'
+
+export interface Message {
+  id: string
+  role: 'user' | 'assistant'
+  text?: string
+  tools: ToolCall[]
+  artifacts: Artifact[]
+}
+
+/** One tab: a complete pane layout with its own focus. */
+export interface Tab {
+  id: string
+  panes: PaneState[]
+  layouts: Record<string, number>
+  activePaneId: string
+}
+
+/**
+ * One pending permission prompt.
+ *
+ * The store owns the request; the confirmation dialog resolves it. This keeps
+ * "may I run this" out of the action handler so both the UI and the assistant
+ * go through the same gate.
+ */
+export interface PendingConfirm {
+  id: string
+  actionId: string
+  title: string
+  reason: string
+  group: string
+  args: Record<string, unknown>
+  resolve: (approved: boolean) => void
+}
+
+export interface AppState {
+  tabs: Tab[]
+  activeTabId: string
+
+  /** Mirrors of the active tab, rebuilt on every state change. */
+  panes: PaneState[]
+  layouts: Record<string, number>
+  activePaneId: string
+
+  bookmarks: { id: string; label: string; location: Location }[]
+  workspaces: Workspace[]
+  activeWorkspaceId: string | null
+
+  assistantOpen: boolean
+  assistantDock: AssistantDock
+  assistantHeight: number
+  messages: Message[]
+  assistantConnected: boolean
+
+  commandPaletteOpen: boolean
+  renameDialogOpen: boolean
+  pendingConfirm: PendingConfirm | null
+  toast: { text: string; kind: 'info' | 'warn' } | null
+
+  /** Bumped whenever the mock filesystem changes underneath React. */
+  fsRevision: number
+}
+
+let paneCounter = 0
+let tabCounter = 0
+
+function nextPaneId(): string {
+  paneCounter += 1
+  return `pane-${paneCounter}`
+}
+
+function nextTabId(): string {
+  tabCounter += 1
+  return `tab-${tabCounter}`
+}
+
+function makeFilePane(path: string): PaneState {
+  return {
+    id: nextPaneId(),
+    kind: 'files',
+    location: { kind: 'file', path },
+    files: { path, selected: [], scrollTop: 0, history: [path], historyIndex: 0 },
+    web: { url: '', title: '', scrollTop: 0, history: [], historyIndex: -1 },
+  }
+}
+
+function makeTab(path = MOCK_ROOT): Tab {
+  const pane = makeFilePane(path)
+  return { id: nextTabId(), panes: [pane], layouts: { [pane.id]: 1 }, activePaneId: pane.id }
+}
+
+function initialState(): AppState {
+  const tab = makeTab()
+  return {
+    tabs: [tab],
+    activeTabId: tab.id,
+    panes: tab.panes,
+    layouts: tab.layouts,
+    activePaneId: tab.activePaneId,
+    bookmarks: [
+      { id: 'b1', label: '项目A', location: { kind: 'file', path: joinPath(MOCK_ROOT, '项目A') } },
+      { id: 'b2', label: '素材', location: { kind: 'file', path: joinPath(MOCK_ROOT, '素材') } },
+      { id: 'b3', label: 'Example', location: { kind: 'web', url: 'https://example.com/' } },
+    ],
+    workspaces: [
+      {
+        id: 'w1',
+        name: '素材 → 项目 → 交付',
+        color: '#4c8dff',
+        roots: [
+          { kind: 'file', path: joinPath(MOCK_ROOT, '素材') },
+          { kind: 'file', path: joinPath(MOCK_ROOT, '项目A') },
+          { kind: 'file', path: joinPath(MOCK_ROOT, '交付') },
+        ],
+      },
+    ],
+    activeWorkspaceId: 'w1',
+    assistantOpen: true,
+    assistantDock: 'bottom',
+    assistantHeight: 300,
+    messages: [],
+    assistantConnected: true,
+    commandPaletteOpen: false,
+    renameDialogOpen: false,
+    pendingConfirm: null,
+    toast: null,
+    fsRevision: 0,
+  }
+}
+
+type Listener = () => void
+
+class Store {
+  private state: AppState = initialState()
+  private listeners = new Set<Listener>()
+
+  subscribe = (listener: Listener): (() => void) => {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  getSnapshot = (): AppState => this.state
+
+  /** Replace the state, then refresh the active-tab mirrors. */
+  private set(patch: Partial<AppState>): void {
+    const merged = { ...this.state, ...patch }
+    const tab = merged.tabs.find((t) => t.id === merged.activeTabId) ?? merged.tabs[0]
+    this.state = {
+      ...merged,
+      activeTabId: tab.id,
+      panes: tab.panes,
+      layouts: tab.layouts,
+      activePaneId: tab.activePaneId,
+    }
+    this.listeners.forEach((l) => l())
+  }
+
+  /** Rewrite the active tab and re-derive the mirrors. */
+  private updateActiveTab(updater: (tab: Tab) => Tab): void {
+    const current = this.activeTab()
+    const next = updater(current)
+    this.set({
+      tabs: this.state.tabs.map((t) => (t.id === next.id ? next : t)),
+    })
+  }
+
+  activeTab(): Tab {
+    return this.state.tabs.find((t) => t.id === this.state.activeTabId) ?? this.state.tabs[0]
+  }
+
+  context(): WeaveContext {
+    const active = this.state.panes.find((p) => p.id === this.state.activePaneId) ?? this.state.panes[0]
+    return {
+      panes: this.state.panes,
+      activePaneId: active.id,
+      activeLocation: active.location,
+      selectedPaths: active.files?.selected ?? [],
+      assistantOpen: this.state.assistantOpen,
+      assistantDock: this.state.assistantDock,
+      workspaceId: this.state.activeWorkspaceId,
+    }
+  }
+
+  activePane(): PaneState {
+    return this.state.panes.find((p) => p.id === this.state.activePaneId) ?? this.state.panes[0]
+  }
+
+  // ---- tabs ---------------------------------------------------------
+
+  newTab(): void {
+    const tab = makeTab()
+    this.set({ tabs: [...this.state.tabs, tab], activeTabId: tab.id })
+  }
+
+  selectTab(id: string): void {
+    if (this.state.tabs.some((t) => t.id === id)) this.set({ activeTabId: id })
+  }
+
+  closeTab(id: string): void {
+    if (this.state.tabs.length <= 1) return
+    const remaining = this.state.tabs.filter((t) => t.id !== id)
+    const activeTabId =
+      this.state.activeTabId === id ? remaining[Math.max(0, remaining.length - 1)].id : this.state.activeTabId
+    this.set({ tabs: remaining, activeTabId })
+  }
+
+  /** The tab chip's label: the active pane's last path segment or host. */
+  tabTitle(tab: Tab): string {
+    const pane = tab.panes.find((p) => p.id === tab.activePaneId) ?? tab.panes[0]
+    if (!pane) return '新标签页'
+    if (pane.kind === 'web') {
+      try {
+        return new URL(pane.web?.url ?? '').hostname || '网页'
+      } catch {
+        return '网页'
+      }
+    }
+    return basename(pane.files?.path ?? '') || '此电脑'
+  }
+
+  tabIcon(tab: Tab): string {
+    const pane = tab.panes.find((p) => p.id === tab.activePaneId) ?? tab.panes[0]
+    if (pane?.kind === 'web') return '🌐'
+    return '📁'
+  }
+
+  // ---- pane helpers -------------------------------------------------
+
+  updatePane(id: string, patch: Partial<PaneState>): void {
+    this.updateActiveTab((tab) => ({
+      ...tab,
+      panes: tab.panes.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    }))
+  }
+
+  setActivePane(id: string): void {
+    this.updateActiveTab((tab) =>
+      tab.panes.some((p) => p.id === id) ? { ...tab, activePaneId: id } : tab,
+    )
+  }
+
+  /** Switch the active pane to show a file directory. */
+  openPath(path: string, paneId?: string): void {
+    const id = paneId ?? this.state.activePaneId
+    const pane = this.state.panes.find((p) => p.id === id)
+    if (!pane) return
+    const history = pane.files?.history ?? []
+    const historyIndex = (pane.files?.historyIndex ?? -1) + 1
+    this.updateActiveTab((tab) => ({
+      ...tab,
+      activePaneId: id,
+      panes: tab.panes.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              kind: 'files',
+              location: { kind: 'file', path },
+              files: {
+                path,
+                selected: [],
+                scrollTop: 0,
+                history: [...history.slice(0, historyIndex), path],
+                historyIndex,
+              },
+            }
+          : p,
+      ),
+    }))
+  }
+
+  /**
+   * Switch the active pane to show a website, in place.
+   *
+   * This is the core of "open a website inside a folder without jumping
+   * around": the pane keeps its identity, and its previous file state is
+   * preserved so switching back restores it.
+   */
+  openWeb(url: string, paneId?: string): void {
+    const id = paneId ?? this.state.activePaneId
+    const pane = this.state.panes.find((p) => p.id === id)
+    if (!pane) return
+    const history = pane.web?.history ?? []
+    const historyIndex = (pane.web?.historyIndex ?? -1) + 1
+    let title = url
+    try {
+      title = new URL(url).hostname
+    } catch {
+      /* keep url */
+    }
+    this.updateActiveTab((tab) => ({
+      ...tab,
+      activePaneId: id,
+      panes: tab.panes.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              kind: 'web',
+              location: { kind: 'web', url },
+              web: {
+                url,
+                title,
+                scrollTop: 0,
+                history: [...history.slice(0, historyIndex), url],
+                historyIndex,
+              },
+            }
+          : p,
+      ),
+    }))
+  }
+
+  /** Toggle the active pane between its file view and its web view. */
+  togglePaneMode(): void {
+    const pane = this.activePane()
+    if (pane.kind === 'files') {
+      const last = pane.web?.history?.[pane.web.historyIndex]
+      this.openWeb(last ?? 'https://example.com/', pane.id)
+    } else {
+      const last = pane.files?.history?.[pane.files.historyIndex]
+      this.openPath(last ?? MOCK_ROOT, pane.id)
+    }
+  }
+
+  navigateHistory(direction: -1 | 1): void {
+    const pane = this.activePane()
+    if (pane.kind === 'files' && pane.files) {
+      const next = pane.files.historyIndex + direction
+      if (next < 0 || next >= pane.files.history.length) return
+      const path = pane.files.history[next]
+      this.updatePane(pane.id, {
+        files: { ...pane.files, path, historyIndex: next, selected: [] },
+        location: { kind: 'file', path },
+      })
+      return
+    }
+    if (pane.kind === 'web' && pane.web) {
+      const next = pane.web.historyIndex + direction
+      if (next < 0 || next >= pane.web.history.length) return
+      const url = pane.web.history[next]
+      this.updatePane(pane.id, {
+        web: { ...pane.web, url, historyIndex: next, title: url },
+        location: { kind: 'web', url },
+      })
+    }
+  }
+
+  // ---- selection ----------------------------------------------------
+
+  toggleSelection(path: string): void {
+    const pane = this.activePane()
+    if (!pane.files) return
+    const selected = pane.files.selected.includes(path)
+      ? pane.files.selected.filter((p) => p !== path)
+      : [...pane.files.selected, path]
+    this.updatePane(pane.id, { files: { ...pane.files, selected } })
+  }
+
+  clearSelection(): void {
+    const pane = this.activePane()
+    if (!pane.files) return
+    this.updatePane(pane.id, { files: { ...pane.files, selected: [] } })
+  }
+
+  // ---- layout -------------------------------------------------------
+
+  splitPane(): void {
+    const pane = this.activePane()
+    const fresh = makeFilePane(pane.kind === 'files' ? pane.files?.path ?? MOCK_ROOT : MOCK_ROOT)
+    this.updateActiveTab((tab) => ({
+      ...tab,
+      panes: [...tab.panes, fresh],
+      layouts: { ...tab.layouts, [pane.id]: 0.5, [fresh.id]: 0.5 },
+      activePaneId: fresh.id,
+    }))
+  }
+
+  closePane(id: string): void {
+    if (this.state.panes.length <= 1) return
+    this.updateActiveTab((tab) => {
+      const remaining = tab.panes.filter((p) => p.id !== id)
+      const share = 1 / remaining.length
+      const layouts: Record<string, number> = {}
+      remaining.forEach((p) => {
+        layouts[p.id] = share
+      })
+      return {
+        ...tab,
+        panes: remaining,
+        layouts,
+        activePaneId: remaining[0].id,
+      }
+    })
+  }
+
+  /** Replace the whole weight map, used by the drag-resize splitters. */
+  setLayouts(layouts: Record<string, number>): void {
+    this.updateActiveTab((tab) => ({ ...tab, layouts }))
+  }
+
+  setAssistantHeight(height: number): void {
+    this.set({ assistantHeight: Math.max(120, Math.min(640, height)) })
+  }
+
+  /**
+   * Re-publish state so panes re-read the mock filesystem.
+   *
+   * The mock tree is mutable and lives outside React, so after a create or a
+   * move the tree has changed but no snapshot has. Bumping a counter is enough
+   * to make every pane recompute its listing.
+   */
+  refresh(): void {
+    this.set({ fsRevision: this.state.fsRevision + 1 })
+  }
+
+  // ---- assistant ----------------------------------------------------
+
+  setAssistantDock(dock: AssistantDock): void {
+    this.set({ assistantDock: dock })
+  }
+
+  toggleAssistant(): void {
+    this.set({ assistantOpen: !this.state.assistantOpen })
+  }
+
+  pushMessage(message: Message): void {
+    this.set({ messages: [...this.state.messages, message] })
+  }
+
+  updateMessage(id: string, patch: Partial<Message>): void {
+    this.set({
+      messages: this.state.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+    })
+  }
+
+  setCommandPalette(open: boolean): void {
+    this.set({ commandPaletteOpen: open })
+  }
+
+  setRenameDialog(open: boolean): void {
+    this.set({ renameDialogOpen: open })
+  }
+
+  /**
+   * Ask the user to approve one action. Resolves false when a new prompt
+   * replaces the old one, so a stale handler can never run.
+   */
+  requestConfirm(request: Omit<PendingConfirm, 'id' | 'resolve'>): Promise<boolean> {
+    return new Promise((resolve) => {
+      const previous = this.state.pendingConfirm
+      if (previous) previous.resolve(false)
+
+      const id = `c${Date.now()}`
+      this.set({
+        pendingConfirm: {
+          ...request,
+          id,
+          resolve: (approved: boolean) => {
+            const current = this.state.pendingConfirm
+            if (current?.id === id) this.set({ pendingConfirm: null })
+            resolve(approved)
+          },
+        },
+      })
+    })
+  }
+
+  resolveConfirm(approved: boolean): void {
+    this.state.pendingConfirm?.resolve(approved)
+  }
+
+  showToast(text: string, kind: 'info' | 'warn' = 'info'): void {
+    this.set({ toast: { text, kind } })
+    setTimeout(() => {
+      if (this.state.toast?.text === text) this.set({ toast: null })
+    }, 2600)
+  }
+}
+
+export const store = new Store()
+
+export function useStore<T>(selector: (state: AppState) => T): T {
+  return useSyncExternalStore(
+    store.subscribe,
+    () => selector(store.getSnapshot()),
+    () => selector(store.getSnapshot()),
+  )
+}
+
+export function useStoreSnapshot(): AppState {
+  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+}
+
+export { listDirectory, MOCK_ROOT, MOCK_TREE }
+export type { ActionResult }

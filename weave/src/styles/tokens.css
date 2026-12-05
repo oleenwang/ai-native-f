@@ -1,0 +1,80 @@
+/* Weave design tokens.
+ *
+ * Named after DSH's alias token convention so the two applications read as
+ * one family. Light and dark are both defined; the active set is selected by
+ * [data-theme] on <html>.
+ */
+
+:root {
+  --wg-font-sans: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  --wg-font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+
+  --wg-radius-sm: 4px;
+  --wg-radius-md: 6px;
+  --wg-radius-lg: 10px;
+
+  --wg-sidebar-w: 240px;
+  --wg-detail-w: 300px;
+  --wg-title-h: 40px;
+  --wg-status-h: 24px;
+  --wg-assistant-h: 260px;
+
+  --wg-row-h: 26px;
+  --wg-row-h-compact: 22px;
+}
+
+/* Dark (default) */
+:root,
+[data-theme="dark"] {
+  --wg-bg: #14161a;
+  --wg-bg-raised: #1b1e24;
+  --wg-bg-sunken: #0f1114;
+  --wg-bg-hover: #23272f;
+  --wg-bg-active: #2b313b;
+  --wg-bg-selected: #24354d;
+
+  --wg-border: #2a2f38;
+  --wg-border-strong: #3a4150;
+
+  --wg-text: #e6e9ef;
+  --wg-text-muted: #9aa3b2;
+  --wg-text-faint: #6b7484;
+
+  --wg-accent: #4c8dff;
+  --wg-accent-text: #ffffff;
+  --wg-accent-soft: #1d2c45;
+
+  --wg-ok: #3fb950;
+  --wg-warn: #d29922;
+  --wg-danger: #f85149;
+
+  --wg-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --wg-scrim: rgba(0, 0, 0, 0.55);
+}
+
+[data-theme="light"] {
+  --wg-bg: #f7f8fa;
+  --wg-bg-raised: #ffffff;
+  --wg-bg-sunken: #eef0f4;
+  --wg-bg-hover: #e8ebf0;
+  --wg-bg-active: #dde1e8;
+  --wg-bg-selected: #d8e6ff;
+
+  --wg-border: #d9dde4;
+  --wg-border-strong: #c2c8d2;
+
+  --wg-text: #1c2128;
+  --wg-text-muted: #5b6472;
+  --wg-text-faint: #8b94a3;
+
+  --wg-accent: #2f6fed;
+  --wg-accent-text: #ffffff;
+  --wg-accent-soft: #e3ecff;
+
+  --wg-ok: #1a7f37;
+  --wg-warn: #9a6700;
+  --wg-danger: #cf222e;
+
+  --wg-shadow: 0 8px 24px rgba(20, 24, 32, 0.14);
+  --wg-scrim: rgba(20, 24, 32, 0.35);
+}

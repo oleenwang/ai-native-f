@@ -1,0 +1,36 @@
+# ai-native-f — 仓库根 .gitignore
+#
+# 工作区里还有其它无关项目，所以这里用「白名单」策略：
+# 默认忽略一切，只显式放行本项目需要的路径。
+
+/*
+!/weave/
+!/specs/
+!/README.md
+!/.gitignore
+
+# specs 里只纳入 Weave 自己的文档
+/specs/*
+!/specs/weave-*.md
+!/specs/ai-native-fusion-*.md
+
+# 依赖与构建产物
+weave/node_modules/
+weave/dist/
+weave/.cache/
+weave/*.log
+
+# 工具与运行时（不进仓库）
+/.tools/
+/.pnpm-store/
+/.piptmp/
+/piptmp/
+/tmp/
+
+# 杂项
+*.bak
+*.tmp
+Thumbs.db
+.DS_Store
+.env
+.env.local

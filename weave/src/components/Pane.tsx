@@ -1,0 +1,378 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { store, useStoreSnapshot } from '../state/store'
+import { createUrlShortcut, listDirectory, moveEntry, statFile } from '../mock/fs'
+import { basename, pathSegments, urlSegments, toUrl } from '../core/location'
+import FilePreview from './FilePreview'
+import type { PaneState } from '../core/types'
+
+/** DataTransfer key used for dragging entries between panes. */
+export const DRAG_MIME = 'application/x-weave-path'
+
+function formatSize(bytes?: number): string {
+  if (bytes === undefined) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+/** True when a drag carries something this pane can accept. */
+function hasDragPayload(data: DataTransfer): boolean {
+  const types = Array.from(data.types)
+  return types.includes(DRAG_MIME) || types.includes('text/uri-list') || types.includes('text/plain')
+}
+
+/** Pull the first http(s) URL out of a dragged text blob. */
+function firstUrl(text: string): string | undefined {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  for (const line of lines) {
+    if (/^https?:\/\//i.test(line)) return line
+  }
+  const inline = /https?:\/\/[^\s"']+/i.exec(text)
+  return inline?.[0]
+}
+
+function formatTime(ms?: number): string {
+  if (!ms) return ''
+  const date = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function iconFor(name: string, type: string): string {
+  if (type === 'directory') return '📁'
+  if (/\.url$|\.webloc$/i.test(name)) return '🌐'
+  if (/\.(md|markdown)$/i.test(name)) return '📝'
+  if (/\.(csv|tsv|xlsx?|json)$/i.test(name)) return '📊'
+  if (/\.(jpg|jpeg|png|gif|webp|svg|avif)$/i.test(name)) return '🖼️'
+  if (/\.(mp4|mov|webm)$/i.test(name)) return '🎬'
+  if (/\.(zip|7z|rar)$/i.test(name)) return '🗜️'
+  return '📄'
+}
+
+export function FilePane({ pane }: { pane: PaneState }) {
+  const state = useStoreSnapshot()
+  const path = pane.files?.path ?? ''
+  const entries = useMemo(() => listDirectory(path), [path, state.fsRevision])
+  const selected = pane.files?.selected ?? []
+  const activePane = state.activePaneId === pane.id
+
+  // Hover preview: a short dwell before the card appears, and it follows the
+  // pointer so it never covers the row being read.
+  const [hover, setHover] = useState<{ name: string; x: number; y: number } | null>(null)
+  const hoverTimer = useRef<number | null>(null)
+
+  const clearHover = () => {
+    if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current)
+    hoverTimer.current = null
+    setHover(null)
+  }
+
+  useEffect(() => () => clearHover(), [])
+
+  // Drop target for the whole pane: a dropped link becomes a .url file here,
+  // and an entry dragged from another pane (or a folder row) moves here.
+  const [dropping, setDropping] = useState(false)
+
+  const onDrop = (event: React.DragEvent) => {
+    event.preventDefault()
+    setDropping(false)
+
+    const internalPath = event.dataTransfer.getData(DRAG_MIME)
+    if (internalPath) {
+      const target = droppingTargetPath(event, internalPath)
+      if (target) return
+      store.showToast('拖到目标文件夹上才会移动', 'warn')
+      return
+    }
+
+    const text = event.dataTransfer.getData('text/uri-list') || event.dataTransfer.getData('text/plain')
+    if (!text) return
+
+    const url = firstUrl(text)
+    if (!url) {
+      store.showToast('只支持拖入网址', 'warn')
+      return
+    }
+    const created = createUrlShortcut(path, url)
+    store.showToast(created ? `已创建 ${basename(created)}` : '无法在此创建')
+    store.refresh()
+  }
+
+  /** Resolve a folder row under the pointer, so drops land where they point. */
+  const droppingTargetPath = (event: React.DragEvent, sourcePath: string): string | undefined => {
+    const element = document.elementFromPoint(event.clientX, event.clientY)
+    const row = element?.closest('.filerow') as HTMLElement | null
+    const targetPath = row?.dataset.path
+    const targetType = row?.dataset.entryType
+    if (!targetPath || targetType !== 'directory') return undefined
+    if (targetPath === sourcePath) return undefined
+
+    const moved = moveEntry(sourcePath, targetPath)
+    if (moved) {
+      store.showToast(`已移动到 ${basename(targetPath)}`)
+      store.refresh()
+    }
+    return targetPath
+  }
+
+  return (
+    <div
+      className={`pane__body${dropping ? ' pane__body--dropping' : ''}`}
+      onDragOver={(event) => {
+        if (!hasDragPayload(event.dataTransfer)) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+        setDropping(true)
+      }}
+      onDragLeave={() => setDropping(false)}
+      onDrop={onDrop}
+    >
+      <div className="filelist">
+        {entries.length === 0 && <div className="empty">（空目录）</div>}
+        {entries.map((entry) => {
+          const isSelected = selected.includes(entry.path)
+          const previewable = entry.type === 'file' && !entry.url
+          return (
+            <div
+              key={entry.path}
+              data-path={entry.path}
+              data-url={entry.url ?? ''}
+              data-entry-type={entry.type}
+              draggable
+              className={`filerow${isSelected ? ' filerow--selected' : ''}${isSelected && activePane ? ' filerow--active' : ''}`}
+              onDragStart={(event) => {
+                event.dataTransfer.setData(DRAG_MIME, entry.path)
+                event.dataTransfer.setData('text/plain', entry.path)
+                event.dataTransfer.effectAllowed = 'move'
+              }}
+              onClick={(event) => {
+                store.setActivePane(pane.id)
+                if (event.ctrlKey || event.metaKey) store.toggleSelection(entry.path)
+                else {
+                  store.clearSelection()
+                  store.toggleSelection(entry.path)
+                }
+              }}
+              onDragOver={(event) => {
+                // Only a folder row is a drop target; everything else lets the
+                // event bubble to the pane, which knows what to do with it.
+                if (entry.type !== 'directory') return
+                if (!event.dataTransfer.types.includes(DRAG_MIME)) return
+                event.preventDefault()
+                event.stopPropagation()
+                event.dataTransfer.dropEffect = 'move'
+              }}
+              onDrop={(event) => {
+                if (entry.type !== 'directory') return
+                const source = event.dataTransfer.getData(DRAG_MIME)
+                if (!source) return
+                event.preventDefault()
+                event.stopPropagation()
+                setDropping(false)
+                if (source === entry.path) return
+                if (moveEntry(source, entry.path)) {
+                  store.showToast(`已移动到 ${entry.name}`)
+                  store.refresh()
+                } else {
+                  store.showToast('无法移动到那里', 'warn')
+                }
+              }}
+              onDoubleClick={() => {
+                store.setActivePane(pane.id)
+                if (entry.type === 'directory') {
+                  store.openPath(entry.path, pane.id)
+                } else if (entry.url) {
+                  // A .url entry opens as a website, in this very pane.
+                  store.openWeb(entry.url, pane.id)
+                } else {
+                  store.showToast(`已选择 ${entry.name}`)
+                }
+              }}
+              onMouseEnter={(event) => {
+                if (!previewable) return
+                if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current)
+                const name = entry.name
+                hoverTimer.current = window.setTimeout(() => {
+                  setHover({ name, x: event.clientX + 16, y: event.clientY + 12 })
+                }, 550)
+              }}
+              onMouseMove={(event) => {
+                if (hover) setHover({ name: hover.name, x: event.clientX + 16, y: event.clientY + 12 })
+              }}
+              onMouseLeave={clearHover}
+              title={entry.path}
+            >
+              <span className="filerow__icon">{iconFor(entry.name, entry.type)}</span>
+              <span className="filerow__name">{entry.name}</span>
+              {entry.url && <span className="badge">网页</span>}
+              <span className="filerow__size">{formatSize(entry.size)}</span>
+              <span className="filerow__time">{formatTime(entry.modified)}</span>
+            </div>
+          )
+        })}
+      </div>
+
+      {hover && (
+        <div
+          className="hovercard"
+          style={{
+            left: Math.min(hover.x, window.innerWidth - 440),
+            top: Math.min(hover.y, window.innerHeight - 340),
+          }}
+        >
+          <div className="hovercard__title">{hover.name}</div>
+          <FilePreview name={hover.name} compact onOpenWeb={(url) => store.openWeb(url)} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function WebPane({ pane }: { pane: PaneState }) {
+  const url = pane.web?.url ?? ''
+  const [failed, setFailed] = useState(false)
+
+  if (!url) {
+    return (
+      <div className="pane__body">
+        <div className="webpane__placeholder">
+          <div style={{ fontSize: 28 }}>🌐</div>
+          <div>在地址栏输入网址，或在文件夹里双击 .url 文件</div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="pane__body">
+      <div className="webpane">
+        {failed ? (
+          <div className="webpane__placeholder">
+            <div style={{ fontSize: 28 }}>⚠️</div>
+            <div>该站点拒绝在 iframe 中嵌入</div>
+            <div className="webpane__url">{url}</div>
+            <div className="hint">
+              原型使用 iframe，因此部分站点（设置了 X-Frame-Options 或 CSP）无法显示。
+              <br />
+              产品版本使用 Electron 的 webview，不受此限制。
+            </div>
+          </div>
+        ) : (
+          <iframe
+            className="webpane__frame"
+            src={url}
+            title={pane.web?.title ?? url}
+            sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+            onError={() => setFailed(true)}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Unified location bar: one field that accepts a path or a URL. */
+export function LocationBar({ pane }: { pane: PaneState }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+
+  const crumbs = useMemo(() => {
+    if (pane.kind === 'web') {
+      return urlSegments(pane.web?.url ?? '').map((s) => ({
+        label: s.label,
+        onClick: () => store.openWeb(s.url, pane.id),
+      }))
+    }
+    const segments = pathSegments(pane.files?.path ?? '')
+    // Show at most the last few segments so the bar stays narrow.
+    const trimmed = segments.length > 4 ? segments.slice(-4) : segments
+    return trimmed.map((s) => ({
+      label: s.label,
+      onClick: () => store.openPath(s.path, pane.id),
+    }))
+  }, [pane])
+
+  const current =
+    pane.kind === 'web' ? pane.web?.url ?? '' : pane.files?.path ?? ''
+
+  const commit = () => {
+    setEditing(false)
+    const text = draft.trim()
+    if (!text) return
+    const location = resolve(text)
+    if (location.kind === 'web') store.openWeb(location.url, pane.id)
+    else store.openPath(location.path, pane.id)
+  }
+
+  const resolve = (text: string) => {
+    if (/^https?:\/\//i.test(text) || /^([a-z0-9-]+\.)+[a-z]{2,}(\/|$)/i.test(text)) {
+      return { kind: 'web' as const, url: toUrl(text) }
+    }
+    return { kind: 'file' as const, path: text.replace(/\//g, '\\') }
+  }
+
+  return (
+    <div className="location">
+      <button
+        className="iconbtn"
+        title="后退 (Ctrl+←)"
+        onClick={() => store.navigateHistory(-1)}
+      >
+        ←
+      </button>
+      <button
+        className="iconbtn"
+        title="前进 (Ctrl+→)"
+        onClick={() => store.navigateHistory(1)}
+      >
+        →
+      </button>
+      <button
+        className="iconbtn"
+        title="在文件夹与网站之间切换 (Ctrl+Tab)"
+        onClick={() => store.togglePaneMode()}
+      >
+        {pane.kind === 'files' ? '🌐' : '📁'}
+      </button>
+
+      {editing ? (
+        <input
+          className="location__input"
+          autoFocus
+          value={draft}
+          placeholder="输入路径或网址，例如 C:\Users\... 或 https://example.com"
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit()
+            if (e.key === 'Escape') setEditing(false)
+          }}
+        />
+      ) : (
+        <div className="location__crumbs">
+          {crumbs.map((crumb, index) => (
+            <span key={`${crumb.label}-${index}`} style={{ display: 'flex', alignItems: 'center' }}>
+              {index > 0 && <span className="location__sep">›</span>}
+              <button
+                className={`location__crumb${index === crumbs.length - 1 ? ' location__crumb--last' : ''}`}
+                onClick={crumb.onClick}
+              >
+                {crumb.label}
+              </button>
+            </span>
+          ))}
+          <button
+            className="location__crumb"
+            title="编辑地址"
+            onClick={() => {
+              setDraft(current)
+              setEditing(true)
+            }}
+          >
+            ✎
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

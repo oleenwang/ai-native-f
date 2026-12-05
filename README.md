@@ -1,0 +1,65 @@
+# ai-native-f
+
+**AI-Native 文件管理器 × 内嵌浏览器 × DSH 助手**
+
+把「文件」和「网站」折叠成同一种工作对象,并让 AI 在同一片界面上操作。
+
+---
+
+## 仓库结构
+
+```
+weave/          可运行的交互原型（React + Vite + Electron 演进中）
+specs/          Weave 的设计文档与开发计划
+```
+
+| 文档 | 内容 |
+|---|---|
+| [specs/weave-development-plan.md](specs/weave-development-plan.md) | **开发计划与 Checklist**（里程碑、任务、DoD、风险） |
+| [specs/weave-v0.3-pulse-based-design.md](specs/weave-v0.3-pulse-based-design.md) | 产品形态规划 v0.3 |
+| [specs/weave-prototype-spec.md](specs/weave-prototype-spec.md) | 原型规格与交互契约 |
+| [specs/ai-native-fusion-product-form.md](specs/ai-native-fusion-product-form.md) | 早期形态探索（含实测数据） |
+| [weave/README.md](weave/README.md) | 原型说明与运行方式 |
+
+---
+
+## 快速开始
+
+```bash
+cd weave
+
+# 安装依赖（这台机器没有 npm/pnpm，用自带安装器直连 registry）
+node tools/install-deps.mjs
+
+# 一条命令：构建 → 起服务 → 35 项端到端验收 → 退出码
+node tools/check.mjs
+
+# 或者手动起开发服务器
+node tools/serve.mjs     # http://127.0.0.1:5184/
+```
+
+---
+
+## 核心设计（三句话）
+
+1. **网站即虚拟目录** —— 网站窗格与文件窗格平级,双击 `.url` 在同一窗格就地打开,`Ctrl+Tab` 互切,各自保留状态。
+2. **动作表是唯一入口** —— 菜单、快捷键、命令面板、右键菜单、AI 助手共用一张注册表,新功能登记一次五处可用。
+3. **AI 调用的是同一个浏览器** —— 助手执行 `browser.fetch` 时,网站窗格真的导航过去,用户看到的就是 Agent 在看的东西。
+
+---
+
+## 当前状态
+
+| 项 | 状态 |
+|---|---|
+| 产品原型 | ✅ v0.1.0,35 项自动验收 |
+| 技术验证 | 🟡 Playwright / Cloudflare / 依赖安装已验证；Electron / MCP 待验证 |
+| 版本控制 | ✅ 已纳管 |
+
+进度以 [开发计划](specs/weave-development-plan.md) 的 Checklist 为准。
+
+---
+
+## 许可
+
+待定。
