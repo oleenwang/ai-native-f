@@ -10,6 +10,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
+import { removeDirWithRetry } from './test-utils.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const weaveRoot = path.resolve(here, '..')
@@ -78,7 +79,7 @@ async function main() {
   }
 
   const userData = path.join(here, '.electron-userdata')
-  fs.rmSync(userData, { recursive: true, force: true })
+  removeDirWithRetry(userData)
 
   // Install the example plugins the way a user would.
   const pluginsDir = path.join(userData, 'plugins')

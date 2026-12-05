@@ -146,16 +146,34 @@ app.whenReady().then(() => {
    * loopback endpoint guarded by a per-run token. Renderer-side context and the
    * action table are reached by evaluating a function the renderer publishes.
    * -------------------------------------------------------------------- */
-  const runInRenderer = async (expression) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return null
-    try {
-      // Wrap in an async IIFE so the result is always a settled value, even when
-      // the published function is async.
-      return await mainWindow.webContents.executeJavaScript(`(async () => (${expression}))()`, true)
-    } catch (error) {
-      console.error(`renderer call failed: ${error.message}`)
-      return null
+  /* Evaluate in the renderer, tolerating a renderer that is still booting.
+   *
+   * The bridge now starts before `did-finish-load`, so the first calls can
+   * arrive while the UI is still mounting and the published hooks are not there
+   * yet. Retrying briefly turns that race into a short wait instead of an error
+   * the caller has to understand. */
+  const runInRenderer = async (expression, waitMs = 6000) => {
+    const deadline = Date.now() + waitMs
+    let lastError = null
+
+    while (Date.now() < deadline) {
+      if (!mainWindow || mainWindow.isDestroyed()) return null
+      try {
+        // Wrap in an async IIFE so the result is always a settled value, even
+        // when the published function is async.
+        const value = await mainWindow.webContents.executeJavaScript(
+          `(async () => (${expression}))()`,
+          true,
+        )
+        if (value !== null && value !== undefined) return value
+      } catch (error) {
+        lastError = error
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200))
     }
+
+    if (lastError) console.error(`renderer call failed: ${lastError.message}`)
+    return null
   }
 
   // Recent MCP tool calls, shown in the assistant panel so the user can see what
@@ -315,9 +333,13 @@ app.whenReady().then(() => {
 
   createWindow()
 
-  // Start the MCP bridge only after the renderer has loaded: several tools need
-  // the action table and UI context, which the renderer publishes on mount.
-  // Starting earlier makes the first calls race the boot.
+  /* Start the MCP bridge as soon as the window exists.
+   *
+   * It used to wait for `did-finish-load` so the renderer's action table would
+   * already be published. That made readiness depend on how fast the renderer
+   * boots — which now varies enough that clients timed out waiting for the
+   * descriptor. Starting early is safe because the renderer-dependent calls
+   * retry internally (see runInRenderer) instead of failing on the first try. */
   const startBridge = () => {
     if (process.env.WEAVE_MCP === '0') return
     void mcpBridge
@@ -331,11 +353,7 @@ app.whenReady().then(() => {
       })
   }
 
-  if (mainWindow && mainWindow.webContents.isLoading()) {
-    mainWindow.webContents.once('did-finish-load', startBridge)
-  } else {
-    startBridge()
-  }
+  startBridge()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

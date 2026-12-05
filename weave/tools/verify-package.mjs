@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { removeDirWithRetry } from './test-utils.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const weaveRoot = path.resolve(here, '..')
@@ -45,7 +46,7 @@ async function main() {
   const missingRuntime = runtimeFiles.filter((file) => !exists(file))
   check('the Electron runtime is complete', missingRuntime.length === 0, missingRuntime.join(',') || 'ok')
 
-  fs.rmSync(userData, { recursive: true, force: true })
+  removeDirWithRetry(userData)
 
   // Install one example plugin so plugin loading is actually exercised.
   const pluginsDir = path.join(userData, 'plugins')

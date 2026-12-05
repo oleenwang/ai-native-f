@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { removeDirWithRetry } from './test-utils.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const weaveRoot = path.resolve(here, '..')
@@ -119,7 +120,7 @@ function startMcpClient() {
 
 async function main() {
   if (!fs.existsSync(electronExe)) throw new Error(`electron missing: ${electronExe}`)
-  fs.rmSync(userData, { recursive: true, force: true })
+  removeDirWithRetry(userData)
   fs.mkdirSync(userData, { recursive: true })
 
   // Install the example plugins the way a user would: copy folders into the

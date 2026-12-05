@@ -14,6 +14,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
+import { removeDirWithRetry } from './test-utils.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const weaveRoot = path.resolve(here, '..')
@@ -92,7 +93,7 @@ async function main() {
   // Under shots/ so a leftover directory can never become an untracked file;
   // shots/ is build artifacts and already ignored.
   const userData = path.join(outDir, '.locationbar-userdata')
-  fs.rmSync(userData, { recursive: true, force: true })
+  removeDirWithRetry(userData)
   fs.mkdirSync(userData, { recursive: true })
 
   // A real tree with names that only the search can find from its parent:
@@ -238,7 +239,7 @@ async function main() {
     // The fixture tree is throwaway; leaving it behind would show up as an
     // untracked directory in the repo root.
     try {
-      fs.rmSync(userData, { recursive: true, force: true })
+      removeDirWithRetry(userData)
     } catch {
       /* a locked file is harmless: the next run clears it first */
     }

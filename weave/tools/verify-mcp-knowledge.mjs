@@ -20,6 +20,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { removeDirWithRetry } from './test-utils.mjs'
 
 const require = createRequire(import.meta.url)
 // 只借用常量，不调用它的写入逻辑：脚本自己绝不碰知识层的实现，避免"用被检查的
@@ -168,7 +169,7 @@ function tamperPayload(folder, index, patch) {
 async function main() {
   if (!fs.existsSync(electronExe)) throw new Error(`electron missing: ${electronExe}`)
 
-  fs.rmSync(userData, { recursive: true, force: true })
+  removeDirWithRetry(userData)
   fs.mkdirSync(userData, { recursive: true })
 
   // 样本目录放系统临时目录（位于 home 之下，因此落在 fs-service 的允许根里）。
