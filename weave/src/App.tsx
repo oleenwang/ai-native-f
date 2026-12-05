@@ -3,6 +3,7 @@ import { store, useStoreSnapshot } from './state/store'
 import { createActions, ActionRegistry, type ActionResult } from './core/actions'
 import { checkPermission, defaultPermissions, type PermissionState } from './core/permissions'
 import { resolveLocation, joinPath, basename } from './core/location'
+import { matchShortcut } from './core/shortcuts'
 import TitleBar from './components/TitleBar'
 import NavTree from './components/NavTree'
 import PaneGrid from './components/PaneGrid'
@@ -10,6 +11,7 @@ import DetailBar from './components/DetailBar'
 import AssistantPanel from './components/AssistantPanel'
 import StatusBar from './components/StatusBar'
 import CommandPalette from './components/CommandPalette'
+import SettingsDialog from './components/SettingsDialog'
 import RenameDialog from './components/RenameDialog'
 import ContextMenu from './components/ContextMenu'
 import ConfirmDialog from './components/ConfirmDialog'
@@ -154,6 +156,10 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
       store.showToast('已提交表单')
       return { ok: true }
     }
+    case 'app.settings': {
+      store.setSettingsOpen(true)
+      return { ok: true }
+    }
     case 'web.reload': {
       const pane = store.activePane()
       if (pane.kind === 'web' && isElectron() && webviewReload(pane.id)) {
@@ -294,7 +300,9 @@ async function sendToAssistant(text: string) {
 
 export default function App() {
   const state = useStoreSnapshot()
-  const [permissions] = useState<PermissionState>(defaultPermissions)
+  // Permissions live in the store so the settings page and the action gate read
+  // the same object. A local copy here is how they silently diverge.
+  const permissions = state.permissions
   const [approvedDomains] = useState<string[]>([])
   const registry = useMemo(() => new ActionRegistry(), [])
   const theme = state.theme
@@ -392,43 +400,32 @@ export default function App() {
       const target = event.target as HTMLElement
       const typing = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA'
 
-      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'k') {
+      // Shortcuts are data (see core/shortcuts.ts), so the palette and the
+      // settings page show exactly what the app actually binds.
+      const binding = matchShortcut(event, { typing })
+      if (binding) {
         event.preventDefault()
-        store.setCommandPalette(true)
+        if (binding.id === 'palette.open') store.setCommandPalette(true)
+        else if (binding.id === 'dialog.close') {
+          if (store.getSnapshot().commandPaletteOpen) store.setCommandPalette(false)
+          else if (store.getSnapshot().settingsOpen) store.setSettingsOpen(false)
+        } else if (binding.id === 'tab.new') store.newTab()
+        else if (binding.id === 'tab.close') store.closeTab(store.getSnapshot().activeTabId)
+        else if (binding.id === 'tab.next') store.selectNextTab()
+        else if (binding.id === 'pane.toggleMode') store.togglePaneMode()
+        else if (binding.id === 'nav.up') {
+          const pane = store.activePane()
+          const current = pane.files?.path
+          if (current) store.openPath(dirOf(current))
+        } else void applyAction(binding.id, {})
         return
       }
-      if (event.key === 'Escape') {
-        if (store.getSnapshot().commandPaletteOpen) store.setCommandPalette(false)
-        return
-      }
-      if (typing) return
 
-      if (event.key === 'Tab' && (event.ctrlKey || event.metaKey)) {
-        event.preventDefault()
-        store.togglePaneMode()
-        return
-      }
-      if (event.ctrlKey || event.metaKey) {
-        const key = event.key.toLowerCase()
-        if (key === 't' && !event.shiftKey) {
-          event.preventDefault()
-          store.newTab()
-        } else if (key === 'w' && !event.shiftKey) {
-          event.preventDefault()
-          store.closeTab(store.getSnapshot().activeTabId)
-        } else if (key === 'arrowleft') {
-          event.preventDefault()
-          void applyAction('nav.back', {})
-        } else if (key === 'arrowright') {
-          event.preventDefault()
-          void applyAction('nav.forward', {})
-        } else if (key === 'j') {
-          event.preventDefault()
-          void applyAction('assistant.toggle', {})
-        } else if (key === 'z' && !event.shiftKey) {
-          event.preventDefault()
-          void applyAction('edit.undo', {})
-        }
+      // Escape closes transient layers even when a shortcut is not registered.
+      if (event.key === 'Escape') {
+        const snapshot = store.getSnapshot()
+        if (snapshot.commandPaletteOpen) store.setCommandPalette(false)
+        else if (snapshot.settingsOpen) store.setSettingsOpen(false)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -482,6 +479,7 @@ export default function App() {
       <StatusBar />
 
       {state.commandPaletteOpen && <CommandPalette />}
+      <SettingsDialog />
 
       {state.renameDialogOpen && <RenameDialog onClose={() => store.setRenameDialog(false)} />}
 

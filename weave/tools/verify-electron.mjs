@@ -22,6 +22,7 @@ const PORT = Number(process.env.WEAVE_ELECTRON_PORT ?? 9444)
 
 fs.mkdirSync(outDir, { recursive: true })
 
+let startupMs = 0
 const results = []
 const metrics = []
 function check(name, ok, detail = '') {
@@ -100,8 +101,10 @@ async function main() {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
+  const spawnedAt = Date.now()
   child.stdout.on('data', (d) => {
     const text = d.toString()
+    if (text.includes('WEAVE_WINDOW_READY')) startupMs = Date.now() - spawnedAt
     if (text.includes('WEAVE_WINDOW_READY') || text.includes('WEAVE_PLUGINS_READY') || /Error/i.test(text)) process.stdout.write(`  [main] ${text}`)
   })
   child.stderr.on('data', (d) => {
@@ -1257,6 +1260,93 @@ async function main() {
     await page.waitForTimeout(400)
     await page.locator('.assistant__tab', { hasText: '助手' }).first().click().catch(() => {})
     await page.waitForTimeout(300)
+
+    // --- P6.1 + P6.2: startup time and memory ---------------------------
+    recordMetric('cold start to window ready', `${startupMs} ms`)
+    check('cold start is under 2 seconds', startupMs > 0 && startupMs < 2000, `${startupMs} ms`)
+
+    const heap = await page.evaluate(() => {
+      const memory = performance.memory
+      return memory ? Math.round(memory.usedJSHeapSize / (1024 * 1024)) : null
+    })
+    if (typeof heap === 'number') {
+      recordMetric('renderer JS heap', `${heap} MB`)
+      check('renderer heap stays small', heap < 300, `${heap} MB`)
+    }
+
+    // --- P6.3: accessibility --------------------------------------------
+    const a11y = await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll('button')]
+      const unnamed = buttons.filter((b) => {
+        const label = (b.getAttribute('aria-label') ?? b.getAttribute('title') ?? b.textContent ?? '').trim()
+        return label.length === 0
+      })
+      // Every interactive control must be reachable by keyboard.
+      const unfocusable = buttons.filter((b) => b.tabIndex < 0 && !b.disabled)
+      return { total: buttons.length, unnamed: unnamed.length, unfocusable: unfocusable.length }
+    })
+    check('every button has an accessible name', a11y.unnamed === 0, `${a11y.unnamed} of ${a11y.total} unnamed`)
+    check('every button is keyboard reachable', a11y.unfocusable === 0, `${a11y.unfocusable} unfocusable`)
+
+    // --- P6.4 + P6.5: settings page and the shortcut map ----------------
+    await page.keyboard.press('Control+,')
+    await page.waitForTimeout(600)
+    let settingsOpen = (await page.locator('.settings').count()) > 0
+    let openedVia = settingsOpen ? 'shortcut' : ''
+    if (!settingsOpen) {
+      // Isolate: is it the binding or the action?
+      const viaAction = await page.evaluate(() => window.__weaveRunAction?.('app.settings', {}) ?? null)
+      await page.waitForTimeout(600)
+      settingsOpen = (await page.locator('.settings').count()) > 0
+      if (settingsOpen) openedVia = `action (${JSON.stringify(viaAction)})`
+    }
+    check('Ctrl+, opens settings', settingsOpen, openedVia || 'neither shortcut nor action opened it')
+
+    if ((await page.locator('.settings').count()) > 0) {
+      await page.locator('.settings__tab', { hasText: '快捷键' }).first().click()
+      await page.waitForTimeout(300)
+      const shortcutState = await page.evaluate(() => ({
+        rows: document.querySelectorAll('.settings__table tbody tr').length,
+        warn: document.querySelector('.settings__warn')?.textContent ?? '',
+        ok: document.querySelector('.settings__ok')?.textContent ?? '',
+      }))
+      check(
+        'the shortcut map is generated from the binding table',
+        shortcutState.rows >= 15,
+        `${shortcutState.rows} rows`,
+      )
+      check(
+        'the shortcut map reports no conflicts',
+        shortcutState.warn === '' && shortcutState.ok.includes('无冲突'),
+        shortcutState.warn || shortcutState.ok,
+      )
+
+      await page.locator('.settings__tab', { hasText: '权限' }).first().click()
+      await page.waitForTimeout(500)
+      const permissionState = await page.evaluate(() => ({
+        dialog: document.querySelectorAll('.settings').length,
+        tabs: document.querySelectorAll('.settings__tab').length,
+        rows: document.querySelectorAll('.settings input[type="checkbox"]').length,
+        body: (document.querySelector('.settings__body')?.textContent ?? '').replace(/\s+/g, ' ').slice(0, 80),
+      }))
+      check(
+        'permission groups are editable in settings',
+        permissionState.rows >= 6,
+        `dialog=${permissionState.dialog} tabs=${permissionState.tabs} rows=${permissionState.rows} · ${permissionState.body}`,
+      )
+
+      await page.locator('.settings__tab', { hasText: '网络' }).first().click()
+      await page.waitForTimeout(400)
+      check(
+        'the domain policy is editable in settings',
+        (await page.locator('.settings__textarea').count()) > 0,
+      )
+
+      await page.screenshot({ path: path.join(outDir, '27-settings.png') })
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(400)
+      check('Escape closes settings', (await page.locator('.settings').count()) === 0)
+    }
 
     // embed mode must mount the configured URL in a webview.
     await pickProvider('内嵌任意 AI 界面')

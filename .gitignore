@@ -5,6 +5,7 @@
 
 /*
 !/weave/
+!/docs/
 !/specs/
 !/README.md
 !/.gitignore
@@ -12,7 +13,9 @@
 
 # specs 里只纳入 Weave 自己的文档
 /specs/*
+!/docs/
 !/specs/weave-*.md
+!/docs/
 !/specs/ai-native-fusion-*.md
 
 # 依赖与构建产物
@@ -47,3 +50,13 @@ Thumbs.db
 .env
 .env.local
 .env.*.local
+# 打包产物与调试残留
+/release/
+/.tmp-*/
+/.probe.log
+/.o.log
+/.e.log
+/.o2.log
+/.e2.log
+/weave/tools/.package-userdata/
+/weave/tools/probe-app/

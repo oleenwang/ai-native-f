@@ -24,6 +24,7 @@ import type {
 import { basename, joinPath } from '../core/location'
 import { listDirectory, MOCK_ROOT, MOCK_TREE } from '../mock/fs'
 import { loadPersisted, savePersisted } from './persist'
+import { defaultPermissions, type PermissionGroup, type PermissionState } from '../core/permissions'
 import type { AssistantMode } from '../core/assistant-providers'
 import { DEFAULT_ASSISTANT } from '../core/assistant-providers'
 import type { ActionResult } from '../core/actions'
@@ -83,6 +84,8 @@ export interface AppState {
   assistantConnected: boolean
 
   commandPaletteOpen: boolean
+  settingsOpen: boolean
+  permissions: PermissionState
   renameDialogOpen: boolean
   pendingConfirm: PendingConfirm | null
   toast: { text: string; kind: 'info' | 'warn' } | null
@@ -155,6 +158,8 @@ function initialState(): AppState {
     messages: [],
     assistantConnected: true,
     commandPaletteOpen: false,
+    settingsOpen: false,
+    permissions: defaultPermissions(),
     renameDialogOpen: false,
     pendingConfirm: null,
     toast: null,
@@ -545,6 +550,23 @@ class Store {
     this.set({
       messages: this.state.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)),
     })
+  }
+
+  /** Change one permission group. The action gate reads this immediately. */
+  setPermission(group: PermissionGroup, value: boolean): void {
+    this.set({ permissions: { ...this.state.permissions, [group]: value } })
+  }
+
+  setSettingsOpen(open: boolean): void {
+    this.set({ settingsOpen: open })
+  }
+
+  /** Cycle to the next tab, wrapping around. */
+  selectNextTab(): void {
+    const tabs = this.state.tabs
+    if (tabs.length < 2) return
+    const index = tabs.findIndex((t) => t.id === this.state.activeTabId)
+    this.selectTab(tabs[(index + 1) % tabs.length].id)
   }
 
   setCommandPalette(open: boolean): void {

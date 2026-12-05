@@ -218,6 +218,14 @@ export function createActions(apply: (id: string, args: Record<string, unknown>)
       run: (args) => apply('web.submit', args),
     },
     {
+      id: 'app.settings',
+      title: '打开设置',
+      risk: 'view',
+      surfaces: ['palette'],
+      keywords: ['settings', '设置', '偏好', '快捷键'],
+      run: () => apply('app.settings', {}),
+    },
+    {
       id: 'web.reload',
       title: '刷新网页',
       risk: 'view',
