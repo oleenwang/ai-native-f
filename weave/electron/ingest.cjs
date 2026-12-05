@@ -45,6 +45,21 @@ const MIN_POLL_INTERVAL_MS = 100
 const MAX_POLL_INTERVAL_MS = 60_000
 const MAX_DEPTH_LIMIT = 64
 
+/** 正文事件类型。类型名是公开契约：index-service.cjs 按同一个字面量折叠正文。 */
+const CONTENT_EVENT = 'file.content'
+
+/**
+ * 正文抽取的上限。
+ *
+ * 摄入层只负责"取一点正文喂给索引"，不负责把文件读全：8KB 足够覆盖一份笔记或
+ * 文档的开头，而"每个文件都读全"会把一次巡检变成一次全盘读。1MB 以上的文件直接
+ * 跳过——它们更可能是日志/数据/媒体，不是可检索的正文；这也与 index-service 的
+ * 单文件上限对齐。
+ */
+const MAX_CONTENT_FILE_BYTES = 1_000_000
+const MAX_CONTENT_BYTES = 8 * 1024
+const CONTENT_SNIFF_BYTES = 8192
+
 /** 每个 folder 一条互斥队列（值为队尾 promise），保证同一 folder 同时只有一次扫描。 */
 const locks = new Map()
 /** 正在轮询的 folder：root -> watcher 状态。 */
@@ -297,6 +312,84 @@ function tombstonePayload(entry) {
   return payload
 }
 
+/**
+ * 读一个文件的正文前缀（最多 8KB）。返回值是 null 表示"这个文件没有可索引的正文"。
+ *
+ * 三道闸：超过 1MB 不读、开头 8KB 里出现 NUL 当成二进制不读、读不了（权限/占用）
+ * 不读。为什么用 NUL 而不是猜编码：这是最便宜也最不会误伤文本的判据；代价是
+ * UTF-16 文本会被当成二进制（它本来也满是 NUL），这一点如实写在注释里而不是
+ * 假装支持。
+ *
+ * 8KB 边界可能把一个多字节字符切成两半，toString 会在结尾留下替换字符，去掉它，
+ * 否则索引里会多出一个永远搜不到的 U+FFFD term。
+ */
+function readTextPrefix(absolutePath, size) {
+  if (!Number.isFinite(size) || size > MAX_CONTENT_FILE_BYTES) return null
+  let buffer
+  try {
+    const handle = fs.openSync(absolutePath, 'r')
+    try {
+      buffer = Buffer.alloc(Math.min(CONTENT_SNIFF_BYTES, Math.max(0, size)))
+      const read = fs.readSync(handle, buffer, 0, buffer.length, 0)
+      buffer = buffer.subarray(0, read)
+    } finally {
+      fs.closeSync(handle)
+    }
+  } catch {
+    return null
+  }
+
+  if (!buffer.length) return null
+  if (buffer.includes(0)) return null
+
+  const text = buffer.toString('utf8').replace(/\uFFFD+$/, '')
+  if (!text.trim()) return null
+  return { text: text.slice(0, MAX_CONTENT_BYTES), truncated: size > buffer.length }
+}
+
+/** 日志里已经有正文事件的路径。用于"没变化的文件要不要补录正文"。 */
+function contentPathsOf(root) {
+  const known = new Set()
+  for (const event of eventsLog.read(root)) {
+    if (event.type !== CONTENT_EVENT) continue
+    const filePath = String(event.payload?.path ?? '')
+    if (filePath) known.add(filePath)
+  }
+  return known
+}
+
+/**
+ * 挑选本次要抽取正文的文件并读出前缀。
+ *
+ * 为什么 unchanged 的文件也要看：开启正文抽取的第一次扫描，库里往往已经有一批
+ * "只有 file.created、没有正文"的老记录（之前关着抽取扫过）；如果只给 created /
+ * updated 抽正文，那批存量永远进不了索引。所以对 unchanged 的文件补一次，条件是
+ * 日志里还没有它的正文——补过之后第二次扫描就不会再读，幂等性不破。
+ *
+ * 抽取只在差异判定之后进行：先定"哪些文件变了"，再决定给谁读正文，抽取本身不
+ * 参与差异计算。
+ */
+function collectContents(root, lists) {
+  const targets = new Map()
+  for (const entry of lists.created) targets.set(entry.path, entry)
+  for (const entry of lists.updated) targets.set(entry.path, entry)
+
+  const needsBackfill = lists.unchangedFiles.length > 0
+  const alreadyHasContent = needsBackfill ? contentPathsOf(root) : null
+  if (needsBackfill) {
+    for (const entry of lists.unchangedFiles) {
+      if (!alreadyHasContent.has(entry.path)) targets.set(entry.path, entry)
+    }
+  }
+
+  const found = []
+  for (const [relative, entry] of targets) {
+    const prefix = readTextPrefix(path.join(root, relative), Number(entry.size))
+    if (prefix) found.push({ path: relative, text: prefix.text, truncated: prefix.truncated })
+  }
+  return found
+}
+
 function scanOnce(root, limits, startedAt) {
   // 先走磁盘再读投影：listFiles 必要时会 initFolder，把 .folder 建出来；先遍历就
   // 不会把刚建出来的元数据目录当成用户文件（虽然它本来也在黑名单里）。
@@ -310,6 +403,8 @@ function scanOnce(root, limits, startedAt) {
   const created = []
   const updated = []
   const deleted = []
+  // unchanged 只记路径与大小：抽取正文时要用它判断"这批老记录里还有没有没补过的"。
+  const unchangedFiles = []
   let unchanged = 0
 
   for (const [relative, diskStat] of manifest.files) {
@@ -322,6 +417,7 @@ function scanOnce(root, limits, startedAt) {
     }
     if (isUnchanged(entry, diskStat)) {
       unchanged += 1
+      unchangedFiles.push({ path: relative, size: diskStat.size })
       continue
     }
     updated.push({ path: relative, size: diskStat.size, mtime: diskStat.mtime })
@@ -346,6 +442,11 @@ function scanOnce(root, limits, startedAt) {
   for (const payload of created) events.push({ type: 'file.created', payload })
   for (const payload of updated) events.push({ type: 'file.updated', payload })
   for (const payload of deleted) events.push({ type: 'file.deleted', payload })
+
+  // 可选正文抽取（默认关闭）。顺序放在差异之后：正文事件是"补料"，不参与差异
+  // 计算，也不该改变 created/updated/deleted 的任何一条判定。
+  const contents = limits.extractText ? collectContents(root, { created, updated, unchangedFiles }) : []
+  for (const payload of contents) events.push({ type: CONTENT_EVENT, payload })
 
   let appended = []
   let projectionAfter = null
@@ -372,6 +473,9 @@ function scanOnce(root, limits, startedAt) {
     // 读不了的文件/目录数量：非 0 时本次不做删除判定，调用方可以据此提示用户。
     unreadable: manifest.errors.length,
     events: appended.length,
+    // 本次写出的 file.content 条数。extractText 关闭时恒为 0。
+    content: contents.length,
+    extractText: Boolean(limits.extractText),
     headSeq: projectionAfter ? projectionAfter.headSeq : null,
     maxEntries: limits.maxEntries,
     maxDepth: limits.maxDepth,
@@ -391,6 +495,9 @@ async function scanFolder(folder, options = {}) {
   const limits = {
     maxEntries: clampInt(options.maxEntries, 1, DEFAULTS.maxEntries, DEFAULTS.maxEntries),
     maxDepth: clampInt(options.maxDepth, 1, MAX_DEPTH_LIMIT, DEFAULTS.maxDepth),
+    // 可选：抽取正文写 file.content 事件。默认 false —— 读正文是整次扫描最贵的一步，
+    // 只有要建全文索引的调用方才应该付这个代价。
+    extractText: options.extractText === true,
   }
   const ifBusy = options.ifBusy === 'busy' ? 'busy' : 'queue'
   if (ifBusy === 'busy' && locks.has(root)) return busyResult(root)
@@ -497,6 +604,8 @@ function watchFolder(folder, options = {}) {
   const limits = {
     maxEntries: clampInt(options.maxEntries, 1, DEFAULTS.maxEntries, DEFAULTS.maxEntries),
     maxDepth: clampInt(options.maxDepth, 1, MAX_DEPTH_LIMIT, DEFAULTS.maxDepth),
+    // 轮询沿用同一开关：开了正文抽取的调用方不该在自动扫描时悄悄丢掉正文。
+    extractText: options.extractText === true,
   }
   const intervalMs = clampInt(
     options.intervalMs,

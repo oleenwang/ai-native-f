@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import {
   EmptyState,
   FileGlyph,
@@ -27,6 +28,7 @@ import {
   isTextEntry,
   type EntryViewProps,
 } from './IconView'
+import { VIRTUALIZE_ABOVE, revealItem, useVirtualGrid } from './useVirtualGrid'
 import { loadImageInfo, readTextFile } from '../../core/fs-bridge'
 import type { FileEntry } from '../../core/types'
 
@@ -90,6 +92,8 @@ interface ContentRowProps {
   entry: FileEntry
   isSelected: boolean
   isHovered: boolean
+  /** 窗口化模式：行高固定 86px，两行摘要框按行高裁切，不撑破网格行。 */
+  compact?: boolean
   onSelect(path: string, additive: boolean): void
   onOpen(path: string): void
   onContextMenu?(path: string, x: number, y: number): void
@@ -101,6 +105,7 @@ function ContentRow({
   entry,
   isSelected,
   isHovered,
+  compact = false,
   onSelect,
   onOpen,
   onContextMenu,
@@ -177,6 +182,7 @@ function ContentRow({
     <div
       ref={rowRef}
       data-file-path={entry.path}
+      data-path={entry.path}
       data-summary={real ? 'real' : 'placeholder'}
       role="option"
       aria-selected={isSelected}
@@ -200,6 +206,14 @@ function ContentRow({
           : isHovered
             ? 'var(--wg-bg-hover)'
             : 'transparent',
+        ...(compact
+          ? {
+              boxSizing: 'border-box' as const,
+              height: '100%',
+              padding: '7px 16px',
+              overflow: 'hidden',
+            }
+          : null),
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
@@ -260,31 +274,100 @@ function ContentRow({
  * 内容视图
  * ------------------------------------------------------------------ */
 
+/** 窗口化参数：列表行，最小列宽 320px、行高 86px（两行摘要）。 */
+const CONTENT_MIN_COLUMN_W = 320
+const CONTENT_ROW_H = 86
+
+/** 窗口化时的网格：列数由容器宽度给出，行高固定（含行间距）。 */
+function windowGridStyle(columns: number, top: number): CSSProperties {
+  return {
+    position: 'absolute',
+    top,
+    left: 0,
+    right: 0,
+    display: 'grid',
+    gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+    columnGap: 0,
+    rowGap: 0,
+    gridAutoRows: CONTENT_ROW_H,
+    boxSizing: 'border-box',
+    alignContent: 'start',
+  }
+}
+
+/**
+ * 内容视图。
+ *
+ * 目录超过 200 项时只渲染可见行 ± overscan（useVirtualGrid）：摘要读取本来
+ * 就按行懒加载，窗口化之后被观察的行数也随之收敛。小目录保持全量渲染。
+ */
 export default function ContentView(props: EntryViewProps) {
   const { entries, selected, onSelect, onOpen, onContextMenu } = props
   const selectedSet = useMemo(() => new Set(selected), [selected])
   const [hovered, setHovered] = useState<string | null>(null)
 
+  const virtual = entries.length > VIRTUALIZE_ABOVE
+  const grid = useVirtualGrid({
+    count: entries.length,
+    minColumnWidth: CONTENT_MIN_COLUMN_W,
+    rowHeight: CONTENT_ROW_H,
+  })
+  const anchor = selected.length ? selected[selected.length - 1] : null
+
+  // 键盘导航可能把选中行移出已渲染的窗口：直接滚容器，让目标行重新进入窗口。
+  useEffect(() => {
+    if (!virtual || !anchor) return
+    const index = entries.findIndex((entry) => entry.path === anchor)
+    if (index < 0) return
+    revealItem(grid.containerRef.current, index, grid.columns, CONTENT_ROW_H)
+  }, [virtual, anchor, grid.columns, entries])
+
   if (entries.length === 0) {
     return <EmptyState title="（空目录）" hint="这里会按行显示文件摘要与元信息" />
   }
 
+  const renderEntry = (entry: FileEntry) => (
+    <ContentRow
+      key={entry.path}
+      entry={entry}
+      compact={virtual}
+      isSelected={selectedSet.has(entry.path)}
+      isHovered={hovered === entry.path}
+      onSelect={onSelect}
+      onOpen={onOpen}
+      onContextMenu={onContextMenu}
+      onHover={(path, inside) =>
+        setHovered((current) => (inside ? path : current === path ? null : current))
+      }
+    />
+  )
+
   return (
-    <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto' }}>
-      {entries.map((entry) => (
-        <ContentRow
-          key={entry.path}
-          entry={entry}
-          isSelected={selectedSet.has(entry.path)}
-          isHovered={hovered === entry.path}
-          onSelect={onSelect}
-          onOpen={onOpen}
-          onContextMenu={onContextMenu}
-          onHover={(path, inside) =>
-            setHovered((current) => (inside ? path : current === path ? null : current))
-          }
-        />
-      ))}
+    <div
+      ref={grid.containerRef}
+      data-view="content"
+      style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto' }}
+    >
+      {virtual ? (
+        <div
+          style={grid.style}
+          data-virtual="content"
+          data-columns={grid.columns}
+          data-row-start={grid.rows.start}
+          data-row-end={grid.rows.end}
+        >
+          <div style={windowGridStyle(grid.columns, grid.rows.start * CONTENT_ROW_H)}>
+            {entries
+              .slice(
+                grid.rows.start * grid.columns,
+                Math.min(entries.length, grid.rows.end * grid.columns),
+              )
+              .map(renderEntry)}
+          </div>
+        </div>
+      ) : (
+        <>{entries.map(renderEntry)}</>
+      )}
     </div>
   )
 }

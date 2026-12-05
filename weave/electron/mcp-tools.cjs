@@ -23,6 +23,9 @@ const ingest = require('./ingest.cjs')
 // 云文档适配器：动手的仍是 browser-driver（用户眼前的网页窗格），这里只做参数校验、
 // 结果翻译。规则包是文件，改规则不用重启、不用发版。
 const cloudAdapter = require('./cloud-adapter.cjs')
+// 全文倒排索引：同样纯 Node。工具层只做参数校验与"先建/补索引再检索"的编排，
+// 切词、倒排表、打分全在 index-service.cjs 里。
+const indexService = require('./index-service.cjs')
 
 /** Set by main.cjs from the renderer's published state. */
 let contextProvider = () => ({})
@@ -191,6 +194,10 @@ const TOOLS = [
       properties: {
         path: { type: 'string', description: '文件夹的绝对路径' },
         maxEntries: { type: 'number', description: '单次扫描的条目上限，默认 20000' },
+        extractText: {
+          type: 'boolean',
+          description: '可选：同时抽取文本正文写 file.content 事件（每文件最多 8KB，跳过 1MB 以上与二进制文件），默认 false。全文索引需要它',
+        },
       },
       required: ['path'],
       additionalProperties: false,
@@ -241,6 +248,38 @@ const TOOLS = [
       type: 'object',
       properties: { path: { type: 'string', description: '文件夹的绝对路径' } },
       required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_index_build',
+    description:
+      '为文件夹建全文倒排索引（.folder/index.json）：把事件日志里的 file.content 正文与 doc.ingested 文档 chunk 折成「term → 文档」的倒排表，返回 docCount / termCount。中文按二元组切分，不分词也能召回（搜「城市」能命中含「城市夜景」的文档）；英文按整词 + 二元组双路。这是文件夹自带的索引，不依赖任何 AI 产品、不联网；索引只是派生物，删掉即可重建，事件日志始终是唯一权威。只折水位线之前的事件；没抽过正文时索引会是空的（用 weave_folder_scan 的 extractText:true 或 weave_ingest_url 先产出正文）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件夹的绝对路径' },
+        extractText: {
+          type: 'boolean',
+          description: '可选：建索引前先扫描并抽取正文（每文件最多 8KB、跳过 1MB 以上与二进制文件），默认 false',
+        },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_index_search',
+    description:
+      '在文件夹的全文倒排索引里按内容检索（不是按路径），返回命中文档的 path/url、score 与命中位置前后各 60 字符的 snippet。中文用二元组召回（搜「城市」能命中含「城市夜景」的文档，与拼音匹配是两件事）；英文按整词与二元组双路召回。索引不存在时会先建，落后于事件日志时会先增量补齐。这是文件夹自带的索引，不依赖任何 AI 产品，也不联网。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件夹的绝对路径' },
+        query: { type: 'string', description: '检索词（中文/英文，可混排）' },
+        limit: { type: 'number', description: '最多返回条数，默认 20' },
+      },
+      required: ['path', 'query'],
       additionalProperties: false,
     },
   },
@@ -652,7 +691,10 @@ async function dispatchInner(name, args) {
       if (!fs.statSync(target.path).isDirectory()) return failure(`不是目录：${target.path}`)
 
       try {
-        const result = await ingest.scanFolder(target.path, { maxEntries: input.maxEntries })
+        const result = await ingest.scanFolder(target.path, {
+          maxEntries: input.maxEntries,
+          extractText: input.extractText === true,
+        })
         const touched = result.created + result.updated + result.deleted
         return text({
           ...result,
@@ -765,6 +807,100 @@ async function dispatchInner(name, args) {
         return failure(`读取文档列表失败：${error.message}`)
       }
       return text({ folder: target.path, ...docs })
+    }
+
+    /* ---- 全文倒排索引域 --------------------------------------------------
+     * 索引是派生物：工具层只做"先建 / 补水位线 / 再检索"的编排与参数校验，切词、
+     * 倒排表、打分全在 index-service.cjs。未建库时和 weave_folder_search 一样给
+     * 提示，不替调用方凭空建库——路径写错一个字母就落一层 .folder 的坑。
+     * ------------------------------------------------------------------ */
+
+    case 'weave_index_build': {
+      const target = resolveFolderArg(input.path)
+      if (!target.ok) return failure(target.error)
+
+      if (!isKnowledgeInitialized(target.path)) {
+        return text({
+          folder: target.path,
+          initialized: false,
+          built: false,
+          message: notInitializedMessage(target.path),
+        })
+      }
+      if (!fs.existsSync(target.path)) return failure(`目录不存在：${target.path}`)
+
+      // 可选：先抽正文。没有 file.content 事件索引必然是空的；与其返回一个
+      // docCount:0 让调用方猜，不如让它一次调用就把正文与索引一起拿到。
+      if (input.extractText === true) {
+        try {
+          await ingest.scanFolder(target.path, { extractText: true })
+        } catch (error) {
+          return failure(`抽取正文失败：${error.message}`)
+        }
+      }
+
+      try {
+        const built = indexService.buildIndex(target.path)
+        return text({
+          ...built,
+          note: built.docCount
+            ? `倒排索引已重建：${built.docCount} 篇文档 / ${built.termCount} 个 term，写在 .folder/index.json。`
+            : '索引是空的：事件日志里还没有 file.content 或 doc.ingested 正文。先 weave_folder_scan（extractText:true）或 weave_ingest_url。',
+        })
+      } catch (error) {
+        // 链断了同样要明确失败：拿被篡改的日志建索引等于把篡改洗进检索结果。
+        return failure(`建索引失败：${error.message}`)
+      }
+    }
+
+    case 'weave_index_search': {
+      const target = resolveFolderArg(input.path)
+      if (!target.ok) return failure(target.error)
+
+      const query = String(input.query ?? '').trim()
+      if (!query) return failure('需要检索词（query）')
+
+      if (!isKnowledgeInitialized(target.path)) {
+        return text({
+          folder: target.path,
+          initialized: false,
+          query,
+          count: 0,
+          results: [],
+          message: notInitializedMessage(target.path),
+        })
+      }
+
+      // 先建后补：索引不存在就建，落后于日志头就增量补齐。searchIndex 本身是纯读的，
+      // 写盘只发生在这里，读工具的副作用因此只有一个可解释的出处。
+      let prepared = null
+      try {
+        const status = indexService.indexStatus(target.path)
+        if (!status.built) prepared = { action: 'built', ...indexService.buildIndex(target.path) }
+        else if (status.stale) prepared = { action: 'updated', ...indexService.updateIndex(target.path) }
+      } catch (error) {
+        return failure(`准备索引失败：${error.message}`)
+      }
+
+      const limit = Number.isFinite(Number(input.limit)) ? Number(input.limit) : indexService.LIMITS.maxResults
+      let results
+      try {
+        results = indexService.searchIndex(target.path, query, { limit })
+      } catch (error) {
+        return failure(`检索失败：${error.message}`)
+      }
+
+      return text({
+        folder: target.path,
+        initialized: true,
+        query,
+        count: results.length,
+        ...(prepared ? { index: prepared } : {}),
+        results,
+        note: results.length
+          ? 'score 是 idf × 覆盖率 ÷ 长度归一；snippet 是命中位置前后各 60 字符。'
+          : '索引里没有命中项：中文按二元组召回（两个字以上更容易命中），英文按整词与二元组双路。',
+      })
     }
 
     case 'weave_browser_open': {

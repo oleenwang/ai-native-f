@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactElement, ReactNode } from 'react'
 import type { FileEntry } from '../../core/types'
 import { loadThumbnail } from '../../core/fs-bridge'
+import { VIRTUALIZE_ABOVE, revealItem, useVirtualGrid } from './useVirtualGrid'
 
 /* ------------------------------------------------------------------ *
  * 公共 props
@@ -493,6 +494,11 @@ export function Thumbnail({
  * 图标视图
  * ------------------------------------------------------------------ */
 
+/** 窗口化参数：网格列宽 104px、行高 96px、卡片间距 6px。 */
+const ICON_MIN_COLUMN_W = 104
+const ICON_ROW_H = 96
+const ICON_GAP = 6
+
 const gridStyle: CSSProperties = {
   display: 'grid',
   gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))',
@@ -501,82 +507,144 @@ const gridStyle: CSSProperties = {
   alignContent: 'start',
 }
 
+/** 窗口化时的网格：列数由容器宽度给出，行高固定（含间距）。 */
+function windowGridStyle(columns: number, top: number): CSSProperties {
+  return {
+    position: 'absolute',
+    top,
+    left: 0,
+    right: 0,
+    display: 'grid',
+    gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+    columnGap: ICON_GAP,
+    rowGap: ICON_GAP,
+    gridAutoRows: ICON_ROW_H - ICON_GAP,
+    padding: '0 14px',
+    boxSizing: 'border-box',
+    alignContent: 'start',
+  }
+}
+
 /**
  * 图标视图：大图标网格，适合图片与设计稿目录。
  *
- * TODO(接线)：当前一次性渲染全部条目（沿用 mockup 的做法）；目录超过约
- * 500 项时应改为窗口化渲染（参考 FileList 里详细视图的 ROW_H/OVERSCAN 思路）。
+ * 目录超过 200 项时只渲染可见行 ± overscan（useVirtualGrid）：5000 个文件不再是
+ * 5000 个 DOM 节点。小目录保持原来的全量渲染，字符级行为不变。
  */
 export default function IconView(props: EntryViewProps) {
   const { entries, selected, onSelect, onOpen, onContextMenu } = props
   const selectedSet = useMemo(() => new Set(selected), [selected])
   const [hovered, setHovered] = useState<string | null>(null)
 
+  const virtual = entries.length > VIRTUALIZE_ABOVE
+  const grid = useVirtualGrid({
+    count: entries.length,
+    minColumnWidth: ICON_MIN_COLUMN_W,
+    rowHeight: ICON_ROW_H,
+  })
+  const anchor = selected.length ? selected[selected.length - 1] : null
+
+  // 键盘导航会把选中项移出已渲染的窗口：容器直接滚到位，窗口随之重算。
+  useEffect(() => {
+    if (!virtual || !anchor) return
+    const index = entries.findIndex((entry) => entry.path === anchor)
+    if (index < 0) return
+    revealItem(grid.containerRef.current, index, grid.columns, ICON_ROW_H)
+  }, [virtual, anchor, grid.columns, entries])
+
   if (entries.length === 0) {
     return <EmptyState title="（空目录）" hint="拖入文件或网址，即可保存到这个文件夹" />
   }
 
-  return (
-    <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto' }}>
-      <div style={gridStyle}>
-        {entries.map((entry) => {
-          const isSelected = selectedSet.has(entry.path)
-          const isHovered = hovered === entry.path
-          return (
-            <div
-              key={entry.path}
-              data-file-path={entry.path}
-              role="option"
-              aria-selected={isSelected}
-              title={entry.path}
-              onMouseEnter={() => setHovered(entry.path)}
-              onMouseLeave={() => setHovered((current) => (current === entry.path ? null : current))}
-              onClick={(event) => onSelect(entry.path, event.ctrlKey || event.metaKey)}
-              onDoubleClick={() => onOpen(entry.path)}
-              onContextMenu={(event) => {
-                if (!onContextMenu) return
-                event.preventDefault()
-                onContextMenu(entry.path, event.clientX, event.clientY)
-              }}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 8,
-                padding: '14px 8px 10px',
-                borderRadius: 'var(--wg-radius-md)',
-                textAlign: 'center',
-                fontSize: 11.5,
-                lineHeight: 1.4,
-                cursor: 'default',
-                userSelect: 'none',
-                color: isSelected ? 'var(--wg-text)' : 'var(--wg-text-muted)',
-                background: isSelected
-                  ? 'var(--wg-accent-soft)'
-                  : isHovered
-                    ? 'var(--wg-bg-hover)'
-                    : 'transparent',
-              }}
-            >
-              <Thumbnail
-                entry={entry}
-                maxSize={96}
-                fit="cover"
-                radius="var(--wg-radius-sm)"
-                style={{ width: 44, height: 44 }}
-                placeholder={
-                  <span style={{ color: isSelected ? 'var(--wg-accent)' : 'var(--wg-text-muted)' }}>
-                    <FileGlyph entry={entry} size={40} />
-                  </span>
-                }
-              />
-              <div style={{ wordBreak: 'break-all', maxHeight: '2.8em', overflow: 'hidden' }}>
-                {entry.name}
-              </div>
-            </div>
-          )
-        })}
+  const renderEntry = (entry: FileEntry) => {
+    const isSelected = selectedSet.has(entry.path)
+    const isHovered = hovered === entry.path
+    return (
+      <div
+        key={entry.path}
+        data-file-path={entry.path}
+        data-path={entry.path}
+        role="option"
+        aria-selected={isSelected}
+        title={entry.path}
+        onMouseEnter={() => setHovered(entry.path)}
+        onMouseLeave={() => setHovered((current) => (current === entry.path ? null : current))}
+        onClick={(event) => onSelect(entry.path, event.ctrlKey || event.metaKey)}
+        onDoubleClick={() => onOpen(entry.path)}
+        onContextMenu={(event) => {
+          if (!onContextMenu) return
+          event.preventDefault()
+          onContextMenu(entry.path, event.clientX, event.clientY)
+        }}
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 8,
+          padding: '14px 8px 10px',
+          borderRadius: 'var(--wg-radius-md)',
+          textAlign: 'center',
+          fontSize: 11.5,
+          lineHeight: 1.4,
+          cursor: 'default',
+          userSelect: 'none',
+          color: isSelected ? 'var(--wg-text)' : 'var(--wg-text-muted)',
+          background: isSelected
+            ? 'var(--wg-accent-soft)'
+            : isHovered
+              ? 'var(--wg-bg-hover)'
+              : 'transparent',
+          // 窗口化时行高固定，卡片必须自己裁掉溢出，否则会压到下一行。
+          ...(virtual
+            ? { boxSizing: 'border-box' as const, height: '100%', padding: '5px 8px 3px', overflow: 'hidden' }
+            : null),
+        }}
+      >
+        <Thumbnail
+          entry={entry}
+          maxSize={96}
+          fit="cover"
+          radius="var(--wg-radius-sm)"
+          style={{ width: 44, height: 44 }}
+          placeholder={
+            <span style={{ color: isSelected ? 'var(--wg-accent)' : 'var(--wg-text-muted)' }}>
+              <FileGlyph entry={entry} size={40} />
+            </span>
+          }
+        />
+        <div style={{ wordBreak: 'break-all', maxHeight: '2.8em', overflow: 'hidden' }}>
+          {entry.name}
+        </div>
       </div>
+    )
+  }
+
+  return (
+    <div
+      ref={grid.containerRef}
+      data-view="icons"
+      style={{ flex: '1 1 auto', minHeight: 0, overflow: 'auto' }}
+    >
+      {virtual ? (
+        <div
+          style={grid.style}
+          data-virtual="icons"
+          data-columns={grid.columns}
+          data-row-start={grid.rows.start}
+          data-row-end={grid.rows.end}
+        >
+          <div style={windowGridStyle(grid.columns, grid.rows.start * ICON_ROW_H)}>
+            {entries
+              .slice(
+                grid.rows.start * grid.columns,
+                Math.min(entries.length, grid.rows.end * grid.columns),
+              )
+              .map(renderEntry)}
+          </div>
+        </div>
+      ) : (
+        <div style={gridStyle}>{entries.map(renderEntry)}</div>
+      )}
     </div>
   )
 }
