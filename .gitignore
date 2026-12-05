@@ -65,3 +65,4 @@ Thumbs.db
 
 # CDP spike 的 Chrome profile（体积大且与机器相关）
 /weave/tools/.cdp-spike-profile/
+/weave/tools/.sites-profile/
