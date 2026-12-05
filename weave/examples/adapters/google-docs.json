@@ -1,0 +1,10 @@
+{
+  "id": "google-docs",
+  "name": "Google 文档",
+  "match": ["https://docs.google.com/document/*"],
+  "settleMs": 3000,
+  "extract": {
+    "kind": "article"
+  },
+  "notes": "Google Docs 用 canvas 渲染正文，DOM 里没有可抽取的段落文本：本适配器抽不到内容时会如实返回 reason:\"empty-extract\" 并说明，而不是把界面文字当成文档内容。需要登录的文档还会命中 login-wall，需要人工先登录同一窗格。"
+}

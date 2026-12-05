@@ -20,6 +20,9 @@ const eventsLog = require('./events-log.cjs')
 const folderCore = require('./folder-core.cjs')
 // 摄入管道同样是纯 Node：工具层只触发扫描/开关监视，遍历与差异判断在 ingest.cjs。
 const ingest = require('./ingest.cjs')
+// 云文档适配器：动手的仍是 browser-driver（用户眼前的网页窗格），这里只做参数校验、
+// 结果翻译。规则包是文件，改规则不用重启、不用发版。
+const cloudAdapter = require('./cloud-adapter.cjs')
 
 /** Set by main.cjs from the renderer's published state. */
 let contextProvider = () => ({})
@@ -204,6 +207,39 @@ const TOOLS = [
         enabled: { type: 'boolean', description: 'true 打开、false 关闭，默认 true' },
         intervalMs: { type: 'number', description: '轮询间隔毫秒数，默认 5000' },
       },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_adapters_list',
+    description:
+      '列出云文档适配器（规则包）：id、名称、match 通配符、抽取方式与来源。规则包是 JSON 文件：内置在 examples/adapters，用户可在 <Documents>/Weave/adapters 用同名 id 覆盖内置；改规则不用重启应用。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'weave_ingest_url',
+    description:
+      '把一个网页文档摄入到文件夹自带的知识库：导航到 url → 人机验证检测 → 按适配器抽取正文 → 切成 ≤1200 字符的 chunk → 写 doc.ingested 事件。检测到人机验证或登录墙时返回 needs-human，绝不尝试绕过；正文内容哈希未变时幂等返回 unchanged:true，不写新事件；抽不到正文时返回 empty-extract 并说明。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '知识库文件夹的绝对路径' },
+        url: { type: 'string', description: '网页文档的 http(s) 地址' },
+        adapterId: { type: 'string', description: '可选，强制使用某个适配器 id' },
+        settleMs: { type: 'number', description: '导航后等待渲染的毫秒数（默认用规则包的 settleMs）' },
+      },
+      required: ['path', 'url'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_folder_docs',
+    description:
+      '列出一个文件夹已经摄入的云文档：每个 URL 的标题、适配器、chunk 数、版本与最后更新时间。数据从事件日志里的 doc.ingested 事件现场折叠，不是另存一份索引；未建库时返回空列表和提示，不报错。',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: '文件夹的绝对路径' } },
       required: ['path'],
       additionalProperties: false,
     },
@@ -651,6 +687,86 @@ async function dispatchInner(name, args) {
       }
     }
 
+    /* ---- 云文档适配器域 --------------------------------------------------
+     * 规则包是文件，所以这里只做的事：校验路径（绝对路径 + allowlist）、把
+     * needs-human / empty-extract 这类"不是错误的失败"翻译成调用方读得懂的答复。
+     * 抽取、切块、幂等、事件写入全在 cloud-adapter.cjs 里，工具层不重复实现。
+     * ------------------------------------------------------------------ */
+
+    case 'weave_adapters_list': {
+      const registry = cloudAdapter.listAdapters()
+      return text({
+        directories: registry.dirs,
+        count: registry.adapters.length,
+        // 只透出决定行为与可解释性的字段；notes 用来解释"这个站点为什么抽不到"。
+        adapters: registry.adapters.map((adapter) => ({
+          id: adapter.id,
+          name: adapter.name,
+          match: adapter.match,
+          source: adapter.source,
+          extractKind: adapter.extract?.kind ?? 'article',
+          settleMs: adapter.settleMs,
+          ...(adapter.notes ? { notes: adapter.notes } : {}),
+          path: adapter.path,
+        })),
+        ...(registry.overrides.length ? { overrides: registry.overrides } : {}),
+        ...(registry.errors.length ? { errors: registry.errors } : {}),
+        note: '同名 id 的用户规则包会覆盖内置规则包；match 只支持 `*` 通配符。',
+      })
+    }
+
+    case 'weave_ingest_url': {
+      const target = resolveFolderArg(input.path)
+      if (!target.ok) return failure(target.error)
+
+      // 与 scan / init 同一条底线：只摄入到真实存在的目录，路径写错不凭空建库。
+      if (!fs.existsSync(target.path)) return failure(`目录不存在：${target.path}`)
+      if (!fs.statSync(target.path).isDirectory()) return failure(`不是目录：${target.path}`)
+
+      let result
+      try {
+        result = await cloudAdapter.ingestUrl(target.path, String(input.url ?? ''), {
+          adapterId: input.adapterId,
+          settleMs: input.settleMs,
+        })
+      } catch (error) {
+        // 路径不在 allowlist、事件链断裂等：翻译成调用方能读懂的失败，不抛异常。
+        return failure(`摄入失败：${error.message}`)
+      }
+
+      // 人机验证不是错误，是"需要人接手"：作为结构化结果返回（isError:false），
+      // 让 AI 能据此请用户操作，而不是把它当成一次失败重试到死。
+      if (result.needsHuman) {
+        return text({
+          ...result,
+          hint: '请在同一窗格完成验证/登录后重新调用 weave_ingest_url；登录态与验证结果留在同一个持久会话里。',
+        })
+      }
+      if (!result.ok) {
+        // empty-extract 是"抽不到正文"的诚实结论，说清楚而不是笼统报错。
+        return failure(result.message ?? result.error ?? '摄入失败')
+      }
+      return text({
+        ...result,
+        note: result.unchanged
+          ? '正文与上一次摄入完全一致（内容哈希相同），没有写新事件。'
+          : `已写入 .folder/events.log 的 doc.ingested 事件（第 ${result.seq} 条，版本 ${result.version}）。`,
+      })
+    }
+
+    case 'weave_folder_docs': {
+      const target = resolveFolderArg(input.path)
+      if (!target.ok) return failure(target.error)
+
+      let docs
+      try {
+        docs = cloudAdapter.listDocs(target.path)
+      } catch (error) {
+        return failure(`读取文档列表失败：${error.message}`)
+      }
+      return text({ folder: target.path, ...docs })
+    }
+
     case 'weave_browser_open': {
       const paneId = resolvePane(input)
       if (!paneId) return failure('没有可用的网站窗格，请先在 Weave 里打开一个网页窗格')
@@ -811,6 +927,9 @@ async function dispatchInner(name, args) {
           'weave_folder_status',
           'weave_folder_search',
           'weave_folder_verify',
+          // 规则包与已摄入文档都是只读查询；weave_ingest_url 会写事件，不在此列。
+          'weave_adapters_list',
+          'weave_folder_docs',
           'weave_browser_snapshot',
           'weave_browser_extract',
           'weave_browser_table',

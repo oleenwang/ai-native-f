@@ -1,0 +1,10 @@
+{
+  "id": "feishu-doc",
+  "name": "飞书文档",
+  "match": ["https://*.feishu.cn/docx/*", "https://*.larksuite.com/docx/*"],
+  "settleMs": 3000,
+  "extract": {
+    "kind": "article"
+  },
+  "notes": "飞书 docx 是虚拟滚动渲染：一次摄入只能拿到已渲染出来的段落，长文档需要滚动后再摄入。需要登录的文档会命中 login-wall，先在窗格里人工登录。"
+}

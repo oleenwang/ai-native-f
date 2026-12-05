@@ -1,0 +1,10 @@
+{
+  "id": "generic-article",
+  "name": "通用网页正文",
+  "match": ["*"],
+  "settleMs": 1500,
+  "extract": {
+    "kind": "article"
+  },
+  "notes": "兜底规则：match 是 \"*\"，任何 URL 都能命中。正文取页面上的标题与段落块（h1-h6 / p / li / pre / blockquote / tr 等），按段落切成 ≤1200 字符的 chunk；表格按行并入正文，需要结构化字段时另写 kind:\"table\" 或 kind:\"records\" 的规则包。"
+}
