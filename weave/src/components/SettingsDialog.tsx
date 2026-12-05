@@ -16,7 +16,7 @@ import { isElectron } from '../core/fs-bridge'
  */
 export default function SettingsDialog() {
   const state = useStoreSnapshot()
-  const [tab, setTab] = useState<'appearance' | 'permissions' | 'shortcuts' | 'network'>('appearance')
+  const [tab, setTab] = useState<'appearance' | 'permissions' | 'shortcuts' | 'network' | 'about'>('appearance')
 
   if (!state.settingsOpen) return null
 
@@ -37,6 +37,7 @@ export default function SettingsDialog() {
               ['permissions', '权限'],
               ['shortcuts', '快捷键'],
               ['network', '网络'],
+              ['about', '关于'],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -56,6 +57,7 @@ export default function SettingsDialog() {
           {tab === 'permissions' && <PermissionsTab />}
           {tab === 'shortcuts' && <ShortcutsTab />}
           {tab === 'network' && <NetworkTab />}
+          {tab === 'about' && <AboutTab />}
         </div>
       </div>
     </div>
@@ -233,6 +235,122 @@ function NetworkTab() {
         </button>
         {status && <span className="settings__ok">{status}</span>}
       </div>
+    </>
+  )
+}
+
+/**
+ * About: version and update check.
+ *
+ * The build is portable, so there is nothing to install automatically — the
+ * check only reports and offers a download link. Saying that plainly beats a
+ * button that pretends to self-update and then does nothing.
+ */
+function AboutTab() {
+  const [version, setVersion] = useState('')
+  const [state, setState] = useState<'idle' | 'checking' | 'done' | 'error'>('idle')
+  const [result, setResult] = useState<{
+    ok: boolean
+    current: string
+    latest: string | null
+    hasUpdate: boolean
+    name?: string | null
+    notes?: string | null
+    downloadUrl?: string | null
+    error?: string
+  } | null>(null)
+
+  useEffect(() => {
+    if (!isElectron()) return
+    void window.weave?.appInfo?.version?.().then((value) => setVersion(value ?? ''))
+  }, [])
+
+  const check = async () => {
+    setState('checking')
+    setResult(null)
+    try {
+      const value = await window.weave?.appInfo?.checkUpdate?.()
+      if (!value) {
+        setState('error')
+        return
+      }
+      setResult(value)
+      setState(value.ok ? 'done' : 'error')
+    } catch {
+      setState('error')
+    }
+  }
+
+  if (!isElectron()) {
+    return <div className="settings__hint">浏览器原型里没有更新检查。</div>
+  }
+
+  return (
+    <>
+      <div className="settings__row">
+        <div>
+          <div className="settings__label">当前版本</div>
+          <div className="settings__hint">便携版，不含安装器与自动安装。</div>
+        </div>
+        <div className="settings__choices">
+          <span className="detailbar__val">{version || '读取中…'}</span>
+        </div>
+      </div>
+
+      <div className="settings__row">
+        <div>
+          <div className="settings__label">检查更新</div>
+          <div className="settings__hint">
+            通过 GitHub Releases 检查。有新版本时给出下载链接，需要你手动替换文件夹。
+          </div>
+        </div>
+        <div className="settings__choices">
+          <button
+            className="iconbtn iconbtn--accent"
+            disabled={state === 'checking'}
+            onClick={() => void check()}
+          >
+            {state === 'checking' ? '检查中…' : '检查更新'}
+          </button>
+        </div>
+      </div>
+
+      {state === 'done' && result && (
+        <div className="settings__row">
+          <div>
+            <div className="settings__label">
+              {result.hasUpdate ? `有新版本 ${result.latest}` : '已是最新版本'}
+            </div>
+            {result.hasUpdate && result.notes && (
+              <div
+                className="settings__hint"
+                style={{ whiteSpace: 'pre-wrap', maxHeight: 160, overflow: 'auto' }}
+              >
+                {result.notes.slice(0, 600)}
+              </div>
+            )}
+            {result.hasUpdate && !result.downloadUrl && (
+              <div className="settings__hint">该版本还没有上传下载文件。</div>
+            )}
+          </div>
+          <div className="settings__choices">
+            {result.hasUpdate && result.downloadUrl && (
+              <button
+                className="iconbtn iconbtn--accent"
+                onClick={() => void window.weave?.appInfo?.openExternal?.(result.downloadUrl!)}
+              >
+                下载
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {state === 'error' && (
+        <div className="settings__warn" role="alert">
+          {result?.error ?? '检查失败：网络不可用或没有配置访问令牌。'}
+        </div>
+      )}
     </>
   )
 }

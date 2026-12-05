@@ -115,6 +115,23 @@ declare global {
         }): Promise<{ allow: string[]; deny: string[]; limit: { max: number; windowMs: number } }>
         check(url: string): Promise<{ ok: boolean; host?: string; code?: string; error?: string }>
       }
+      /** App version and update check. Read-only: never downloads or installs. */
+      appInfo?: {
+        version(): Promise<string>
+        checkUpdate(): Promise<{
+          ok: boolean
+          current: string
+          latest: string | null
+          hasUpdate: boolean
+          name?: string | null
+          notes?: string | null
+          downloadUrl?: string | null
+          publishedAt?: string | null
+          error?: string
+        }>
+        openExternal(url: string): Promise<boolean>
+      }
+
       plugins?: {
         list(): Promise<
           {

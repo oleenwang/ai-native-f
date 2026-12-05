@@ -351,6 +351,34 @@ app.whenReady().then(() => {
   ipcMain.handle('weave:fs:saveCapture', (_e, request) => fsService.saveCapture(request))
   ipcMain.handle('weave:fs:outputRoot', () => fsService.outputRoot())
 
+  /* Update check. The repo is private, so a token is required; it comes from
+   * settings (or the environment for dev builds). Read-only: this never
+   * downloads or installs anything. */
+  ipcMain.handle('weave:app:checkUpdate', async () => {
+    const updater = require('./updater.cjs')
+    const version = app.getVersion()
+    let token = ''
+    try {
+      const cfgPath = path.join(app.getPath('userData'), 'update.json')
+      if (fs.existsSync(cfgPath)) token = JSON.parse(fs.readFileSync(cfgPath, 'utf8')).token ?? ''
+    } catch {
+      /* 没有配置就匿名查，公开仓库仍可用 */
+    }
+    return updater.checkForUpdate({
+      owner: 'oleenwang',
+      repo: 'ai-native-f',
+      currentVersion: version,
+      token: token || undefined,
+      timeoutMs: 8000,
+    })
+  })
+  ipcMain.handle('weave:app:version', () => app.getVersion())
+  ipcMain.handle('weave:app:openExternal', (_e, url) => {
+    if (!/^https?:\/\//i.test(String(url ?? ''))) return false
+    void shell.openExternal(String(url))
+    return true
+  })
+
   createWindow()
 
   /* Start the MCP bridge as soon as the window exists.

@@ -116,6 +116,13 @@ contextBridge.exposeInMainWorld('weave', {
     },
   },
 
+  /** App version and update check (read-only; never installs). */
+  appInfo: {
+    version: () => ipcRenderer.invoke('weave:app:version'),
+    checkUpdate: () => ipcRenderer.invoke('weave:app:checkUpdate'),
+    openExternal: (url) => ipcRenderer.invoke('weave:app:openExternal', url),
+  },
+
   /** Plugin discovery and lifecycle. */
   plugins: {
     list: () => ipcRenderer.invoke('weave:plugins:list'),
