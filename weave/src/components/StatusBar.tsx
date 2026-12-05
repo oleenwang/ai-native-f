@@ -1,43 +1,121 @@
-import { useEffect, useState } from 'react'
-import { store, useStoreSnapshot } from '../state/store'
-import { isElectron, listDirectory } from '../core/fs-bridge'
+import '../styles/shell.css'
 
-export default function StatusBar() {
-  const state = useStoreSnapshot()
-  const pane = state.panes.find((p) => p.id === state.activePaneId)
-  const selected = pane?.files?.selected ?? []
-  const directory = pane?.files?.path ?? ''
+/** Health tone of a status dot. `ok` is the default, so exceptions stand out. */
+export type StatusTone = 'ok' | 'warn' | 'off'
 
-  const [itemCount, setItemCount] = useState<number | null>(null)
+export interface StatusEntry {
+  id: string
+  label: string
+  tone?: StatusTone
+  /** Tooltip, when the label is abbreviated. */
+  title?: string
+  /** Makes the entry a button; omitting it renders static text. */
+  onClick?: () => void
+}
 
-  useEffect(() => {
-    let cancelled = false
-    if (pane?.kind !== 'files' || !directory) {
-      setItemCount(null)
-      return
-    }
-    void listDirectory(directory).then((result) => {
-      if (!cancelled) setItemCount(result.entries.length)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [pane?.kind, directory, state.fsRevision])
+export interface StatusBarProps {
+  /** Whether the assistant panel is currently open. */
+  assistantOpen?: boolean
+  /** Left-side entry point: opens or closes the DSH assistant. */
+  onAssistantClick?: () => void
+  /** Entries in the active pane; `null` means "nothing to report". */
+  itemCount?: number | null
+  selectedCount?: number
+  /** Optional size summary of the selection, e.g. "842 KB". */
+  sizeLabel?: string
+  /** Right-side dots: knowledge base, sites, etc. */
+  statuses?: StatusEntry[]
+  /** Keyboard reminder shown last on the right. */
+  shortcutHint?: string
+}
 
-  const left =
-    pane?.kind === 'web'
-      ? '🌐 网页'
-      : `${itemCount ?? '—'} 项${selected.length ? ` · 已选 ${selected.length}` : ''}`
+/**
+ * Default dots.
+ *
+ * They start neutral (`off`) instead of claiming a healthy state the shell
+ * cannot verify: whoever wires the knowledge base and the site warmer passes
+ * real tones in.
+ */
+const DEFAULT_STATUSES: StatusEntry[] = [
+  { id: 'knowledge', label: '知识库', tone: 'off', title: '知识库索引状态' },
+  { id: 'sites', label: '站点', tone: 'off', title: '站点预热状态' },
+]
+
+/**
+ * The bottom status bar.
+ *
+ * Presentation only: every value is a prop. Left is the assistant entry point
+ * (the assistant lives in the bottom-left corner, so its door is there too),
+ * middle is what the active pane holds, right is ambient health plus the
+ * shortcut reminder.
+ */
+export default function StatusBar({
+  assistantOpen = false,
+  onAssistantClick,
+  itemCount,
+  selectedCount = 0,
+  sizeLabel,
+  statuses = DEFAULT_STATUSES,
+  shortcutHint = 'Ctrl+J 助手',
+}: StatusBarProps) {
+  const itemsText = `${itemCount ?? '—'} 项`
+  const selectionText = selectedCount > 0 ? `选中 ${selectedCount} 项` : '未选中'
 
   return (
-    <footer className="statusbar">
-      <span>{left}</span>
-      <span className="statusbar__spacer" />
-      <span>{isElectron() ? '文件系统：真实磁盘' : '文件系统：原型数据'}</span>
-      <span>DSH {state.assistantConnected ? '已连接' : '未连接'}</span>
-      <button className="iconbtn" title="显示/隐藏助手 (Ctrl+J)" onClick={() => store.toggleAssistant()}>
-        {state.assistantOpen ? '▾' : '▸'}
+    <footer className="shell-statusbar">
+      <button
+        type="button"
+        className={`shell-statusbar__ai${assistantOpen ? ' shell-statusbar__ai--on' : ''}`}
+        aria-label={assistantOpen ? '收起 DSH 助手' : '打开 DSH 助手'}
+        aria-expanded={assistantOpen}
+        title={assistantOpen ? '收起助手 (Ctrl+J)' : '打开助手 (Ctrl+J)'}
+        onClick={onAssistantClick}
+      >
+        <span className="shell-statusbar__aidot" aria-hidden="true">
+          D
+        </span>
+        DSH
       </button>
+
+      <span className="shell-statusbar__counts" aria-live="polite">
+        {itemsText}
+        <span className="shell-statusbar__sep" aria-hidden="true">
+          {' · '}
+        </span>
+        {selectionText}
+      </span>
+
+      {sizeLabel && <span className="shell-statusbar__hint">{sizeLabel}</span>}
+
+      <span className="shell-statusbar__spacer" />
+
+      <div className="shell-statusbar__right">
+        {statuses.map((entry) => {
+          const dot = <span className={`shell-dot shell-dot--${entry.tone ?? 'ok'}`} aria-hidden="true" />
+          if (!entry.onClick) {
+            return (
+              <span key={entry.id} className="shell-statusbar__status" title={entry.title ?? entry.label}>
+                {dot}
+                {entry.label}
+              </span>
+            )
+          }
+          return (
+            <button
+              key={entry.id}
+              type="button"
+              className="shell-statusbar__status"
+              aria-label={entry.label}
+              title={entry.title ?? entry.label}
+              onClick={entry.onClick}
+            >
+              {dot}
+              {entry.label}
+            </button>
+          )
+        })}
+        <span className="shell-statusbar__hint">{shortcutHint}</span>
+      </div>
     </footer>
   )
 }

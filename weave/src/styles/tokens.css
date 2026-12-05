@@ -13,11 +13,19 @@
   --wg-radius-md: 6px;
   --wg-radius-lg: 10px;
 
+  /* Navigation sidebar: one width per state (see mockup-6-sidebar.html). */
   --wg-sidebar-w: 240px;
+  --wg-sidebar-expanded-w: 208px;
+  --wg-sidebar-rail-w: 46px;
+  --wg-sidebar-hidden-w: 0px;
+
   --wg-detail-w: 300px;
   --wg-title-h: 40px;
-  --wg-status-h: 24px;
+  --wg-status-h: 26px;
   --wg-assistant-h: 260px;
+
+  /* The assistant's identity mark: a gradient dot, never a flat colour. */
+  --wg-ai-gradient: linear-gradient(135deg, var(--wg-ai-from), var(--wg-ai-to));
 
   --wg-row-h: 26px;
   --wg-row-h-compact: 22px;
@@ -48,6 +56,9 @@
   --wg-warn: #d29922;
   --wg-danger: #f85149;
 
+  --wg-ai-from: #4c8dff;
+  --wg-ai-to: #7b5cff;
+
   --wg-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   --wg-scrim: rgba(0, 0, 0, 0.55);
 }
@@ -74,6 +85,9 @@
   --wg-ok: #1a7f37;
   --wg-warn: #9a6700;
   --wg-danger: #cf222e;
+
+  --wg-ai-from: #2f6fed;
+  --wg-ai-to: #6a4ce0;
 
   --wg-shadow: 0 8px 24px rgba(20, 24, 32, 0.14);
   --wg-scrim: rgba(20, 24, 32, 0.35);

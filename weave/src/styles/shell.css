@@ -1,0 +1,501 @@
+/* Weave application shell.
+ *
+ * Covers the two persistent chrome pieces described by the mockups:
+ *   - the navigation sidebar, in its three states (expanded / rail / hidden)
+ *   - the bottom status bar with the assistant entry point
+ *
+ * Every colour comes from tokens.css; this file holds layout only, so a theme
+ * change never requires touching it. Class names are prefixed `shell-` to stay
+ * out of the way of the legacy `app.css` vocabulary (`sidebar`, `statusbar`),
+ * which older components still use while the shell is being wired up.
+ */
+
+/* ---------- Shared button reset ---------- */
+
+/* Chrome gives every button 1px/6px of default padding, which would shift each
+   icon by 6px inside the rows. `:where()` keeps the specificity at zero so any
+   class rule below can still set its own padding. */
+:where(.shell-sidebar, .shell-statusbar) button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* ---------- Sidebar: container & states ---------- */
+
+.shell-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: var(--wg-sidebar-expanded-w);
+  min-width: 0;
+  background: var(--wg-bg-raised);
+  border-right: 1px solid var(--wg-border);
+  overflow: hidden;
+  transition: width 160ms ease;
+}
+
+.shell-sidebar--rail {
+  width: var(--wg-sidebar-rail-w);
+}
+
+/* Collapsed to nothing: the main area takes the full width. `visibility` keeps
+   the box at width 0 while removing its buttons from the tab order, which a
+   bare `width: 0` would not do. */
+.shell-sidebar--hidden {
+  width: var(--wg-sidebar-hidden-w);
+  border-right: none;
+  visibility: hidden;
+}
+
+/* ---------- Sidebar: top strip (state toggle + search) ---------- */
+
+.shell-sidebar__top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 6px 6px 6px 10px;
+  border-bottom: 1px solid var(--wg-border);
+}
+
+.shell-sidebar--rail .shell-sidebar__top {
+  justify-content: center;
+  padding: 6px 0;
+}
+
+.shell-sidebar__toggle {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: var(--wg-radius-sm);
+  color: var(--wg-text-muted);
+}
+
+.shell-sidebar__toggle:hover {
+  background: var(--wg-bg-hover);
+  color: var(--wg-text);
+}
+
+.shell-sidebar__toggle svg {
+  width: 14px;
+  height: 14px;
+}
+
+.shell-sidebar__search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--wg-radius-sm);
+  background: var(--wg-bg-sunken);
+  color: var(--wg-text-faint);
+  font-size: 11.5px;
+  text-align: left;
+}
+
+.shell-sidebar__search:hover {
+  color: var(--wg-text-muted);
+}
+
+.shell-sidebar__search svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.shell-sidebar__searchlabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The rail has no room for a search field; the icon-only toggle remains. */
+.shell-sidebar--rail .shell-sidebar__search {
+  display: none;
+}
+
+/* ---------- Sidebar: scroll area & groups ---------- */
+
+.shell-sidebar__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 0 8px;
+}
+
+.shell-sgroup {
+  display: flex;
+  flex-direction: column;
+}
+
+.shell-sgroup + .shell-sgroup {
+  margin-top: 2px;
+}
+
+.shell-sgroup__head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 5px 8px 4px 10px;
+  text-align: left;
+  color: var(--wg-text-faint);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+.shell-sgroup__head:hover {
+  color: var(--wg-text-muted);
+}
+
+/* The heading row holds the collapse button and, optionally, the add button.
+   Padding lives on the row so both share one hit line without nesting
+   interactive elements. */
+.shell-sgroup__toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  font-size: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* A group that cannot collapse still needs the same layout, minus the cursor. */
+.shell-sgroup__toggle--static {
+  cursor: default;
+}
+
+.shell-sgroup__chev {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  opacity: 0.75;
+  transition: transform 120ms ease;
+}
+
+/* Chevron points down when open, right when closed. */
+.shell-sgroup--collapsed .shell-sgroup__chev {
+  transform: rotate(-90deg);
+}
+
+.shell-sgroup__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-sgroup__tag {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border: 1px solid var(--wg-border);
+  border-radius: 6px;
+  color: var(--wg-text-faint);
+  font-size: 9px;
+  line-height: 13px;
+}
+
+.shell-sgroup__count {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+.shell-sgroup__add {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: 3px;
+  color: var(--wg-text-faint);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.shell-sgroup__add:hover {
+  background: var(--wg-bg-hover);
+  color: var(--wg-text);
+}
+
+.shell-sgroup__add svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* ---------- Sidebar: items ---------- */
+
+.shell-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--wg-row-h);
+  padding: 0 10px 0 12px;
+  color: var(--wg-text-muted);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.shell-item:hover {
+  background: var(--wg-bg-hover);
+  color: var(--wg-text);
+}
+
+.shell-item--active {
+  background: var(--wg-accent-soft);
+  color: var(--wg-text);
+  box-shadow: inset 2px 0 0 var(--wg-accent);
+}
+
+.shell-item__icon {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  opacity: 0.82;
+}
+
+.shell-item__icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.shell-item__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-item__count {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--wg-text-faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Sidebar: rail (icon only) ---------- */
+
+/* Group headings, labels and counts are the first things to go: the rail's job
+   is to keep every icon reachable at 46px. Tooltips come from `title`. */
+.shell-sidebar--rail .shell-sgroup__head,
+.shell-sidebar--rail .shell-sgroup__tag,
+.shell-sidebar--rail .shell-item__label,
+.shell-sidebar--rail .shell-item__count,
+.shell-sidebar--rail .shell-staging__label {
+  display: none;
+}
+
+/* The head is the only collapse affordance; in rail mode there is no room for
+   it, and hiding it must not leave an empty flex gap behind. */
+.shell-sidebar--rail .shell-sgroup {
+  padding: 0;
+}
+
+.shell-sidebar--rail .shell-sgroup + .shell-sgroup {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--wg-border);
+}
+
+.shell-sidebar--rail .shell-item {
+  justify-content: center;
+  height: 32px;
+  padding: 0;
+}
+
+.shell-sidebar--rail .shell-item__icon,
+.shell-sidebar--rail .shell-item__icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.shell-sidebar--rail .shell-item--active {
+  box-shadow: inset 2px 0 0 var(--wg-accent);
+}
+
+/* ---------- Sidebar: staging area ---------- */
+
+.shell-staging {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  width: calc(100% - 16px);
+  margin: 6px 8px 8px;
+  padding: 8px 10px;
+  border: 1px dashed var(--wg-border-strong);
+  border-radius: var(--wg-radius-md);
+  color: var(--wg-text-faint);
+  font-size: 11.5px;
+  text-align: left;
+}
+
+.shell-staging:hover {
+  border-color: var(--wg-accent);
+  color: var(--wg-text-muted);
+}
+
+/* Drag is hovering the staging area with a payload it can take. */
+.shell-staging--on {
+  border-style: solid;
+  border-color: var(--wg-accent);
+  background: var(--wg-accent-soft);
+  color: var(--wg-text);
+}
+
+.shell-staging svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.shell-staging__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-sidebar--rail .shell-staging {
+  justify-content: center;
+  width: calc(100% - 12px);
+  margin: 6px 6px 8px;
+  padding: 8px 0;
+}
+
+/* ---------- Status bar ---------- */
+
+.shell-statusbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+  height: var(--wg-status-h);
+  padding: 0 12px;
+  background: var(--wg-bg-sunken);
+  border-top: 1px solid var(--wg-border);
+  color: var(--wg-text-faint);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* Assistant entry: a gradient dot and the DSH label, pinned to the left edge
+   where the assistant itself will appear. */
+.shell-statusbar__ai {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 20px;
+  padding: 0 8px 0 3px;
+  border: 1px solid var(--wg-border);
+  border-radius: 10px;
+  background: var(--wg-bg-raised);
+  color: var(--wg-text-muted);
+  font-size: 11px;
+}
+
+.shell-statusbar__ai:hover {
+  border-color: var(--wg-accent);
+  color: var(--wg-text);
+}
+
+.shell-statusbar__ai--on {
+  border-color: var(--wg-accent);
+  color: var(--wg-text);
+}
+
+.shell-statusbar__aidot {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--wg-ai-gradient);
+  color: var(--wg-accent-text);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.shell-statusbar__counts {
+  flex-shrink: 0;
+  color: var(--wg-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.shell-statusbar__sep {
+  color: var(--wg-text-faint);
+  opacity: 0.6;
+}
+
+.shell-statusbar__spacer {
+  flex: 1;
+}
+
+.shell-statusbar__right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.shell-statusbar__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  flex-shrink: 0;
+  color: var(--wg-text-faint);
+  font-size: 11.5px;
+}
+
+button.shell-statusbar__status:hover {
+  color: var(--wg-text-muted);
+}
+
+.shell-statusbar__hint {
+  flex-shrink: 0;
+  color: var(--wg-text-faint);
+}
+
+/* Status dots: ok by default, warn/off are the exceptions worth noticing. */
+.shell-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--wg-ok);
+}
+
+.shell-dot--warn {
+  background: var(--wg-warn);
+}
+
+.shell-dot--off {
+  background: var(--wg-text-faint);
+}
