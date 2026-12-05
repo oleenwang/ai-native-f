@@ -258,10 +258,10 @@ async function sendToAssistant(text: string) {
 
 export default function App() {
   const state = useStoreSnapshot()
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark')
   const [permissions] = useState<PermissionState>(defaultPermissions)
   const [approvedDomains] = useState<string[]>([])
   const registry = useMemo(() => new ActionRegistry(), [])
+  const theme = state.theme
 
   usePermissionsRef.current = permissions
   useApprovedDomainsRef.current = approvedDomains
@@ -350,7 +350,7 @@ export default function App() {
     <div className="app">
       <TitleBar
         theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onToggleTheme={() => store.setTheme(theme === 'dark' ? 'light' : 'dark')}
       />
 
       <div className="app__body">

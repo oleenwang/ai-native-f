@@ -23,6 +23,7 @@ import type {
 } from '../core/types'
 import { basename, joinPath } from '../core/location'
 import { listDirectory, MOCK_ROOT, MOCK_TREE } from '../mock/fs'
+import { loadPersisted, savePersisted } from './persist'
 import type { ActionResult } from '../core/actions'
 
 export interface Message {
@@ -84,6 +85,8 @@ export interface AppState {
 
   /** Bumped whenever the mock filesystem changes underneath React. */
   fsRevision: number
+
+  theme: 'dark' | 'light'
 }
 
 let paneCounter = 0
@@ -116,7 +119,7 @@ function makeTab(path = MOCK_ROOT): Tab {
 
 function initialState(): AppState {
   const tab = makeTab()
-  return {
+  const base: AppState = {
     tabs: [tab],
     activeTabId: tab.id,
     panes: tab.panes,
@@ -150,6 +153,29 @@ function initialState(): AppState {
     pendingConfirm: null,
     toast: null,
     fsRevision: 0,
+    theme: 'dark',
+  }
+
+  // Restore whatever the user left behind, keeping live-session fields fresh.
+  const restored = loadPersisted()
+  if (!restored) return base
+
+  const tabs = restored.tabs.length ? restored.tabs : base.tabs
+  const activeTabId = tabs.some((t) => t.id === restored.activeTabId)
+    ? restored.activeTabId
+    : tabs[0].id
+
+  return {
+    ...base,
+    tabs,
+    activeTabId,
+    bookmarks: restored.bookmarks.length ? restored.bookmarks : base.bookmarks,
+    workspaces: restored.workspaces.length ? restored.workspaces : base.workspaces,
+    activeWorkspaceId: restored.activeWorkspaceId,
+    assistantOpen: restored.assistantOpen,
+    assistantDock: restored.assistantDock,
+    assistantHeight: restored.assistantHeight,
+    theme: restored.theme,
   }
 }
 
@@ -158,6 +184,7 @@ type Listener = () => void
 class Store {
   private state: AppState = initialState()
   private listeners = new Set<Listener>()
+  private persistTimer: number | null = null
 
   subscribe = (listener: Listener): (() => void) => {
     this.listeners.add(listener)
@@ -177,7 +204,34 @@ class Store {
       layouts: tab.layouts,
       activePaneId: tab.activePaneId,
     }
+    this.schedulePersist()
     this.listeners.forEach((l) => l())
+  }
+
+  /**
+   * Persist the durable slice of the UI, debounced so a drag or a burst of
+   * keystrokes does not hit localStorage on every frame.
+   */
+  private schedulePersist(): void {
+    if (this.persistTimer !== null) clearTimeout(this.persistTimer)
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null
+      savePersisted({
+        tabs: this.state.tabs,
+        activeTabId: this.state.activeTabId,
+        assistantOpen: this.state.assistantOpen,
+        assistantDock: this.state.assistantDock,
+        assistantHeight: this.state.assistantHeight,
+        theme: this.state.theme,
+        bookmarks: this.state.bookmarks,
+        workspaces: this.state.workspaces,
+        activeWorkspaceId: this.state.activeWorkspaceId,
+      })
+    }, 250) as unknown as number
+  }
+
+  setTheme(theme: 'dark' | 'light'): void {
+    this.set({ theme })
   }
 
   /** Rewrite the active tab and re-derive the mirrors. */

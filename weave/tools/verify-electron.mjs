@@ -226,19 +226,68 @@ async function main() {
       await page.screenshot({ path: path.join(outDir, '21-electron-web-pane.png') })
     }
 
-    // --- navigation guard, last: it can leave a pending navigation --------
-    const startUrl = page.url()
+    // --- P1.5: layout persistence ---------------------------------------
+    // Mutate the durable slice, let the debounce land, reload, then check it
+    // came back. A reload is a real remount; it exercises the same path as a
+    // restart for renderer state.
     await page.evaluate(() => {
-      try {
-        location.href = 'https://example.com/navigation-guard'
-      } catch {
-        /* blocked */
+      const raw = JSON.parse(localStorage.getItem('weave.state.v1') ?? 'null')
+      return raw
+    })
+
+    // Change dock + theme through the store the UI itself uses.
+    await page.locator('.assistant__header .iconbtn').last().click()
+    await page.waitForTimeout(300)
+    await page.keyboard.press('Control+t')
+    await page.waitForTimeout(300)
+    const themeBtn = page.locator('.titlebar .iconbtn').last()
+    await themeBtn.click()
+    await page.waitForTimeout(700)
+
+    const beforeReload = await page.evaluate(() => {
+      const raw = JSON.parse(localStorage.getItem('weave.state.v1') ?? 'null')
+      return {
+        ok: Boolean(raw?.data),
+        tabs: raw?.data?.tabs?.length ?? 0,
+        dock: raw?.data?.assistantDock ?? null,
+        theme: raw?.data?.theme ?? null,
       }
     })
-    await page.waitForTimeout(900)
-    check('shell navigation away is blocked', page.url() === startUrl, page.url().slice(-32))
+    check(
+      'layout is written to storage',
+      beforeReload.ok && beforeReload.tabs >= 2,
+      `tabs=${beforeReload.tabs} dock=${beforeReload.dock} theme=${beforeReload.theme}`,
+    )
 
-    // --- P1.4: write operations + undo -----------------------------------
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForTimeout(1500)
+
+    const afterReload = await page.evaluate(() => {
+      const dockEl = document.querySelector('.assistant--left')
+      return {
+        theme: document.documentElement.dataset.theme,
+        tabs: document.querySelectorAll('.titlebar__tab').length,
+        dockedLeft: Boolean(dockEl),
+      }
+    })
+    check('theme survives a reload', afterReload.theme === beforeReload.theme, `${afterReload.theme}`)
+    check('tab count survives a reload', afterReload.tabs === beforeReload.tabs, `${afterReload.tabs} tabs`)
+    check(
+      'assistant dock survives a reload',
+      beforeReload.dock === 'left' ? afterReload.dockedLeft : true,
+      `dock=${beforeReload.dock}`,
+    )
+
+    // Window geometry: resize, then confirm it was written to userData.
+    await page.evaluate(() => window.resizeTo?.(1100, 760))
+    await page.waitForTimeout(1200)
+    const geometryFile = path.join(userData, 'window-state.json')
+    const geometry = fs.existsSync(geometryFile) ? JSON.parse(fs.readFileSync(geometryFile, 'utf8')) : null
+    check(
+      'window geometry is persisted',
+      Boolean(geometry) && Number.isFinite(geometry.width) && Number.isFinite(geometry.height),
+      geometry ? `${geometry.width}x${geometry.height}` : 'missing',
+    )
     const writeFixture = path.join(userData, 'write-fixture')
     fs.rmSync(writeFixture, { recursive: true, force: true })
     fs.mkdirSync(writeFixture, { recursive: true })
@@ -273,6 +322,20 @@ async function main() {
     check('undo reverses the rename', write.undo1?.ok === true && write.undoRestoredName === true, write.undo1?.label ?? '')
     check('undo reverses the create', write.undo2?.ok === true && write.undoRemovedFolder === true, write.undo2?.label ?? '')
     check('write outside the allowlist is refused', write.escape?.ok === false, write.escape?.error ?? '')
+
+    // --- navigation guard: strictly last ---------------------------------
+    // Assigning location.href leaves a pending navigation that blocks further
+    // Playwright actions, so nothing may follow this check.
+    const startUrl = page.url()
+    await page.evaluate(() => {
+      try {
+        location.href = 'https://example.com/navigation-guard'
+      } catch {
+        /* blocked */
+      }
+    })
+    await page.waitForTimeout(900)
+    check('shell navigation away is blocked', page.url() === startUrl, page.url().slice(-32))
   } finally {
     if (browser) await browser.close().catch(() => {})
     child.kill()

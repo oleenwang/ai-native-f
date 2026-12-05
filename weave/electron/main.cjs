@@ -13,6 +13,7 @@
 // resolves `require('electron')` to the npm shim in this Electron version.
 
 const { app, BrowserWindow, ipcMain, session, shell } = require('electron')
+const fs = require('node:fs')
 const path = require('node:path')
 const fsService = require('./fs-service.cjs')
 const { applySecurity } = require('./security.cjs')
@@ -32,10 +33,55 @@ app.disableHardwareAcceleration()
 /** @type {BrowserWindow | null} */
 let mainWindow = null
 
+/* ---------------------------------------------------------------------------
+ * Window geometry persistence
+ *
+ * Window size and position are process state, not renderer state, so they live
+ * beside the userData directory rather than in localStorage. A corrupt or
+ * unreadable file just means "start with defaults".
+ * ------------------------------------------------------------------------- */
+
+function windowStatePath() {
+  return path.join(app.getPath('userData'), 'window-state.json')
+}
+
+function loadWindowState() {
+  try {
+    const raw = fs.readFileSync(windowStatePath(), 'utf8')
+    const parsed = JSON.parse(raw)
+    if (
+      Number.isFinite(parsed?.width) &&
+      Number.isFinite(parsed?.height) &&
+      parsed.width >= 900 &&
+      parsed.height >= 600
+    ) {
+      return parsed
+    }
+  } catch {
+    /* absent or invalid: use defaults */
+  }
+  return null
+}
+
+function saveWindowState(win) {
+  if (!win || win.isDestroyed()) return
+  try {
+    const bounds = win.getNormalBounds()
+    fs.writeFileSync(
+      windowStatePath(),
+      JSON.stringify({ ...bounds, maximized: win.isMaximized() }, null, 2),
+    )
+  } catch {
+    /* a full or read-only disk must not break the app */
+  }
+}
+
 function createWindow() {
+  const saved = loadWindowState()
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: saved?.width ?? 1440,
+    height: saved?.height ?? 900,
+    ...(Number.isFinite(saved?.x) && Number.isFinite(saved?.y) ? { x: saved.x, y: saved.y } : {}),
     minWidth: 900,
     minHeight: 600,
     show: showWindow,
@@ -50,6 +96,19 @@ function createWindow() {
       spellcheck: false,
     },
   })
+
+  if (saved?.maximized) mainWindow.maximize()
+
+  // Persist geometry on the events that change it, debounced so dragging a
+  // window edge does not write a file per frame.
+  let saveTimer = null
+  const scheduleSave = () => {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => saveWindowState(mainWindow), 400)
+  }
+  mainWindow.on('resize', scheduleSave)
+  mainWindow.on('move', scheduleSave)
+  mainWindow.on('close', () => saveWindowState(mainWindow))
 
   // External links leave the app instead of navigating the shell.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
