@@ -74,9 +74,25 @@
   - **环境陷阱**：本 DSH 会话导出 `ELECTRON_RUN_AS_NODE=1`，会让 electron.exe 退化成普通 Node、
     `require('electron')` 解析到 npm 包而报错。启动 Electron 时必须 `delete env.ELECTRON_RUN_AS_NODE`。
   - 复用物：`weave/tools/spike-webview/`（main.cjs + index.html + probe.mjs）、`tools/install-electron.mjs`
-- [ ] **P0.2** DSH 能否作为 MCP Server 被外部连接
-  - 检查 DSH 是否有 server 侧能力；若无，评估 `api-remotes` 自绘方案
-  - 验收：外部进程能连上并拿到会话列表
+- [x] **P0.2** DSH 能否作为 MCP Server 被外部连接 ✅ 2026-12-05 **结论：不能**
+  - **服务目录层面**：全量 `Service.listService` 中只有 `mcpManager`，且其契约是
+    `register(name, entry)` —— **把外部 server 接入自己**，即纯 client 侧。没有任何 MCP *server* 服务。
+  - **HTTP 层面实测**（`weave/tools/spike-p02/probe-dsh-http.mjs`）：
+    | 路径 | 结果 |
+    |---|---|
+    | `/` | `401 dsh web authentication required` |
+    | `/api` | `401 unauthorized` |
+    | `/mcp` | **`404`** |
+    | `/sse` | **`404`** |
+    | `/messages` | **`404`** |
+  - **DSH 实际暴露的是**：自有认证 HTTP/WS RPC（`connection.rpc`/`fetch`）+ `typertGateway.invoke/stream`
+    + Web GUI（`webApp.getAdvertisedUrl()`），全部走 `connection.authenticatedUrl()` 签发的带令牌 URL。
+  - **对 P3.1 的影响（助手面板）**：改用**方案 A —— 用 `<webview>` 内嵌 DSH 的 Web GUI**。
+    - 集成方式：Weave **自己拉起** `dsh web` 子进程，从 stdout 捕获那行带令牌的 URL，加载进 webview。
+    - 收益：会话/工具/权限/预设/插件全部免费获得，零协议实现。
+    - 备选（成本高，不推荐）：实现 typert 线协议自绘 —— 与 DSH 版本强耦合，每次升级都可能坏。
+  - **反向方向不受影响**：P0.3（DSH 连 Weave 的 MCP server）走的是 DSH 的 client 能力，`mcpManager` 支持
+    `transport: stdio`，这条路是通的 —— 所以"AI 调用 Weave 能力"能实现，只是"Weave 驱动 DSH 会话"要走内嵌 GUI。
 - [ ] **P0.3** DSH 能否连接 Weave 的 MCP Server
   - 写一个最小 stdio MCP server，用 `ctx.mcpManager.register` 挂载
   - 验收：DSH 能调用该 server 的工具
