@@ -25,6 +25,9 @@ weave/*.log
 # 文档配图在 weave/docs/images/，是人工挑选后放进去的。
 weave/shots/
 
+# spike 运行时产生的 Electron 用户目录（体积大且与机器相关）
+weave/tools/spike-session/.userdata/
+
 # 工具与运行时（不进仓库）
 /.tools/
 /.pnpm-store/

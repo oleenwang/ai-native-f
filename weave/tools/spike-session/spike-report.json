@@ -1,0 +1,40 @@
+{
+  "set": {
+    "count": 1,
+    "names": [
+      "weave_probe"
+    ]
+  },
+  "read": {
+    "userData": "D:\\work\\ai-native-f\\weave\\tools\\spike-session\\.userdata",
+    "partition": "persist:weave",
+    "cookieCount": 1,
+    "names": [
+      "weave_probe"
+    ],
+    "probeValue": "persisted_ok"
+  },
+  "results": [
+    {
+      "name": "cookie written in first launch",
+      "ok": true,
+      "detail": "{\"count\":1,\"names\":[\"weave_probe\"]}"
+    },
+    {
+      "name": "partition persisted across restart",
+      "ok": true,
+      "detail": "probeValue=persisted_ok names=weave_probe"
+    },
+    {
+      "name": "webview guest shares the persistent partition",
+      "ok": true,
+      "detail": "cookieCount=1"
+    },
+    {
+      "name": "userData directory is the one we set",
+      "ok": true,
+      "detail": "D:\\work\\ai-native-f\\weave\\tools\\spike-session\\.userdata"
+    }
+  ],
+  "at": "2026-12-05T06:48:03.234Z"
+}

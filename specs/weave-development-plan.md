@@ -113,9 +113,21 @@
     # 删除 profile 里对应行后重装
     ```
   - 注意：这是**验证用 spike**，路径指向 `D:\work\ai-native-f`。若项目移动需同步 `cordis.patch.yml`。
-- [ ] **P0.4** `<webview>` 登录态 → Playwright `storageState` 复用
-  - 在 webview 登录某站 → 导出 cookie → Playwright 复用
-  - 验收：Playwright 带 cookie 访问需要登录的页面成功
+- [x] **P0.4** 登录态持久化 ✅ 2026-12-05 **结论：可行（问题已被 P0.1 改写）**
+  - **原问题已失效**：P0.1 证明 webview guest 与采集器是**同一个浏览器**，不需要"导出 cookie 给 Playwright"。
+  - **真正需要验证的是**：会话能否**跨应用重启持久化** —— 这是 Cloudflare clearance 复用的底层机制（P2.4 依赖它）。
+  - **实现**：`weave/tools/spike-session/`（main.cjs + probe.mjs）
+    - 两次独立启动，同一 `userData` 目录，分区 `persist:weave`
+    - launch 1 写入 cookie → 进程退出 → launch 2 读取
+  - **结果：4/4 通过**
+    | 检查 | 结果 |
+    |---|---|
+    | launch 1 写入 cookie | ✅ `{"count":1,"names":["weave_probe"]}` |
+    | **跨重启持久化** | ✅ `probeValue=persisted_ok` |
+    | webview guest 共享同一分区 | ✅ `cookieCount=1` |
+    | userData 目录生效 | ✅ 指到我们指定的目录 |
+  - **对 P2.4 的意义**：`persist:weave` 分区 + 固定 `userData` 就能让 clearance 跨运行存活，
+    不需要任何 cookie 导出/转换代码。产品里只需保证 userData 目录稳定（写在配置里）。
 - [x] **P0.5** 版本控制落地（**硬阻塞**）✅ 2026-12-05 **完成**
   - 本机无 git → 下载便携版 MinGit 2.56.1 到 `.tools/mingit/`（GitHub CDN 不可达，走 npmmirror 镜像）
   - **项目根：`D:\work\ai-native-f`**（C 盘仅剩 31.7 GB，已从 C 盘迁出）
