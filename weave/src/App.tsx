@@ -330,9 +330,27 @@ export default function App() {
       }
     }
 
+    // Hand a path back to the user: open its directory and select it. This is
+    // how an external assistant says "here is the file I produced".
+    ;(target as { __weaveReveal?: (path: string, select: boolean) => unknown }).__weaveReveal = (
+      targetPath: string,
+      select: boolean,
+    ) => {
+      const normalized = String(targetPath ?? '').replace(/\\/g, '/')
+      if (!normalized) return { ok: false, message: '需要路径' }
+      const index = normalized.lastIndexOf('/')
+      const directory = index > 0 ? normalized.slice(0, index) : normalized
+      const isDirectory = !/\.[a-z0-9]{1,8}$/i.test(normalized)
+
+      store.openPath(isDirectory ? normalized : directory)
+      if (!isDirectory && select) store.toggleSelection(normalized)
+      return { ok: true, directory: isDirectory ? normalized : directory, selected: !isDirectory && select }
+    }
+
     return () => {
       delete target.__weaveRunAction
       delete target.__weaveGetContext
+      delete (target as { __weaveReveal?: unknown }).__weaveReveal
     }
   }, [])
 

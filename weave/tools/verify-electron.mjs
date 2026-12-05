@@ -995,6 +995,61 @@ async function main() {
       check('an MCP call appears in the activity log', false, 'mcp.json missing')
     }
 
+    // --- P3.6: the permission gate belongs to Weave, not the client ------
+    // A risky action arriving over MCP must open Weave's own confirmation card
+    // and wait for the user. Nothing about the caller changes that.
+    if (fs.existsSync(descriptorPath)) {
+      const descriptor = JSON.parse(fs.readFileSync(descriptorPath, 'utf8'))
+      const riskyCall = new Promise((resolve) => {
+        const payload = JSON.stringify({ tool: 'weave_run_action', args: { action: 'file.delete', args: {} } })
+        const request = http.request(
+          {
+            host: '127.0.0.1',
+            port: descriptor.port,
+            path: '/call',
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'content-length': Buffer.byteLength(payload),
+              'x-weave-token': descriptor.token,
+            },
+          },
+          (response) => {
+            let body = ''
+            response.on('data', (c) => (body += c))
+            response.on('end', () => resolve(body))
+          },
+        )
+        request.on('error', () => resolve(''))
+        request.write(payload)
+        request.end()
+        // The call blocks on the dialog; it must not be treated as a failure.
+        setTimeout(() => resolve(''), 20000)
+      })
+
+      // The dialog appears in the app, driven by the renderer's action table.
+      let dialogShown = false
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        if ((await page.locator('.confirm').count()) > 0) {
+          dialogShown = true
+          break
+        }
+        await page.waitForTimeout(250)
+      }
+      check('an MCP-driven risky action opens Weave confirmation', dialogShown)
+
+      if (dialogShown) {
+        await page.screenshot({ path: path.join(outDir, '24-mcp-confirm.png') })
+        // Refusing must propagate back to the caller as a denial.
+        await page.locator('.confirm .iconbtn', { hasText: '取消' }).first().click()
+        const body = await riskyCall
+        check(
+          'refusing the confirmation denies the MCP call',
+          body.includes('"isError": true') || body.includes('denied') || body.includes('取消'),
+          body.replace(/\s+/g, ' ').slice(0, 80),
+        )
+      }
+    }
     // embed mode must mount the configured URL in a webview.
     await pickProvider('内嵌任意 AI 界面')
     await openSettings()

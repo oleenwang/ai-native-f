@@ -204,6 +204,33 @@ async function main() {
       snapshotText.includes('example.com') && snapshotText.length > 100,
       `${snapshotText.length} chars`,
     )
+
+    // --- P3.5: hand a produced file back to the user --------------------
+    const produced = path.join(userData, 'produced-by-ai.csv')
+    fs.writeFileSync(produced, 'name,price\nbasic,29\n', 'utf8')
+
+    const reveal = await client.request('tools/call', {
+      name: 'weave_reveal',
+      arguments: { path: produced },
+    })
+    const revealText = reveal.content?.[0]?.text ?? ''
+    check(
+      'weave_reveal accepts a produced file',
+      revealText.includes('"ok": true'),
+      revealText.replace(/\s+/g, ' ').slice(0, 70),
+    )
+
+    // --- P3.6: the permission gate is Weave's, not the client's ---------
+    // The gate's blocking behaviour (an in-app confirmation card) is verified in
+    // verify-electron.mjs, which can drive the UI. Here we only check that the
+    // policy is discoverable, so a client can know what it may do unasked.
+    const policy = await client.request('tools/call', { name: 'weave_policy', arguments: {} })
+    const policyText = policy.content?.[0]?.text ?? ''
+    check(
+      'weave_policy reports what is allowed without asking',
+      policyText.includes('readOnlyTools') && policyText.includes('domainPolicy'),
+      policyText.length + ' chars',
+    )
   } finally {
     client.child.stdin.end()
     await new Promise((resolve) => setTimeout(resolve, 400))

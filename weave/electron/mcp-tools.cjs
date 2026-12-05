@@ -18,11 +18,19 @@ let contextProvider = () => ({})
 let actionRunner = null
 /** Set by main.cjs; receives one record per tool call for the activity view. */
 let activitySink = null
+/** Set by main.cjs; asks the renderer to open a directory and select a file. */
+let revealHandler = null
 
-function bind({ getContext, runAction, onActivity }) {
+function bind({ getContext, runAction, onActivity, reveal }) {
   if (typeof getContext === 'function') contextProvider = getContext
   if (typeof runAction === 'function') actionRunner = runAction
   if (typeof onActivity === 'function') activitySink = onActivity
+  if (typeof reveal === 'function') revealHandler = reveal
+}
+
+async function revealInRenderer(target, select) {
+  if (!revealHandler) return null
+  return revealHandler(target, select)
 }
 
 function text(value) {
@@ -143,6 +151,24 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'weave_reveal',
+    description: '在 Weave 里定位一个文件：打开它所在的目录并选中它。用于把 AI 产出的结果交还给用户。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件或目录的绝对路径' },
+        select: { type: 'boolean', description: '是否同时选中，默认 true' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'weave_policy',
+    description: '读取 Weave 当前的权限与域名策略，让调用方知道哪些操作被允许。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
 ]
 
 /** Pick the pane a browser tool should act on. */
@@ -233,6 +259,36 @@ async function dispatchInner(name, args) {
       })
       if (!saved.ok) return failure(saved.error ?? '保存失败')
       return text({ ok: true, path: saved.path, bytes: saved.bytes })
+    }
+
+    case 'weave_reveal': {
+      const target = String(input.path ?? '')
+      if (!target) return failure('需要文件路径')
+      const revealed = await revealInRenderer(target, input.select !== false)
+      if (!revealed || revealed.ok === false) {
+        return failure(revealed?.message ?? '界面尚未就绪，无法定位文件')
+      }
+      return text({ ok: true, path: target, directory: revealed.directory ?? null })
+    }
+
+    case 'weave_policy': {
+      const policy = require('./domain-policy.cjs').snapshot()
+      return text({
+        // What the caller may do without asking the user. Anything else either
+        // opens Weave's own confirmation card or is refused outright.
+        readOnlyTools: [
+          'weave_get_context',
+          'weave_list_dir',
+          'weave_read_file',
+          'weave_browser_snapshot',
+          'weave_browser_extract',
+          'weave_browser_table',
+          'weave_policy',
+        ],
+        toolsNeedingConfirmation: ['weave_run_action'],
+        domainPolicy: policy,
+        note: '风险动作会在 Weave 里弹出确认卡，由用户决定；AI 无法绕过。',
+      })
     }
 
     case 'weave_run_action': {

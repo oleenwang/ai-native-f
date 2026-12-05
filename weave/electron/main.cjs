@@ -184,6 +184,11 @@ app.whenReady().then(() => {
         mainWindow.webContents.send('weave:mcp:activity', record)
       }
     },
+    reveal: async (target, select) => {
+      return runInRenderer(
+        `window.__weaveReveal ? window.__weaveReveal(${JSON.stringify(target)}, ${select ? 'true' : 'false'}) : null`,
+      )
+    },
   })
 
   ipcMain.handle('weave:mcp:activity', () => mcpActivity)
