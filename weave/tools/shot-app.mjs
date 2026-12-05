@@ -92,6 +92,19 @@ async function main() {
   await page.screenshot({ path: path.join(outDir, 'app-2-rail.png') })
   console.log('ok app-2-rail')
 
+  // 助手入口联动：点状态栏的 AI 入口，面板应出现；再点应收起。
+  const before = await page.locator('.assistant').count()
+  await page.locator('.shell-statusbar__ai').first().click().catch(() => {})
+  await page.waitForTimeout(600)
+  const opened = await page.locator('.assistant').count()
+  await page.locator('.shell-statusbar__ai').first().click().catch(() => {})
+  await page.waitForTimeout(600)
+  const closed = await page.locator('.assistant').count()
+  console.log('助手入口: before=' + before + ' opened=' + opened + ' closed=' + closed)
+  // 面板默认是开着的，所以断言「每次点击都翻转状态」，而不是「点开再点关」。
+  if (opened !== before && closed !== opened) console.log('ok assistantEntry')
+  else console.log('FAIL assistantEntry')
+
   // 采集一些结构信息
   const info = await page.evaluate(() => ({
     sidebar: Boolean(document.querySelector('aside')),

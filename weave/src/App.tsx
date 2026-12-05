@@ -481,7 +481,18 @@ export default function App() {
         <AssistantPanel onOpenArtifact={onOpenArtifact} />
       )}
 
-      <StatusBar />
+      <StatusBar
+        assistantOpen={state.assistantOpen}
+        onAssistantClick={() => store.toggleAssistant()}
+        selectedCount={
+          state.panes.find((pane) => pane.id === state.activePaneId)?.files?.selected?.length ?? 0
+        }
+        statuses={[
+          { id: 'knowledge', label: '知识库', tone: 'off' },
+          { id: 'sites', label: '站点预热', tone: 'off' },
+        ]}
+        shortcutHint="Ctrl+J 助手"
+      />
 
       {state.commandPaletteOpen && <CommandPalette />}
       <SettingsDialog />
