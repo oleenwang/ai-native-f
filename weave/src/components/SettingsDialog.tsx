@@ -416,68 +416,64 @@ function AboutTab() {
 }
 
 /**
- * AI 助手设置 —— 一个按钮。
+ * AI 助手设置 —— provider 插件市场。
  *
- * 之前这页让用户在「内嵌任意 AI 界面」和「外部客户端（MCP）」之间选，还要自己
- * 复制一段 JSON 粘到别处。对不写代码的人是纯噪音：MCP、stdio、transport 这些词
- * 解释再多也不会变得可理解。
+ * 之前这页要求用户在「内嵌任意 AI 界面」和「外部客户端（MCP）」之间选，还要自己
+ * 复制 JSON 粘到别处。对不写代码的人是纯噪音。
  *
- * 现在只问一件事：**你装了哪个 AI，我帮你接上**。检测到就显示一个按钮，
- * 点完重启那个应用即可。手动配置收在「高级」里，给需要的人。
+ * 现在只做一件事：**列出可接的 AI，点一下就装上**。
+ * 每个 provider 是一份插件 JSON（examples/ai-providers/*.json，也能从插件源下载），
+ * 它自己声明配置文件在哪、用什么格式 —— 某个工具改了格式，改那份 JSON 就行，
+ * 不用发 Weave 的新版本。
  */
 function AiTab() {
-  const [clients, setClients] = useState<ClientRow[] | null>(null)
+  const [providers, setProviders] = useState<ProviderRow[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null)
   const [advanced, setAdvanced] = useState(false)
-  const manualSnippet = useManualSnippet()
-  const [copiedManual, setCopiedManual] = useState(false)
-
-  const copyManual = async () => {
-    try {
-      await navigator.clipboard.writeText(manualSnippet)
-      setCopiedManual(true)
-      setTimeout(() => setCopiedManual(false), 2000)
-    } catch {
-      setNotice({ text: '复制失败，请手动选中上面那段。', ok: false })
-    }
-  }
+  const [marketUrl, setMarketUrl] = useState('')
+  const [marketOpen, setMarketOpen] = useState(false)
 
   const refresh = async () => {
     if (!isElectron()) return
-    const list = await window.weave?.ai?.detect?.()
-    setClients((list as ClientRow[]) ?? [])
+    const list = await window.weave?.ai?.list?.()
+    setProviders((list as ProviderRow[]) ?? [])
   }
 
   useEffect(() => {
     void refresh()
   }, [])
 
-  const connect = async (clientId: string) => {
-    setBusy(clientId)
+  const run = async (id: string, action: 'install' | 'uninstall') => {
+    setBusy(id)
     setNotice(null)
     try {
-      const result = await window.weave?.ai?.connect?.(clientId)
-      if (result?.ok) {
-        setNotice({ text: result.message ?? '已接上，重启那个应用后生效。', ok: true })
-      } else {
-        setNotice({ text: result?.error ?? '接入失败。', ok: false })
-      }
+      const result =
+        action === 'install'
+          ? await window.weave?.ai?.install?.(id)
+          : await window.weave?.ai?.uninstall?.(id)
+      setNotice(
+        result?.ok
+          ? { text: result.message ?? '完成。', ok: true }
+          : { text: result?.error ?? '操作失败。', ok: false },
+      )
       await refresh()
     } finally {
       setBusy(null)
     }
   }
 
-  const disconnect = async (clientId: string) => {
-    setBusy(clientId)
+  const installFromUrl = async () => {
+    const url = marketUrl.trim()
+    if (!url) return
+    setBusy('__market__')
     setNotice(null)
     try {
-      const result = await window.weave?.ai?.disconnect?.(clientId)
+      const result = await window.weave?.ai?.installFromUrl?.(url)
       setNotice(
         result?.ok
-          ? { text: result.message ?? '已断开。', ok: true }
-          : { text: result?.error ?? '断开失败。', ok: false },
+          ? { text: result.message ?? '插件已安装。', ok: true }
+          : { text: result?.error ?? '安装失败。', ok: false },
       )
       await refresh()
     } finally {
@@ -489,61 +485,68 @@ function AiTab() {
     return <div className="settings__hint">浏览器原型里没有 AI 接入（需要桌面版的本地桥）。</div>
   }
 
-  const detected = (clients ?? []).filter((client) => client.detected)
-
   return (
     <>
       <div className="settings__row">
         <div>
           <div className="settings__label">让你的 AI 用上 Weave</div>
           <div className="settings__hint">
-            接上之后，你的 AI 就能读你在 Weave 里打开的文件、网页，也能帮你整理文件夹。
-            只需要点一下，不用懂技术细节。
+            点一下就装上对应的接入插件，然后重启那个 AI。装上之后，它就能读你在 Weave
+            里打开的文件和网页，也能帮你整理文件夹。
           </div>
         </div>
       </div>
 
-      {clients === null && <div className="settings__hint">正在检查这台机器上装了哪些 AI…</div>}
+      {providers === null && <div className="settings__hint">正在读取可接入的 AI…</div>}
 
-      {clients !== null && detected.length === 0 && (
-        <div className="settings__card">
-          <div className="settings__cardtitle">没找到可以自动接上的 AI</div>
-          <p className="settings__cardbody">
-            我们认得的客户端有 DSH、Claude Desktop、Cursor、Cline、Windsurf。
-            如果你用的是别的，展开下面的「高级」手动配置。
-          </p>
+      {providers !== null && (
+        <div className="settings__providers">
+          {providers.map((provider) => {
+            const canConnect = provider.format === 'dsh-bundle' ? provider.targetExists : true
+            return (
+              <div
+                key={provider.id}
+                className={`settings__provider${provider.connected ? ' settings__provider--on' : ''}`}
+                data-provider={provider.id}
+                data-connected={provider.connected ? 'true' : 'false'}
+              >
+                <div className="settings__providerhead">
+                  <span className="settings__cardtitle">{provider.name}</span>
+                  <span className="settings__tag">
+                    {provider.connected ? '已接上' : provider.installed ? '已安装' : '未安装'}
+                  </span>
+                </div>
+                <div className="settings__hint" style={{ marginBottom: 8 }}>
+                  {provider.targetPath ? provider.targetPath : provider.note}
+                </div>
+                <div className="settings__cardactions">
+                  {provider.connected ? (
+                    <button
+                      className="iconbtn"
+                      disabled={busy === provider.id}
+                      onClick={() => void run(provider.id, 'uninstall')}
+                    >
+                      {busy === provider.id ? '处理中…' : '断开'}
+                    </button>
+                  ) : (
+                    <button
+                      className="iconbtn iconbtn--accent"
+                      disabled={busy === provider.id || !canConnect}
+                      title={canConnect ? '' : '没找到这个工具的配置文件，可能还没装'}
+                      onClick={() => void run(provider.id, 'install')}
+                    >
+                      {busy === provider.id ? '接入中…' : `连接 ${provider.name}`}
+                    </button>
+                  )}
+                  {!canConnect && !provider.connected && (
+                    <span className="settings__hint">没找到配置文件</span>
+                  )}
+                </div>
+              </div>
+            )
+          })}
         </div>
       )}
-
-      {detected.map((client) => (
-        <div
-          key={client.id}
-          className={`settings__card${client.connected ? ' settings__card--on' : ''}`}
-        >
-          <div className="settings__cardhead">
-            <span className="settings__cardtitle">{client.name}</span>
-            <span className="settings__tag">{client.connected ? '已接上' : '已安装'}</span>
-          </div>
-          <div className="settings__cardactions">
-            {client.connected ? (
-              <>
-                <button className="iconbtn" disabled={busy === client.id} onClick={() => void disconnect(client.id)}>
-                  {busy === client.id ? '处理中…' : '断开'}
-                </button>
-                <span className="settings__hint">重启 {client.name} 后，它就能操作 Weave 了。</span>
-              </>
-            ) : (
-              <button
-                className="iconbtn iconbtn--accent"
-                disabled={busy === client.id}
-                onClick={() => void connect(client.id)}
-              >
-                {busy === client.id ? '接入中…' : `连接到 ${client.name}`}
-              </button>
-            )}
-          </div>
-        </div>
-      ))}
 
       {notice && (
         <div className={notice.ok ? 'settings__hint' : 'settings__warn'} role="status">
@@ -552,25 +555,53 @@ function AiTab() {
       )}
 
       <div className="settings__sectionhead">
+        <button className="iconbtn" onClick={() => setMarketOpen((value) => !value)}>
+          {marketOpen ? '收起插件市场' : '插件市场'}
+        </button>
         <button className="iconbtn" onClick={() => setAdvanced((value) => !value)}>
           {advanced ? '收起高级选项' : '高级选项'}
         </button>
       </div>
 
+      {marketOpen && (
+        <div className="settings__card">
+          <div className="settings__cardtitle">从插件源安装</div>
+          <p className="settings__cardbody">
+            粘贴一个 provider 插件 JSON 的地址，Weave 会下载、校验、装进插件目录。
+            插件源可以是任何人的仓库 —— 这也是「某个 AI 改了配置格式，改插件而不是改
+            Weave」的落地方式。
+          </p>
+          <div className="settings__inline">
+            <input
+              className="settings__input"
+              value={marketUrl}
+              placeholder="https://…/ai-xxx.json"
+              onChange={(event) => setMarketUrl(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void installFromUrl()
+              }}
+            />
+            <button
+              className="iconbtn iconbtn--accent"
+              disabled={busy === '__market__'}
+              onClick={() => void installFromUrl()}
+            >
+              {busy === '__market__' ? '安装中…' : '安装'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {advanced && (
         <>
           <div className="settings__card">
-            <div className="settings__cardtitle">手动配置（其它客户端）</div>
+            <div className="settings__cardtitle">手动配置（任何 MCP 客户端）</div>
             <p className="settings__cardbody">
               把下面这段加到你 AI 客户端的 MCP 配置里。用 Weave 自己的可执行文件当运行时，
               所以不用另外装 Node.js。
             </p>
             <pre className="settings__code">{manualSnippet ?? '（读取中…）'}</pre>
-            <button className="iconbtn" onClick={() => void copyManual()}>
-              {copiedManual ? '已复制' : '复制配置'}
-            </button>
           </div>
-
           <AssistantModeRow />
         </>
       )}
@@ -578,14 +609,21 @@ function AiTab() {
   )
 }
 
-interface ClientRow {
+interface ProviderRow {
   id: string
   name: string
-  kind: 'mcp-json' | 'dsh-bundle'
-  configPath: string
-  detected: boolean
+  version: string
+  description: string
+  format: string
+  note: string
+  restart: string
+  source: 'builtin' | 'installed'
+  installed: boolean
+  targetPath: string | null
+  targetExists: boolean
   connected: boolean
-  canAutoConfigure: boolean
+  invalid?: boolean
+  errors?: string[]
 }
 
 /** 高级里的手动配置片段。 */

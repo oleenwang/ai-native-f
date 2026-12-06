@@ -1,0 +1,14 @@
+{
+    "id":  "ai-dsh",
+    "name":  "DSH",
+    "version":  "1.0.0",
+    "description":  "DSH 的接入插件：告诉 Weave 怎么把 MCP 服务注册到这个工具里。",
+    "ai":  {
+               "format":  "dsh-bundle",
+               "paths":  [
+
+                         ],
+               "note":  "写一个 bundle 进 DSH 的 profile，重启 DSH 生效",
+               "restart":  "重启 DSH 后生效"
+           }
+}

@@ -23,7 +23,7 @@ const pluginHost = require('./plugin-host.cjs')
 const searchService = require('./search-service.cjs')
 const ingest = require('./ingest.cjs')
 const indexService = require('./index-service.cjs')
-const aiClients = require('./ai-clients.cjs')
+const aiProviders = require('./ai-providers.cjs')
 const auditLog = require('./audit-log.cjs')
 const undoLog = require('./undo-log.cjs')
 const compareService = require('./compare.cjs')
@@ -250,12 +250,17 @@ app.whenReady().then(() => {
    *
    * 写的是别的应用的配置文件，所以只做**追加/删除我们那一条**，不动其它内容；
    * 失败一律返回结构化错误，不抛。 */
-  ipcMain.handle('weave:ai:detect', () => aiClients.detectClients())
-  ipcMain.handle('weave:ai:connect', (_e, clientId) =>
-    aiClients.connectClient(String(clientId ?? ''), app.getPath('userData')),
+  /* AI provider 是插件（一份 JSON 声明"怎么接进那个工具"），Weave 只实现几种
+   * 格式写入器，认格式不认品牌。某个工具改了配置格式 → 改它那份 JSON 即可。 */
+  ipcMain.handle('weave:ai:list', () => aiProviders.listProviders(app.getPath('userData')))
+  ipcMain.handle('weave:ai:install', (_e, id) =>
+    aiProviders.installProvider(app.getPath('userData'), String(id ?? '')),
   )
-  ipcMain.handle('weave:ai:disconnect', (_e, clientId) =>
-    aiClients.disconnectClient(String(clientId ?? '')),
+  ipcMain.handle('weave:ai:uninstall', (_e, id) =>
+    aiProviders.uninstallProvider(app.getPath('userData'), String(id ?? '')),
+  )
+  ipcMain.handle('weave:ai:installFromUrl', (_e, url) =>
+    aiProviders.installFromUrl(app.getPath('userData'), String(url ?? '')),
   )
 
   /* 撤销（可逆操作记录）与 AI 审计。

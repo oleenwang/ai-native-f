@@ -218,9 +218,13 @@ check(
 )
 
 /** Hover a row and return once the hover card has had time to mount. */
+/** 悬停一行并等预览卡读出来。
+ *
+ * 卡片有 550ms 的意图延迟（避免划过就弹），之后还要异步读文件。原来固定等
+ * 900ms —— 够弹出来，但不够把内容读完，于是"卡片在、内容不在"。 */
 const hoverRow = async (name) => {
   await page.locator('.filerow', { hasText: name }).first().hover()
-  await page.waitForTimeout(900)
+  await page.waitForTimeout(1600)
 }
 
 // Walk into a folder holding a Markdown file and confirm the preview renders.

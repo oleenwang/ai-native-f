@@ -150,9 +150,10 @@ contextBridge.exposeInMainWorld('weave', {
   /** MCP activity and the snippet any client needs to connect. */
   /** AI 客户端检测与一键接入。 */
   ai: {
-    detect: () => ipcRenderer.invoke('weave:ai:detect'),
-    connect: (clientId) => ipcRenderer.invoke('weave:ai:connect', clientId),
-    disconnect: (clientId) => ipcRenderer.invoke('weave:ai:disconnect', clientId),
+    list: () => ipcRenderer.invoke('weave:ai:list'),
+    install: (id) => ipcRenderer.invoke('weave:ai:install', id),
+    uninstall: (id) => ipcRenderer.invoke('weave:ai:uninstall', id),
+    installFromUrl: (url) => ipcRenderer.invoke('weave:ai:installFromUrl', url),
   },
 
   mcp: {

@@ -1,0 +1,15 @@
+{
+    "id":  "ai-workbuddy",
+    "name":  "WorkBuddy",
+    "version":  "1.0.0",
+    "description":  "WorkBuddy 的接入插件：告诉 Weave 怎么把 MCP 服务注册到这个工具里。",
+    "ai":  {
+               "format":  "json-mcpServers",
+               "paths":  [
+                             "~/.workbuddy/mcp.json",
+                             "~/AppData/Roaming/WorkBuddy/mcp.json"
+                         ],
+               "note":  "往 WorkBuddy 的 mcp.json 里加一条 weave",
+               "restart":  "重启 WorkBuddy 后生效"
+           }
+}

@@ -37,6 +37,7 @@ const SUITES = [
   { name: '窗口化', file: 'verify-view-virtual.mjs', ui: false },
   { name: '索引', file: 'verify-index.mjs', ui: false },
   { name: '重命名', file: 'verify-rename.mjs', ui: false },
+  { name: 'AI接入', file: 'verify-ai-providers.mjs', ui: false },
   { name: '授权', file: 'verify-grants.mjs', ui: true },
   { name: '撤销', file: 'verify-undo.mjs', ui: true },
   { name: '安装器', file: 'verify-installer.mjs', ui: false },

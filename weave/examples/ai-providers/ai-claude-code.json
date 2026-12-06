@@ -1,0 +1,14 @@
+{
+    "id":  "ai-claude-code",
+    "name":  "Claude Code",
+    "version":  "1.0.0",
+    "description":  "Claude Code 的接入插件：告诉 Weave 怎么把 MCP 服务注册到这个工具里。",
+    "ai":  {
+               "format":  "json-mcpServers",
+               "paths":  [
+                             "~/.claude.json"
+                         ],
+               "note":  "往 ~/.claude.json 的 mcpServers 里加一条 weave",
+               "restart":  "重启 Claude Code 后生效"
+           }
+}

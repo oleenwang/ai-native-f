@@ -1,0 +1,15 @@
+{
+    "id":  "ai-qoder",
+    "name":  "Qoder",
+    "version":  "1.0.0",
+    "description":  "Qoder 的接入插件：告诉 Weave 怎么把 MCP 服务注册到这个工具里。",
+    "ai":  {
+               "format":  "json-mcpServers",
+               "paths":  [
+                             "~/.qoder/mcp.json",
+                             "~/AppData/Roaming/Qoder/mcp.json"
+                         ],
+               "note":  "往 Qoder 的 mcp.json 里加一条 weave",
+               "restart":  "重启 Qoder 后生效"
+           }
+}

@@ -1,0 +1,15 @@
+{
+    "id":  "ai-opencode",
+    "name":  "opencode",
+    "version":  "1.0.0",
+    "description":  "opencode 的接入插件：告诉 Weave 怎么把 MCP 服务注册到这个工具里。",
+    "ai":  {
+               "format":  "json-opencode",
+               "paths":  [
+                             "~/.config/opencode/opencode.json",
+                             "~/AppData/Roaming/opencode/opencode.json"
+                         ],
+               "note":  "往 opencode.json 的 mcp 段里加一条 weave",
+               "restart":  "重启 opencode 后生效"
+           }
+}

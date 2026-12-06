@@ -169,38 +169,43 @@ declare global {
         recent(limit?: number): Promise<{ ok: boolean; entries: AuditEntry[] }>
       }
 
-      /** AI 客户端检测与一键接入。 */
+      /** AI provider 插件：列表、安装、卸载、从插件源安装。 */
       ai?: {
-        detect(): Promise<
+        list(): Promise<
           {
             id: string
             name: string
-            kind: 'mcp-json' | 'dsh-bundle'
-            configPath: string
-            detected: boolean
+            version: string
+            description: string
+            format: string
+            note: string
+            restart: string
+            source: 'builtin' | 'installed'
+            installed: boolean
+            targetPath: string | null
+            targetExists: boolean
             connected: boolean
-            canAutoConfigure: boolean
+            invalid?: boolean
+            errors?: string[]
           }[]
         >
-        connect(clientId: string): Promise<{
+        install(id: string): Promise<{
           ok: boolean
-          clientId?: string
-          configPath?: string
-          bundleDir?: string
-          backupPath?: string
+          providerId?: string
+          configPath?: string | null
           message?: string
           needsRestart?: boolean
           error?: string
         }>
-        disconnect(clientId: string): Promise<{
+        uninstall(id: string): Promise<{ ok: boolean; providerId?: string; message?: string; error?: string }>
+        installFromUrl(url: string): Promise<{
           ok: boolean
-          clientId?: string
+          providerId?: string
+          name?: string
           message?: string
-          needsRestart?: boolean
           error?: string
         }>
       }
-
       /** App version and update check. Read-only: never downloads or installs. */
       appInfo?: {
         version(): Promise<string>

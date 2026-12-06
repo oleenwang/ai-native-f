@@ -1,0 +1,14 @@
+{
+    "id":  "ai-cursor",
+    "name":  "Cursor",
+    "version":  "1.0.0",
+    "description":  "Cursor 的接入插件：告诉 Weave 怎么把 MCP 服务注册到这个工具里。",
+    "ai":  {
+               "format":  "json-mcpServers",
+               "paths":  [
+                             "~/.cursor/mcp.json"
+                         ],
+               "note":  "往 Cursor 的 mcp.json 里加一条 weave",
+               "restart":  "重启 Cursor 后生效"
+           }
+}

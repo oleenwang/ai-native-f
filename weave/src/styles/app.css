@@ -1694,3 +1694,32 @@ webview.assistant__embed {
 .preview__logline--error {
   color: var(--wg-danger);
 }
+/* AI provider 网格：每个 provider 一张小卡，点了就装。 */
+.settings__providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.settings__provider {
+  border: 1px solid var(--wg-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--wg-bg-raised);
+  display: flex;
+  flex-direction: column;
+}
+
+.settings__provider--on {
+  border-color: var(--wg-accent);
+  box-shadow: inset 3px 0 0 var(--wg-accent);
+}
+
+.settings__providerhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}

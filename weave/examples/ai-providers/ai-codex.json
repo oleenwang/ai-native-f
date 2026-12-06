@@ -1,0 +1,14 @@
+{
+    "id":  "ai-codex",
+    "name":  "Codex",
+    "version":  "1.0.0",
+    "description":  "Codex 的接入插件：告诉 Weave 怎么把 MCP 服务注册到这个工具里。",
+    "ai":  {
+               "format":  "toml-codex",
+               "paths":  [
+                             "~/.codex/config.toml"
+                         ],
+               "note":  "往 Codex 的 config.toml 追加 [mcp_servers.weave]",
+               "restart":  "重启 Codex 后生效"
+           }
+}

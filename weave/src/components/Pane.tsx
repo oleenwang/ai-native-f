@@ -384,12 +384,21 @@ export function FilePane({ pane }: { pane: PaneState }) {
                  *
                  * 原来 onMouseMove 每帧重算 clientX/clientY，卡片就追着指针跑，
                  * 想读内容时它一直在动 —— 预览卡是给人读的，动就是错。
-                 * 现在只在进入时按行的位置算一次，之后指针在行内移动不改变它。 */
+                 *
+                 * 另一个必须守住的约束：**卡片不能盖住光标所在的那一行**。
+                 * 卡片现在可交互（pointer-events: auto），一旦它压在光标下，
+                 * 行会收到 mouseleave 把卡片关掉，光标又落回行上再打开 ——
+                 * 来回抖，用户读不到，自动化也等不到稳定句柄。
+                 * 所以默认放在行的**下方**，放不下才放到上方，绝不与行重叠。 */
                 const rect = event.currentTarget.getBoundingClientRect()
-                const CARD_W = 340
+                const CARD_W = 420
                 const CARD_H = 240
+                const GAP = 6
+                const below = rect.bottom + GAP
+                const above = rect.top - CARD_H - GAP
+                const fitsBelow = below + CARD_H <= window.innerHeight - 8
+                const y = fitsBelow ? below : Math.max(8, above)
                 const x = Math.max(8, Math.min(rect.left + 28, window.innerWidth - CARD_W - 8))
-                const y = Math.max(8, Math.min(rect.top - 8, window.innerHeight - CARD_H - 8))
                 hoverTimer.current = window.setTimeout(() => {
                   setHover({ name, path: entryPath, x, y })
                 }, 550)

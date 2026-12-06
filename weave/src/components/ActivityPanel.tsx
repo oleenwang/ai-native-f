@@ -231,9 +231,8 @@ export default function ActivityPanel() {
         <section data-testid="activity-undo-section" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
             <span style={{ fontWeight: 600 }}>可撤销</span>
-            <span style={{ color: 'var(--wg-text-faint)', fontSize: 11 }}>
-              {folder ? `当前文件夹：${folder}` : '当前窗格不是文件夹'}
-            </span>
+            {/* 历史是全局的：写「当前文件夹」会让人以为切目录就看不到了。 */}
+            <span style={{ color: 'var(--wg-text-faint)', fontSize: 11 }}>全部目录</span>
             <div style={{ flex: 1 }} />
             <span style={{ color: 'var(--wg-text-faint)', fontSize: 11 }}>{entries.length ? `${entries.length} 条` : ''}</span>
           </div>
