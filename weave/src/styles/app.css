@@ -1343,8 +1343,10 @@ webview.assistant__embed {
   border: 1px solid var(--wg-border-strong);
   border-radius: var(--wg-radius-md);
   box-shadow: var(--wg-shadow);
-  /* 可交互：鼠标移进卡片时不能消失，否则里面的按钮永远点不到。 */
-  pointer-events: auto;
+  /* 本体不捕获指针：卡片一旦压在光标下，会和行的 enter/leave 自激振荡
+     （卡片出现→行 mouseleave→卡片消失→指针回到行→再出现）。
+     只有头部可交互 —— 「打开」按钮在那里，那是唯一需要点的地方。 */
+  pointer-events: none;
 }
 
 .hovercard__title {
@@ -1650,6 +1652,8 @@ webview.assistant__embed {
 }
 /* 预览卡头部：标题 + 打开按钮。卡片可交互之后，这里是唯一必须能点的地方。 */
 .hovercard__head {
+  /* 头部单独开指针：卡片本体不捕获，但「打开」按钮必须能点。 */
+  pointer-events: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
