@@ -104,6 +104,11 @@ async function main() {
   )
   if (didStart) {
     check('the MCP bridge starts in the packaged app', output.includes('WEAVE_MCP_READY'))
+    // 插件启动比 MCP 桥晚：发现阶段要读 manifest、校验 ui 声明、再起子进程。
+    // 之前只等到 MCP_READY 就断言插件，属于在事件发生前检查它。
+    for (let attempt = 0; attempt < 32 && !output.includes('WEAVE_PLUGINS_READY'); attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
     check(
       'an installed plugin loads in the packaged app',
       /WEAVE_PLUGINS_READY[^\n]*"started":true/.test(output),
