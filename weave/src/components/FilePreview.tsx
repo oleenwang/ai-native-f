@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { readMockFile, urlFromShortcut, type MockFileContent } from '../mock/content'
-import { isElectron, readImageDataUrl, readTextFile } from '../core/fs-bridge'
+import { isElectron, readTextFile, weaveFileUrl } from '../core/fs-bridge'
 import MediaPreview from './previews/MediaPreview'
 import SlotHost from './SlotHost'
 import { slotAccepts } from '../core/slots'
@@ -122,17 +122,10 @@ export default function FilePreview({ name, path, onOpenWeb, compact = false }: 
     }
 
     if (kind === 'image') {
-      void readImageDataUrl(path).then((result) => {
-        if (cancelled) return
-        if (result.ok && result.dataUrl) {
-          commit({ loading: false, content: { kind: 'image', dataUrl: result.dataUrl } })
-        } else {
-          commit({ loading: false, error: result.error ?? '无法读取图片' })
-        }
-      })
-      return () => {
-        cancelled = true
-      }
+      // 图片不走 IPC 搬字节：直接给 Chromium 一个协议地址，它自己流式加载、
+      // 解码并缓存。路径校验在主进程的协议处理器里做。
+      commit({ loading: false, content: { kind: 'image', dataUrl: weaveFileUrl(path) } })
+      return
     }
 
     void readTextFile(path, 64 * 1024).then((result) => {
@@ -542,14 +535,7 @@ export function prefetchPreview(path: string, name: string): void {
   if (kind === 'binary') return
 
   if (kind === 'image') {
-    void readImageDataUrl(path).then((result) => {
-      cacheSet(
-        key,
-        result.ok && result.dataUrl
-          ? { loading: false, content: { kind: 'image', dataUrl: result.dataUrl } }
-          : { loading: false, error: result.error ?? '无法读取图片' },
-      )
-    })
+    // 协议地址不需要预读：Chromium 自己会加载并缓存。
     return
   }
 

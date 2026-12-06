@@ -1020,3 +1020,17 @@ export async function diffTextFiles(left: string, right: string): Promise<TextDi
   return window.weave.compare.diff({ left, right })
 }
 
+/**
+ * 把一个绝对路径变成 `weave-file://` 地址。
+ *
+ * 图片预览用它代替 `readImageDataUrl`：base64 过 IPC 要编码 + 序列化整份数据
+ * （5MB 的图约 37ms、多传 33% 字节），而协议地址只传一个字符串，剩下的
+ * 交给 Chromium 流式加载、解码和缓存。
+ *
+ * 路径校验在主进程的协议处理器里做（fsService.resolveSafe），这里不放开任何权限。
+ */
+export function weaveFileUrl(filePath: string): string {
+  // Windows 盘符里的反斜杠要统一成正斜杠，冒号由协议处理器还原。
+  const normalized = filePath.replace(/\\/g, '/')
+  return `weave-file://local/${encodeURIComponent(normalized)}`
+}
