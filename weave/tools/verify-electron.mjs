@@ -833,10 +833,28 @@ async function main() {
       .first()
       .getAttribute('src')
       .catch(() => null)
+    // 图片现在走 weave-file:// 协议，而不是把整张图 base64 塞过 IPC：
+    // 由 Chromium 流式加载、解码、缓存，主线程不参与搬运字节。
+    // 断言两件事：地址是协议地址（不是 data:、不是裸 file://），且真的解码出了尺寸。
+    const imageDecoded = await page.evaluate(async () => {
+      const img = document.querySelector('.hovercard .preview__image img')
+      if (!img) return null
+      if (!img.complete) {
+        await new Promise((resolve) => {
+          img.onload = resolve
+          img.onerror = resolve
+        })
+      }
+      return { w: img.naturalWidth, h: img.naturalHeight }
+    })
     check(
-      'image preview loads bytes from disk',
-      Boolean(imageSrc) && imageSrc.startsWith('data:image/png;base64,'),
-      (imageSrc ?? 'none').slice(0, 32),
+      'image preview streams from disk through the weave-file protocol',
+      Boolean(imageSrc) &&
+        imageSrc.startsWith('weave-file://') &&
+        imageDecoded !== null &&
+        imageDecoded.w > 0 &&
+        imageDecoded.h > 0,
+      `${(imageSrc ?? 'none').slice(0, 24)} · ${imageDecoded?.w}x${imageDecoded?.h}`,
     )
     await page.mouse.move(10, 500)
 
