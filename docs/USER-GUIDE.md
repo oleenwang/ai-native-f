@@ -209,3 +209,48 @@ Weave 对外提供 **MCP 服务**，任何支持 MCP 的客户端都能接：Cla
 - **打包是便携版**，没有安装程序，不写注册表。
 - **不支持绕过人机验证**，这是设计选择，不是缺陷。
 - **仅 Windows**。代码本身跨平台，但当前只验证了 Windows。
+---
+
+## 0. 开发者：怎么跑起来（不用记命令行）
+
+`.mjs` 脚本**双击打不开** —— Windows 默认没有 `.mjs` 文件关联，而且这台机器的
+`node` 不在 PATH 里（用的是 DSH 自带的运行时）。所以项目根目录的 `weave\` 下放了
+三个双击即可的启动器：
+
+| 双击这个 | 作用 | 耗时 |
+|---|---|---|
+| `weave\启动.cmd` | 构建前端 + 启动**开发版**（改完源码点一下就能看效果） | 约 5 秒 |
+| `weave\跑验收.cmd` | 跑全套 21 个套件、792 项验收 | 约 15–25 分钟 |
+| `weave\打包.cmd` | 构建 + 打包便携版 + 校验产物 | 约 3–5 分钟 |
+
+它们会自动找 Node：先用 PATH 里的，找不到就用
+`C:\Users\oleen\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe`。
+
+### 两个必须知道的坑
+
+**1. `ELECTRON_RUN_AS_NODE` 会让应用起不来。**
+这个环境变量一旦被继承，Electron 会以「纯 Node」模式运行，`require('electron')`
+拿到的是包路径而不是 API，`main.cjs` 第一行就崩：
+
+```
+TypeError: Cannot read properties of undefined (reading 'disableHardwareAcceleration')
+```
+
+启动器里已 `set "ELECTRON_RUN_AS_NODE="` 清掉。如果你手写命令启动，记得先清。
+
+**2. 打包版与开发版用的是两份 `dist`。**
+`weave\启动.cmd` 走的是 `node_modules` 里的 Electron + 仓库里的 `electron/main.cjs`，
+读的是仓库里的 `dist/`；`release\weave-<版本>-win-x64\` 里另有一份打包时的副本。
+改了源码后想用打包版看效果，必须先 `weave\打包.cmd` 重新打包。
+
+### 命令行等价写法
+
+如果你已经有 node 在 PATH 里：
+
+```bat
+cd weave
+node node_modules\vite\bin\vite.js build      :: 构建前端
+node tools\regress.mjs                        :: 全套验收
+node tools\package.mjs                        :: 打包便携版
+node tools\launch.mjs                         :: 启动打包版（会顺带截图到 shots\）
+```
