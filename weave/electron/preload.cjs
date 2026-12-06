@@ -35,15 +35,16 @@ contextBridge.exposeInMainWorld('weave', {
   },
 
   /**
-   * Previews for formats that are not images or plain text: PDF, archives and
-   * video. The main process returns metadata only — no bytes, no `file://` URL —
-   * and `open` hands the file to the system application instead of letting the
-   * page load it.
+   * Previews for formats that are not images or plain text: PDF, archives,
+   * video and Office documents. The main process returns metadata/content only —
+   * no bytes, no `file://` URL — and `open` hands the file to the system
+   * application instead of letting the page load it.
    */
   preview: {
     pdfInfo: (path) => ipcRenderer.invoke('weave:preview:pdf', path),
     archiveList: (path) => ipcRenderer.invoke('weave:preview:archive', path),
     videoInfo: (path) => ipcRenderer.invoke('weave:preview:video', path),
+    officeInfo: (path) => ipcRenderer.invoke('weave:preview:office', path),
     open: (path) => ipcRenderer.invoke('weave:preview:open', path),
   },
 

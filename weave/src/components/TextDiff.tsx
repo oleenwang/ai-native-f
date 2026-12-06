@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { diffTextFiles, type DiffHunk, type TextDiffResult } from '../core/fs-bridge'
 
 /**
@@ -38,6 +38,55 @@ interface UnifiedRow {
   text: string
 }
 
+
+/**
+ * 行内字符级高亮：只标出"实际改动的那一段"。
+ *
+ * 用公共前后缀而不是完整 LCS：并排视图里两行本来就已经配对好了，用户要的是
+ * "这行的哪几个字变了"。前后缀剪枝对此足够，代价是 O(n) 而不是 O(n·m)，
+ * 而且不会在一行里产生一堆碎片化的高亮段。
+ */
+function changedSegments(a: string, b: string): { left: Segment[]; right: Segment[] } {
+  let prefix = 0
+  const limit = Math.min(a.length, b.length)
+  while (prefix < limit && a[prefix] === b[prefix]) prefix += 1
+
+  let suffix = 0
+  while (
+    suffix < limit - prefix &&
+    a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
+  ) {
+    suffix += 1
+  }
+
+  const split = (text: string): Segment[] => [
+    { text: text.slice(0, prefix), changed: false },
+    { text: text.slice(prefix, text.length - suffix), changed: true },
+    { text: text.slice(text.length - suffix), changed: false },
+  ].filter((segment) => segment.text.length > 0)
+
+  return { left: split(a), right: split(b) }
+}
+
+interface Segment {
+  text: string
+  changed: boolean
+}
+
+/** 把一段带标记的文本渲染成 span 序列。 */
+function renderSegments(segments: Segment[], changedStyle: CSSProperties, baseStyle: CSSProperties) {
+  return segments.map((segment, index) =>
+    segment.changed ? (
+      <span key={index} style={{ ...baseStyle, ...changedStyle }}>
+        {segment.text}
+      </span>
+    ) : (
+      <span key={index} style={baseStyle}>
+        {segment.text}
+      </span>
+    ),
+  )
+}
 /** 失败原因翻译成用户能理解的一句话。 */
 const REASON_TEXT: Record<string, string> = {
   'not-text': '二进制文件不做文本差异（前 8KB 含 NUL 字节）。',
@@ -320,7 +369,13 @@ export default function TextDiff({ left, right, leftLabel, rightLabel, onClose }
                           : '2px solid transparent',
                     }}
                   >
-                    {row.left ?? ''}
+                    {row.kind === 'change' && row.left !== null && row.right !== null
+                      ? renderSegments(
+                          changedSegments(row.left, row.right).left,
+                          { background: 'var(--wg-danger-soft, rgba(220, 80, 80, 0.38))' },
+                          {},
+                        )
+                      : row.left ?? ''}
                   </span>
                   <span style={{ ...lineNumberStyle, width: 46 }}>{row.rightNo ?? ''}</span>
                   <span
@@ -338,7 +393,13 @@ export default function TextDiff({ left, right, leftLabel, rightLabel, onClose }
                           : '2px solid transparent',
                     }}
                   >
-                    {row.right ?? ''}
+                    {row.kind === 'change' && row.left !== null && row.right !== null
+                      ? renderSegments(
+                          changedSegments(row.left, row.right).right,
+                          { background: 'var(--wg-ok-soft, rgba(90, 200, 120, 0.38))' },
+                          {},
+                        )
+                      : row.right ?? ''}
                   </span>
                 </div>
               ))}

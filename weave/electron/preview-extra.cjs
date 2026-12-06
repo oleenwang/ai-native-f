@@ -26,6 +26,7 @@
 
 const fsp = require('node:fs/promises')
 const path = require('node:path')
+const zlib = require('node:zlib')
 const fsService = require('./fs-service.cjs')
 
 /* ---------------------------------------------------------------------------
@@ -57,6 +58,30 @@ const ZIP_EXTENSIONS = new Set([
   '.whl',
   '.xpi',
   '.ipa',
+])
+
+/**
+ * Office documents that are ZIP + XML: the two formats this version reads.
+ *
+ * They are listed after the archives on purpose — a `.docx` is not offered as a
+ * ZIP listing, it is offered as a document, because that is what the person
+ * clicking it wants to see. The parsing lives in office-preview.cjs; the ZIP
+ * container reader it reuses lives below.
+ */
+const OFFICE_EXTENSIONS = new Set(['.docx', '.xlsx'])
+
+/** Office-adjacent formats we deliberately do not read in this version. */
+const UNSUPPORTED_OFFICE_EXTENSIONS = new Set([
+  '.pptx',
+  '.pptm',
+  '.ppsx',
+  '.ppsm',
+  '.docm',
+  '.xlsm',
+  '.dotx',
+  '.xltx',
+  '.doc',
+  '.xls',
 ])
 
 /** Archive containers we deliberately do not parse yet. */
@@ -121,12 +146,23 @@ const ZIP_FLAG_ENCRYPTED = 0x0001
 
 /**
  * @param {string} target
- * @returns {{ kind: 'pdf' | 'archive' | 'video' | 'unsupported', format: string | null, supported: boolean, error?: string }}
+ * @returns {{ kind: 'pdf' | 'archive' | 'video' | 'office' | 'unsupported', format: string | null, supported: boolean, error?: string }}
  */
 function classifyPreview(target) {
   const extension = path.extname(String(target ?? '')).toLowerCase()
 
   if (PDF_EXTENSIONS.has(extension)) return { kind: 'pdf', format: 'pdf', supported: true }
+
+  if (OFFICE_EXTENSIONS.has(extension)) return { kind: 'office', format: extension.slice(1), supported: true }
+
+  if (UNSUPPORTED_OFFICE_EXTENSIONS.has(extension)) {
+    return {
+      kind: 'office',
+      format: extension.slice(1),
+      supported: false,
+      error: `${extension} 暂不支持预览：本版内置只读 .docx / .xlsx（演示文稿与旧版二进制格式留到后续）`,
+    }
+  }
 
   if (ZIP_EXTENSIONS.has(extension)) return { kind: 'archive', format: 'zip', supported: true }
 
@@ -577,6 +613,31 @@ async function readEndOfCentralDirectory(handle, fileSize) {
 
 /** Walk central-directory records until the buffer ends or the cap is hit. */
 function parseCentralDirectory(directory) {
+  const records = parseCentralDirectoryRecords(directory)
+  // The listing shape stays exactly what it was: the extra record fields
+  // (method, localOffset) exist only for extraction, and the renderer never
+  // receives them.
+  return {
+    entries: records.entries.map((entry) => ({
+      name: entry.name,
+      size: entry.size,
+      compressedSize: entry.compressedSize,
+      dir: entry.dir,
+    })),
+    totalSize: records.totalSize,
+    encrypted: records.encrypted,
+  }
+}
+
+/**
+ * The same walk, keeping what is needed to *extract* an entry: the compression
+ * method and the offset of its local header.
+ *
+ * This is the reusable half the Office reader uses — a `.docx` / `.xlsx` is a
+ * ZIP, so it must not grow a second ZIP implementation. Behaviour (order, caps,
+ * ZIP64 resolution, name decoding) is identical to the listing path.
+ */
+function parseCentralDirectoryRecords(directory) {
   const entries = []
   let totalSize = 0
   let encrypted = false
@@ -586,6 +647,7 @@ function parseCentralDirectory(directory) {
     if (directory.readUInt32LE(offset) !== ZIP_SIGNATURE_CENTRAL) break
 
     const flags = directory.readUInt16LE(offset + 8)
+    const method = directory.readUInt16LE(offset + 10)
     let compressedSize = directory.readUInt32LE(offset + 20)
     let uncompressedSize = directory.readUInt32LE(offset + 24)
     const nameLength = directory.readUInt16LE(offset + 28)
@@ -615,7 +677,14 @@ function parseCentralDirectory(directory) {
     const isDirectory = name.endsWith('/') || name.endsWith('\\')
     if (flags & ZIP_FLAG_ENCRYPTED) encrypted = true
 
-    entries.push({ name, size: uncompressedSize, compressedSize, dir: isDirectory })
+    entries.push({
+      name,
+      size: uncompressedSize,
+      compressedSize,
+      dir: isDirectory,
+      method,
+      localOffset,
+    })
     totalSize += uncompressedSize
     offset = recordEnd
   }
@@ -666,6 +735,162 @@ function readZip64Extra(extra, current) {
 function decodeZipName(rawName, utf8) {
   const decoded = utf8 ? rawName.toString('utf8') : rawName.toString('latin1')
   return decoded.replace(/\0/g, '').slice(0, 400)
+}
+
+/* ---------------------------------------------------------------------------
+ * ZIP entry extraction (used by the Office reader)
+ *
+ * Listing a ZIP only needs the central directory. Reading a *part* out of it
+ * needs three more things, and they are all in that directory: the compression
+ * method, the compressed size and the offset of the local header. The local
+ * header then says how long its name/extra fields are, so the payload starts at
+ * a computed offset — no scanning and no trusting the header's own sizes.
+ *
+ * Office documents are ZIPs, so this is where `.docx` / `.xlsx` get their XML.
+ * The caps matter more here than for a listing: inflating an attacker-chosen
+ * part would be a zip bomb, so an entry is refused before it is decompressed.
+ * ------------------------------------------------------------------------- */
+
+const ZIP_SIGNATURE_LOCAL = 0x04034b50
+const ZIP_METHOD_STORED = 0
+const ZIP_METHOD_DEFLATE = 8
+/** One XML part larger than this is not inflated at all. */
+const MAX_OFFICE_PART_BYTES = 24 * 1024 * 1024
+/** Total inflated bytes for one extraction call. */
+const MAX_OFFICE_TOTAL_BYTES = 48 * 1024 * 1024
+/** Entries one call may extract. The Office reader asks for a handful. */
+const MAX_OFFICE_PARTS = 64
+
+/**
+ * Extract named entries from a ZIP container.
+ *
+ * Names that are not present are reported in `missing` instead of failing the
+ * call: every Office reader has optional parts (`docProps/core.xml`, the shared
+ * string table) and only one required one.
+ *
+ * @param {string} target
+ * @param {string[]} names
+ * @returns {Promise<{
+ *   ok: boolean, path?: string, size?: number,
+ *   entries?: Map<string, Buffer>, missing?: string[],
+ *   reason?: string, error?: string
+ * }>}
+ */
+async function extractZipEntries(target, names) {
+  const opened = await openSafeFile(target)
+  if (!opened.ok) return opened.result
+  const { safe, stat } = opened
+
+  const wanted = Array.isArray(names) ? names.slice(0, MAX_OFFICE_PARTS) : []
+  if (!wanted.length) return { ok: false, reason: 'no-parts', error: '没有要读取的 zip 条目' }
+
+  let handle = null
+  try {
+    handle = await fsp.open(safe.path, 'r')
+    const end = await readEndOfCentralDirectory(handle, stat.size)
+    if (!end || end.cdSize <= 0 || end.cdOffset >= stat.size) {
+      return { ok: false, reason: 'not-a-zip', error: '这不是可识别的 zip（找不到中央目录）', size: stat.size }
+    }
+
+    const directoryBytes = Math.min(end.cdSize, MAX_CENTRAL_DIRECTORY_BYTES)
+    const directory = await readAt(handle, end.cdOffset, directoryBytes)
+    const parsed = parseCentralDirectoryRecords(directory)
+
+    const wantedSet = new Set(wanted)
+    const found = new Map()
+    let totalBytes = 0
+
+    for (const entry of parsed.entries) {
+      if (entry.dir || !wantedSet.has(entry.name)) continue
+
+      if (entry.size > MAX_OFFICE_PART_BYTES || entry.compressedSize > MAX_OFFICE_PART_BYTES) {
+        return {
+          ok: false,
+          reason: 'too-large',
+          size: stat.size,
+          error: `${entry.name} 解压后超过 ${megabyteLabel(MAX_OFFICE_PART_BYTES)}，暂不解析`,
+        }
+      }
+      if (totalBytes + entry.size > MAX_OFFICE_TOTAL_BYTES) {
+        return {
+          ok: false,
+          reason: 'too-large',
+          size: stat.size,
+          error: `需要解压的 XML 合计超过 ${megabyteLabel(MAX_OFFICE_TOTAL_BYTES)}，暂不解析`,
+        }
+      }
+
+      const extracted = await readZipEntryData(handle, stat.size, entry)
+      if (!extracted.ok) {
+        return {
+          ok: false,
+          reason: extracted.reason,
+          size: stat.size,
+          error: `${entry.name}：${extracted.error}`,
+        }
+      }
+      found.set(entry.name, extracted.data)
+      totalBytes += extracted.data.length
+    }
+
+    return {
+      ok: true,
+      path: safe.path,
+      size: stat.size,
+      entries: found,
+      missing: wanted.filter((name) => !found.has(name)),
+    }
+  } catch (error) {
+    return { ok: false, reason: 'unreadable', error: error.message, size: stat.size }
+  } finally {
+    if (handle) await handle.close().catch(() => {})
+  }
+}
+
+/** Read one entry's payload through its local header and inflate it. */
+async function readZipEntryData(handle, fileSize, entry) {
+  if (entry.localOffset < 0 || entry.localOffset + 30 > fileSize) {
+    return { ok: false, reason: 'bad-entry', error: '本地文件头偏移越界，文件可能已损坏' }
+  }
+
+  const header = await readAt(handle, entry.localOffset, 30)
+  if (header.length < 30 || header.readUInt32LE(0) !== ZIP_SIGNATURE_LOCAL) {
+    return { ok: false, reason: 'bad-entry', error: '本地文件头签名不对，文件可能已损坏' }
+  }
+
+  const nameLength = header.readUInt16LE(26)
+  const extraLength = header.readUInt16LE(28)
+  const dataStart = entry.localOffset + 30 + nameLength + extraLength
+  if (dataStart + entry.compressedSize > fileSize) {
+    return { ok: false, reason: 'bad-entry', error: '压缩数据越界，文件可能已损坏' }
+  }
+
+  const raw = await readAt(handle, dataStart, entry.compressedSize)
+  if (raw.length !== entry.compressedSize) {
+    return { ok: false, reason: 'bad-entry', error: '压缩数据读不完整，文件可能已损坏' }
+  }
+
+  if (entry.method === ZIP_METHOD_STORED) return { ok: true, data: raw }
+
+  if (entry.method === ZIP_METHOD_DEFLATE) {
+    try {
+      return {
+        ok: true,
+        // `maxOutputLength` is the second line of defence: the central
+        // directory's uncompressed size is attacker-controlled, so a lying
+        // header must not be able to make zlib produce gigabytes.
+        data: zlib.inflateRawSync(raw, { maxOutputLength: entry.size + 1024 }),
+      }
+    } catch (error) {
+      return { ok: false, reason: 'inflate-failed', error: `解压失败：${error.message}` }
+    }
+  }
+
+  return {
+    ok: false,
+    reason: 'unsupported-compression',
+    error: `不支持的压缩方法 ${entry.method}（只支持 stored / deflate）`,
+  }
 }
 
 /* ---------------------------------------------------------------------------
@@ -1054,6 +1279,51 @@ function readEbmlFloat(buffer) {
 }
 
 /* ---------------------------------------------------------------------------
+ * Office documents
+ *
+ * A `.docx` / `.xlsx` is a ZIP of XML parts, so this module owns the container
+ * (classification + extraction) and `office-preview.cjs` owns the XML. The
+ * require is lazy and inside the function on purpose: office-preview.cjs needs
+ * `extractZipEntries` from here, and a top-level require in both directions
+ * would make the load order decide whether one of them sees a half-built module.
+ * ------------------------------------------------------------------------- */
+
+/**
+ * @param {string} target
+ * @returns {Promise<{
+ *   ok: boolean, format?: string, path?: string, size?: number,
+ *   title?: string | null, paragraphs?: string[], headings?: object[], blocks?: object[],
+ *   wordCount?: number, charCount?: number, truncated?: boolean,
+ *   sheets?: object[], sheetCount?: number, sheetsTruncated?: boolean,
+ *   reason?: string, error?: string
+ * }>}
+ */
+async function officeInfo(target) {
+  const classified = classifyPreview(target)
+  if (classified.kind !== 'office') {
+    return { ok: false, reason: 'not-an-office-file', error: '不是 Office 文档' }
+  }
+  if (!classified.supported) {
+    return {
+      ok: false,
+      format: classified.format,
+      reason: 'unsupported',
+      error: classified.error ?? '暂不支持这种 Office 格式',
+    }
+  }
+
+  const office = require('./office-preview.cjs')
+  if (classified.format === 'docx') return office.docxInfo(target)
+  if (classified.format === 'xlsx') return office.xlsxInfo(target)
+  return {
+    ok: false,
+    format: classified.format,
+    reason: 'unsupported',
+    error: '暂不支持这种 Office 格式',
+  }
+}
+
+/* ---------------------------------------------------------------------------
  * Opening in the system application
  *
  * The renderer never gets a `src` it could load: this channel hands the file to
@@ -1090,10 +1360,14 @@ module.exports = {
   pdfInfo,
   archiveList,
   videoInfo,
+  officeInfo,
   openPath,
   classifyPreview,
+  extractZipEntries,
+  parseCentralDirectoryRecords,
   cacheStats,
   clearCache,
   MAX_PDF_BYTES,
   MAX_ARCHIVE_ENTRIES,
+  MAX_OFFICE_PART_BYTES,
 }

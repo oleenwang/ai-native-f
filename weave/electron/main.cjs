@@ -303,6 +303,8 @@ app.whenReady().then(() => {
   ipcMain.handle('weave:preview:pdf', (_e, target) => previewExtra.pdfInfo(target))
   ipcMain.handle('weave:preview:archive', (_e, target) => previewExtra.archiveList(target))
   ipcMain.handle('weave:preview:video', (_e, target) => previewExtra.videoInfo(target))
+  // Office documents: docx/xlsx are ZIP + XML, parsed into text and tables here.
+  ipcMain.handle('weave:preview:office', (_e, target) => previewExtra.officeInfo(target))
   ipcMain.handle('weave:preview:open', (_e, target) => previewExtra.openPath(target))
 
   // File search streams hits back as events so results appear while walking.

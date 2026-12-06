@@ -27,6 +27,7 @@ const SUITES = [
   { name: '搜索', file: 'verify-search.mjs', ui: false },
   { name: '缩略图', file: 'verify-thumbnails.mjs', ui: true },
   { name: '预览', file: 'verify-previews.mjs', ui: true },
+  { name: 'Office预览', file: 'verify-office.mjs', ui: false },
   { name: '更新', file: 'verify-updater.mjs', ui: false },
   { name: '摄入', file: 'verify-ingest.mjs', ui: false },
   { name: '标签', file: 'verify-tags.mjs', ui: false },

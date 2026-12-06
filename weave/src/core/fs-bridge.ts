@@ -36,6 +36,7 @@ interface WeavePreviewBridge {
   pdfInfo(path: string): Promise<PdfInfo>
   archiveList(path: string): Promise<ArchiveListing>
   videoInfo(path: string): Promise<VideoInfo>
+  officeInfo(path: string): Promise<OfficeInfo>
   open(path: string): Promise<PreviewOpenResult>
 }
 
@@ -317,6 +318,62 @@ export interface VideoInfo {
   cached?: boolean
 }
 
+export interface OfficeHeading {
+  level: number
+  text: string
+}
+
+/** A docx block in document order: a heading or a paragraph. */
+export interface OfficeBlock {
+  type: 'heading' | 'paragraph'
+  level?: number
+  text: string
+}
+
+/** One worksheet, already parsed into a cell table. */
+export interface OfficeSheet {
+  name: string
+  rows: string[][]
+  truncated: boolean
+  /** True when cells past the 40-column display cap were dropped. */
+  columnsTruncated?: boolean
+  /** Rows the sheet really has, when the main process could count them. */
+  totalRows?: number | null
+  error?: string
+}
+
+/**
+ * Office document content, read from the ZIP + XML parts by
+ * `electron/office-preview.cjs`.
+ *
+ * The same shape carries both formats: `paragraphs` / `headings` / `blocks` for
+ * a docx, `sheets` for an xlsx. Both are display-bounded (500 paragraphs;
+ * 200 rows x 40 columns per sheet) and both can say they were cut short instead
+ * of pretending the document ended there.
+ */
+export interface OfficeInfo {
+  ok: boolean
+  format?: string | null
+  path?: string
+  size?: number
+  reason?: string
+  error?: string
+  // docx
+  title?: string | null
+  paragraphs?: string[]
+  headings?: OfficeHeading[]
+  blocks?: OfficeBlock[]
+  wordCount?: number
+  charCount?: number
+  truncated?: boolean
+  // xlsx
+  sheets?: OfficeSheet[]
+  sheetCount?: number
+  sheetsTruncated?: boolean
+  sharedStringsTruncated?: boolean
+}
+
+
 /** Result of asking the OS to open a file with its default application. */
 export interface PreviewOpenResult {
   ok: boolean
@@ -411,9 +468,9 @@ export async function loadImageInfo(path: string): Promise<ImageInfo> {
 }
 
 /* ---------------------------------------------------------------------------
- * Non-image previews (PDF / archive / video)
+ * Non-image previews (PDF / archive / video / Office)
  *
- * All three are metadata-only reads. A failure is a value with a `reason`, so a
+ * All of them are metadata-only reads. A failure is a value with a `reason`, so a
  * card can explain why it is degraded instead of rendering nothing — and the
  * "open in the system application" affordance stays available even then.
  * ------------------------------------------------------------------------- */
@@ -446,6 +503,14 @@ export async function loadVideoInfo(path: string): Promise<VideoInfo> {
     return { ok: false, reason: 'unavailable', error: '浏览器原型不读取视频元信息' }
   }
   return window.weave.preview.videoInfo(path)
+}
+
+/** Headings and paragraphs (docx) or sheet tables (xlsx) of an Office document. */
+export async function loadOfficeInfo(path: string): Promise<OfficeInfo> {
+  if (!isElectron() || !window.weave?.preview) {
+    return { ok: false, reason: 'unavailable', error: '浏览器原型不读取 Office 文档内容' }
+  }
+  return window.weave.preview.officeInfo(path)
 }
 
 /**

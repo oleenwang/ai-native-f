@@ -13,8 +13,9 @@ import { mediaKindFor, type MediaKind } from './previews/media-kinds'
  * When a real `path` is supplied and the app runs in Electron, content comes
  * from disk instead of the mock table and the same renderers are reused.
  *
- * Three formats are not read into the page at all: PDF, archives and video. For
- * those the main process returns metadata only, so `MediaPreview` takes over and
+ * Four format families are not read into the page at all: PDF, archives, video
+ * and Office documents. For those the main process returns metadata only (Office
+ * additionally returns the parsed text/tables), so `MediaPreview` takes over and
  * the file is opened through the OS instead of being loaded as a document or a
  * media source (which the CSP forbids, and which would expose local paths).
  */
@@ -52,8 +53,8 @@ export default function FilePreview({ name, path, onOpenWeb, compact = false }: 
   useEffect(() => {
     if (!useDisk || !path) return
 
-    // PDF / archives / video are measured by the main process and rendered by
-    // their own cards; nothing is read into this component.
+    // PDF / archives / video / Office are measured by the main process and
+    // rendered by their own cards; nothing is read into this component.
     if (mediaKind) {
       setDisk({ loading: false, content: { kind: 'binary' } })
       return

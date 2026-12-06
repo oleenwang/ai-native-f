@@ -138,6 +138,38 @@ export function VideoIcon() {
   )
 }
 
+/** A document with a paragraph fold — used for Word docs. */
+export function WordIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="M3.5 1.5h6l3 3v10h-9z" />
+      <path d="M9.5 1.5v3h3" />
+      <path d="M5.5 8h5M5.5 10h5M5.5 12h3" />
+    </svg>
+  )
+}
+
+/** A sheet with a grid — used for Excel workbooks. */
+export function SheetIcon() {
+  return (
+    <svg {...iconProps}>
+      <rect x="2" y="2.5" width="12" height="11" rx="1" />
+      <path d="M2 6h12M2 9.3h12M6.7 2.5v11M10.3 2.5v11" />
+    </svg>
+  )
+}
+
+/** Generic Office file — used when the format is recognised but not read. */
+export function OfficeFileIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="M3.5 1.5h6l3 3v10h-9z" />
+      <path d="M9.5 1.5v3h3" />
+      <rect x="5.5" y="7.5" width="5" height="4.5" rx="0.6" />
+    </svg>
+  )
+}
+
 function ExternalIcon() {
   return (
     <svg {...iconProps} width={12} height={12}>
@@ -155,7 +187,7 @@ function ExternalIcon() {
 export type PreviewState = 'loading' | 'ready' | 'degraded'
 
 export interface PreviewCardProps {
-  kind: 'pdf' | 'archive' | 'video'
+  kind: 'pdf' | 'archive' | 'video' | 'office'
   /** Filled by each previewer: the container label and its format/size line. */
   title: string
   subtitle?: string
