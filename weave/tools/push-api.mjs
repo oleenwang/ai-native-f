@@ -123,7 +123,10 @@ async function main() {
 
   let fullUpload = !baseKnownLocally && Boolean(baseSha)
   if (fullUpload) {
-    const tracked = git(['ls-files']).split('\n').filter(Boolean)
+    // `git ls-files` 默认对非 ASCII 路径做 C 风格转义（core.quotepath），
+    // 返回的是 "weave/\345\220\257\345\212\250.cmd" 这种字符串，拿它去读文件
+    // 必然读不到 —— 中文名的文件就会被静默漏掉。-z 用 NUL 分隔且永不转义。
+    const tracked = git(['ls-files', '-z']).split('\0').filter(Boolean)
     console.log(`远端基线不在本地，改为整树上传 ${tracked.length} 个文件`)
     nameStatus = tracked.map((filePath) => `M\t${filePath}`)
   } else {
