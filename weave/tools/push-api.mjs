@@ -55,28 +55,65 @@ function git(args, options = {}) {
   return execFileSync(gitExe, args, { cwd: REPO_ROOT, encoding: 'utf8', ...options }).trim()
 }
 
+/**
+ * 调 GitHub REST API。
+ *
+ * 这个网络不稳：同一个会话里会交替出现 502、`fetch failed`、以及整段断网。
+ * 一次失败就把整次推送丢掉太脆，所以对**网络层错误**和 5xx 重试；
+ * 4xx 是请求本身的问题，重试没有意义，直接抛。
+ */
 async function api(pathname, options = {}) {
-  const response = await fetch(`${API}${pathname}`, {
-    ...options,
-    headers: {
-      authorization: `Bearer ${token}`,
-      accept: 'application/vnd.github+json',
-      'x-github-api-version': '2022-11-28',
-      'user-agent': 'weave-push-api',
-      ...(options.body ? { 'content-type': 'application/json' } : {}),
-    },
-  })
-  const text = await response.text()
-  let body
-  try {
-    body = text ? JSON.parse(text) : null
-  } catch {
-    body = text
+  const attempts = options.retries ?? 4
+  let lastError = null
+
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const response = await fetch(`${API}${pathname}`, {
+        ...options,
+        signal: AbortSignal.timeout(options.timeoutMs ?? 60000),
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: 'application/vnd.github+json',
+          'x-github-api-version': '2022-11-28',
+          'user-agent': 'weave-push-api',
+          ...(options.body ? { 'content-type': 'application/json' } : {}),
+        },
+      })
+      const text = await response.text()
+      let body
+      try {
+        body = text ? JSON.parse(text) : null
+      } catch {
+        body = text
+      }
+      if (!response.ok) {
+        // 5xx 值得再试；4xx 重试只会得到同样的答案。
+        if (response.status >= 500 && attempt < attempts - 1) {
+          lastError = new Error(`${options.method ?? 'GET'} ${pathname} -> ${response.status}`)
+          console.warn(`  ${lastError.message}，${500 * (attempt + 1)}ms 后重试…`)
+          await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)))
+          continue
+        }
+        throw new Error(
+          `${options.method ?? 'GET'} ${pathname} -> ${response.status} ${JSON.stringify(body)?.slice(0, 300)}`,
+        )
+      }
+      return body
+    } catch (error) {
+      // fetch 抛出的网络层错误（DNS/TLS/连接被重置/超时）重试；上面已经抛出的
+      // HTTP 错误直接向上传。
+      const message = String(error?.message ?? error)
+      if (message.includes('->')) throw error
+      lastError = error
+      if (attempt < attempts - 1) {
+        console.warn(`  网络错误（${message}），${800 * (attempt + 1)}ms 后重试…`)
+        await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)))
+        continue
+      }
+    }
   }
-  if (!response.ok) {
-    throw new Error(`${options.method ?? 'GET'} ${pathname} -> ${response.status} ${JSON.stringify(body)?.slice(0, 300)}`)
-  }
-  return body
+
+  throw lastError ?? new Error(`请求失败：${pathname}`)
 }
 
 function splitRepo() {

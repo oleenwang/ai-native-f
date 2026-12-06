@@ -4,16 +4,20 @@ setlocal
 cd /d "%~dp0"
 
 rem ---------------------------------------------------------------------------
-rem  启动开发版：先构建前端，再用 node_modules 里的 Electron 起 electron/main.cjs。
-rem  这样改完源码点一下就能看效果（打包版有自己的 dist 副本，不吃这次构建）。
+rem  启动开发版。
 rem
-rem  两个坑，都实测踩过：
-rem  1) 所有路径用 %~dp0 展开成绝对路径 —— start / Start-Process 的工作目录
-rem     不一定是脚本所在目录，相对路径会解析失败。
-rem  2) 必须清掉 ELECTRON_RUN_AS_NODE。这个环境变量一旦被继承（在 Node 里跑
-rem     过东西、或从带它的父进程启动），Electron 会以「纯 Node」模式运行，
-rem     `require('electron')` 拿到的是包路径而不是 API，main.cjs 第一行就崩：
+rem  构建只在源码真的改动后才跑 —— vite build 要 2.5 秒，每次都跑纯属白等。
+rem  时间戳比较和启动逻辑都在 tools\dev-launch.mjs 里。
+rem
+rem  参数：
+rem    启动.cmd --rebuild   强制重新构建
+rem    启动.cmd --no-build  完全不构建
+rem
+rem  两个坑（都实测踩过）：
+rem  1) ELECTRON_RUN_AS_NODE 被继承时，Electron 会以纯 Node 模式运行，
+rem     require('electron') 拿到包路径而不是 API，main.cjs 第一行就崩：
 rem     TypeError: Cannot read properties of undefined (reading 'disableHardwareAcceleration')
+rem  2) 路径要用 %~dp0 展开成绝对路径。
 rem ---------------------------------------------------------------------------
 
 set "ELECTRON_RUN_AS_NODE="
@@ -34,33 +38,11 @@ if not defined NODE (
   exit /b 1
 )
 
-if not exist "%HERE%node_modules\electron\dist\electron.exe" (
-  echo [错误] 找不到 Electron 运行时：
-  echo        %HERE%node_modules\electron\dist\electron.exe
+"%NODE%" "%HERE%tools\dev-launch.mjs" %*
+set "CODE=%errorlevel%"
+if not "%CODE%"=="0" (
   echo.
+  echo [错误] 启动失败，退出码 %CODE%。
   pause
-  exit /b 1
 )
-
-echo [1/2] 构建前端 ...
-"%NODE%" "%HERE%node_modules\vite\bin\vite.js" build
-if errorlevel 1 (
-  echo.
-  echo [错误] 构建失败，应用不会启动。
-  pause
-  exit /b 1
-)
-
-echo.
-echo [2/2] 启动 Weave（开发版）...
-set "WEAVE_SHOW=1"
-powershell -NoProfile -Command "$env:ELECTRON_RUN_AS_NODE=''; $env:WEAVE_SHOW='1'; Start-Process -FilePath '%HERE%node_modules\electron\dist\electron.exe' -ArgumentList '%HERE%electron\main.cjs' -WorkingDirectory '%HERE%'"
-if errorlevel 1 (
-  echo.
-  echo [错误] 启动失败。
-  pause
-  exit /b 1
-)
-echo.
-echo 已启动。关闭这个黑窗口不会关掉应用。
-exit /b 0
+exit /b %CODE%

@@ -219,9 +219,14 @@ Weave 对外提供 **MCP 服务**，任何支持 MCP 的客户端都能接：Cla
 
 | 双击这个 | 作用 | 耗时 |
 |---|---|---|
-| `weave\启动.cmd` | 构建前端 + 启动**开发版**（改完源码点一下就能看效果） | 约 5 秒 |
+| `weave\启动.cmd` | 启动**开发版**。源码没变时跳过构建，直接开 | **约 0.8 秒** |
 | `weave\跑验收.cmd` | 跑全套 21 个套件、792 项验收 | 约 15–25 分钟 |
 | `weave\打包.cmd` | 构建 + 打包便携版 + 校验产物 | 约 3–5 分钟 |
+
+`启动.cmd` 会先比时间戳：源码没动就跳过 `vite build`（构建本身要 2.5 秒，每次
+都跑纯属白等），只有真的改了 `src/`、`index.html`、`vite.config.ts` 或
+`package.json` 才重建。想强制重建：`weave\启动.cmd --rebuild`；
+想完全不构建：`weave\启动.cmd --no-build`。
 
 它们会自动找 Node：先用 PATH 里的，找不到就用
 `C:\Users\oleen\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe`。
