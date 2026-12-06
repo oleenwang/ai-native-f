@@ -169,6 +169,8 @@ contextBridge.exposeInMainWorld('weave', {
   appInfo: {
     version: () => ipcRenderer.invoke('weave:app:version'),
     checkUpdate: () => ipcRenderer.invoke('weave:app:checkUpdate'),
+    setUpdateToken: (token) => ipcRenderer.invoke('weave:app:setUpdateToken', token),
+    hasUpdateToken: () => ipcRenderer.invoke('weave:app:hasUpdateToken'),
     openExternal: (url) => ipcRenderer.invoke('weave:app:openExternal', url),
   },
 

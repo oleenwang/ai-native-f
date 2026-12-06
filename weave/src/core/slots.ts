@@ -25,6 +25,14 @@ export const SLOT_NAMES = [
   'assistant.tabs',
   'settings.sections',
   'detailbar.sections',
+  /* 下面两个是借鉴 Pulse 的插件 SDK 补的扩展点。
+   *
+   * Pulse 的插件能覆盖「命令、界面、预览、后台任务、设置页、文件服务」六类；
+   * 我们原来只有「界面」（上面七个 slot）和「能力工具」（MCP 子进程）。
+   * 缺的两类里，命令和预览最影响可用性 —— 没有它们，插件无法让用户"用起来"，
+   * 只能往界面角落塞东西。 */
+  'preview.override',
+  'palette.commands',
 ] as const
 
 export type SlotName = (typeof SLOT_NAMES)[number]

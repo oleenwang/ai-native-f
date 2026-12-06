@@ -1343,7 +1343,8 @@ webview.assistant__embed {
   border: 1px solid var(--wg-border-strong);
   border-radius: var(--wg-radius-md);
   box-shadow: var(--wg-shadow);
-  pointer-events: none;
+  /* 可交互：鼠标移进卡片时不能消失，否则里面的按钮永远点不到。 */
+  pointer-events: auto;
 }
 
 .hovercard__title {
@@ -1646,4 +1647,19 @@ webview.assistant__embed {
 .shell-addinput:focus {
   outline: none;
   border-color: var(--wg-accent);
+}
+/* 预览卡头部：标题 + 打开按钮。卡片可交互之后，这里是唯一必须能点的地方。 */
+.hovercard__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.hovercard__head .iconbtn {
+  flex-shrink: 0;
+  font-size: 11px;
+  height: 22px;
+  padding: 0 10px;
 }

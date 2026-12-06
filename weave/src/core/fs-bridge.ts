@@ -204,6 +204,8 @@ declare global {
       /** App version and update check. Read-only: never downloads or installs. */
       appInfo?: {
         version(): Promise<string>
+        setUpdateToken(token: string): Promise<{ ok: boolean; hasToken?: boolean; error?: string }>
+        hasUpdateToken(): Promise<boolean>
         checkUpdate(): Promise<{
           ok: boolean
           current: string

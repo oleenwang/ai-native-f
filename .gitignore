@@ -74,3 +74,5 @@ Thumbs.db
 # Windows 保留设备名，esbuild --outfile=NUL 会造出这种读不到的文件
 NUL.css
 weave/NUL.css
+# 调试用 Electron userData / 夹具目录：不该进仓库
+/weave/tools/.*/

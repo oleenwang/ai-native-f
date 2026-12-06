@@ -33,6 +33,23 @@ const { applySecurity } = require('./security.cjs')
 
 const isDev = process.env.WEAVE_DEV === '1'
 
+/**
+ * 应用自己的版本号。
+ *
+ * 不能用 `app.getVersion()`：未打包时 Electron 报的是它自己的版本（45.6.1），
+ * 于是更新检查会拿 45.6.1 去和 release 的 0.2.1 比，永远说"已是最新"。
+ * 读 package.json 才是唯一可靠来源，打包前后行为也一致。
+ */
+function appVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'))
+    if (typeof pkg.version === 'string' && pkg.version) return pkg.version
+  } catch {
+    /* 落到下面的兜底 */
+  }
+  return app.getVersion()
+}
+
 /* Pin the app name before anything reads userData.
  *
  * Unpackaged, Electron derives the name from the `electron` package rather than
@@ -518,7 +535,7 @@ app.whenReady().then(() => {
    * downloads or installs anything. */
   ipcMain.handle('weave:app:checkUpdate', async () => {
     const updater = require('./updater.cjs')
-    const version = app.getVersion()
+    const version = appVersion()
     let token = ''
     try {
       const cfgPath = path.join(app.getPath('userData'), 'update.json')
@@ -534,7 +551,34 @@ app.whenReady().then(() => {
       timeoutMs: 8000,
     })
   })
-  ipcMain.handle('weave:app:version', () => app.getVersion())
+  ipcMain.handle('weave:app:version', () => appVersion())
+  /* 私有仓库的更新检查需要只读 token。界面上必须能填 —— 否则 checkUpdate
+   * 永远返回 404，而用户看不到原因。 */
+  ipcMain.handle('weave:app:setUpdateToken', (_e, token) => {
+    try {
+      const cfgPath = path.join(app.getPath('userData'), 'update.json')
+      const current = fs.existsSync(cfgPath)
+        ? JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+        : {}
+      const value = String(token ?? '').trim()
+      if (value) current.token = value
+      else delete current.token
+      fs.mkdirSync(path.dirname(cfgPath), { recursive: true })
+      fs.writeFileSync(cfgPath, JSON.stringify(current, null, 2), 'utf8')
+      return { ok: true, hasToken: Boolean(value) }
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) }
+    }
+  })
+  ipcMain.handle('weave:app:hasUpdateToken', () => {
+    try {
+      const cfgPath = path.join(app.getPath('userData'), 'update.json')
+      if (!fs.existsSync(cfgPath)) return false
+      return Boolean(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).token)
+    } catch {
+      return false
+    }
+  })
   ipcMain.handle('weave:app:openExternal', (_e, url) => {
     if (!/^https?:\/\//i.test(String(url ?? ''))) return false
     void shell.openExternal(String(url))

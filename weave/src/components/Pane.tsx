@@ -161,6 +161,24 @@ export function FilePane({ pane }: { pane: PaneState }) {
     setHover(null)
   }
 
+  /* 离开行到移进卡片之间有一小段空隙，鼠标会「离开行」但还没「进入卡片」。
+   * 立刻清卡的话卡片会闪一下就没，里面的按钮永远点不到。
+   * 所以离开时先挂一个宽限定时器，指针进卡片就取消它。 */
+  const hoverCloseTimer = useRef<number | null>(null)
+  const cancelCloseHover = () => {
+    if (hoverCloseTimer.current !== null) {
+      window.clearTimeout(hoverCloseTimer.current)
+      hoverCloseTimer.current = null
+    }
+  }
+  const scheduleCloseHover = () => {
+    cancelCloseHover()
+    hoverCloseTimer.current = window.setTimeout(() => {
+      hoverCloseTimer.current = null
+      clearHover()
+    }, 220)
+  }
+
   useEffect(() => () => clearHover(), [])
 
   // Drop target for the whole pane: a dropped link becomes a .url file here,
@@ -376,7 +394,7 @@ export function FilePane({ pane }: { pane: PaneState }) {
                   setHover({ name, path: entryPath, x, y })
                 }, 550)
               }}
-              onMouseLeave={clearHover}
+              onMouseLeave={scheduleCloseHover}
               title={entry.path}
             >
               <span className="filerow__icon">{iconFor(entry.name, entry.type)}</span>
@@ -417,11 +435,26 @@ export function FilePane({ pane }: { pane: PaneState }) {
             left: Math.min(hover.x, window.innerWidth - 440),
             top: Math.min(hover.y, window.innerHeight - 340),
           }}
+          onMouseEnter={cancelCloseHover}
+          onMouseLeave={scheduleCloseHover}
         >
-          <div className="hovercard__title">{hover.name}</div>
+          <div className="hovercard__head">
+            <span className="hovercard__title">{hover.name}</span>
+            {/* 预览卡里必须有「打开」：看到内容之后下一步就是打开它，
+                让用户回到列表再双击是多余的一步。 */}
+            <button
+              className="iconbtn"
+              title="打开"
+              aria-label="打开"
+              onClick={() => {
+                clearHover()
+                store.openPath(hover.path, pane.id)
+              }}
+            >
+              打开
+            </button>
+          </div>
           <FilePreview name={hover.name} path={hover.path} compact onOpenWeb={(url) => store.openWeb(url)} />
-          {/* The card is pointer-events: none, so a detailbar contribution here
-              is display-only by construction. */}
           <SlotHost name="detailbar.sections" slotProps={{ paneId: pane.id, folder: path }} />
         </div>
       )}
