@@ -671,7 +671,12 @@ async function checkApp(fixtureDir) {
 
     /** Hover one row and wait until its preview card settles. */
     const hoverCard = async (fileName, testId, settled) => {
-      await page.locator('.filerow', { hasText: fileName }).first().hover()
+      // 先把指针移开：指针已停在目标行上时，hover() 移到同一点不会产生新的
+  // mouseenter，卡片就永远不弹（和浏览器原型 F10 同一个坑）。
+  // 等够卡片的 220ms 关闭宽限期：否则上一张卡还没消失，读到的可能是它的状态。
+  await page.mouse.move(10, 500)
+  await page.waitForTimeout(400)
+  await page.locator('.filerow', { hasText: fileName }).first().hover()
       const state = await until(
         async () =>
           page

@@ -807,7 +807,11 @@ async function main() {
     // The right-hand detail bar was removed on purpose: the hover card is now
     // the only preview surface, so these assertions target it instead.
     const hoverFile = async (name) => {
-      await page.locator('.filerow', { hasText: name }).first().hover()
+      // 先把指针移开：指针已停在目标行上时，hover() 移到同一点不会产生新的
+  // mouseenter，卡片就永远不弹。
+  await page.mouse.move(10, 500)
+  await page.waitForTimeout(400)
+  await page.locator('.filerow', { hasText: name }).first().hover()
       await page.waitForTimeout(1000)
     }
 

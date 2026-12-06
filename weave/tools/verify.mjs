@@ -220,11 +220,17 @@ check(
 /** Hover a row and return once the hover card has had time to mount. */
 /** 悬停一行并等预览卡读出来。
  *
- * 卡片有 550ms 的意图延迟（避免划过就弹），之后还要异步读文件。原来固定等
- * 900ms —— 够弹出来，但不够把内容读完，于是"卡片在、内容不在"。 */
+ * 卡片有 180ms 的意图延迟（避免划过就弹），之后还要读文件。
+ *
+ * 关键：**先把指针移到空白处，再悬停**。如果指针已经停在目标行上，
+ * Playwright 的 hover() 移到同一点不会产生新的 mouseenter，卡片就永远不弹 ——
+ * 之前的失败正是这个（断言时 DOM 里根本没有卡片，不是内容没渲染）。 */
 const hoverRow = async (name) => {
+  // 等够卡片的 220ms 关闭宽限期：否则上一张卡还没消失，读到的可能是它的状态。
+  await page.mouse.move(10, 500)
+  await page.waitForTimeout(400)
   await page.locator('.filerow', { hasText: name }).first().hover()
-  await page.waitForTimeout(1600)
+  await page.waitForTimeout(900)
 }
 
 // Walk into a folder holding a Markdown file and confirm the preview renders.

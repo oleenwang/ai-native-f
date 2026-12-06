@@ -800,6 +800,10 @@ async function main() {
 
     // --- detailbar.sections lives on the (display-only) hover card --------
     await goto(fixtures.known)
+    // 先把指针移开：指针已停在目标行上时，hover() 移到同一点不会产生新的
+    // mouseenter，卡片就永远不弹。
+    await page.mouse.move(10, 500)
+    await page.waitForTimeout(400)
     await page.locator('.filerow', { hasText: 'plan.md' }).first().hover()
     const hoverSection = await until(
       () =>
@@ -810,15 +814,23 @@ async function main() {
             hosts: document.querySelectorAll('[data-slot="detailbar.sections"]').length,
             text: hint ? (hint.textContent ?? '').trim() : null,
             pointerEvents: card ? getComputedStyle(card).pointerEvents : null,
+            // 卡片本体不参与命中测试（否则会和行的 enter/leave 自激振荡），
+            // 只有头部开指针，「打开」按钮在那里。
+            headPointerEvents: card?.querySelector('.hovercard__head')
+              ? getComputedStyle(card.querySelector('.hovercard__head')).pointerEvents
+              : null,
+            hasOpenButton: Boolean(card?.querySelector('.hovercard__head button')),
           }
         }),
       (value) => value.hosts === 1,
       8000,
     )
     check(
-      'detailbar.sections 挂在悬停预览卡底部（卡片可交互，能点「打开」）',
+      'detailbar.sections 挂在悬停预览卡底部（本体不捕获指针，头部可点「打开」）',
       hoverSection.hosts === 1 &&
-        hoverSection.pointerEvents === 'auto' &&
+        hoverSection.pointerEvents === 'none' &&
+        hoverSection.headPointerEvents === 'auto' &&
+        hoverSection.hasOpenButton === true &&
         (hoverSection.text ?? '').includes('加入暂存区'),
       JSON.stringify(hoverSection),
     )
