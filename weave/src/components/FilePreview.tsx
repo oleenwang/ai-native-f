@@ -45,15 +45,58 @@ function kindFor(name: string): MockFileContent['kind'] {
   return 'binary'
 }
 
+/**
+ * 预览内容缓存。
+ *
+ * 预览卡每次悬停都会重新挂载，原来每次都要重新走一次 IPC + 读文件 ——
+ * 在同一个目录里来回扫几个文件就明显卡。缓存按 path 存，30 秒过期，
+ * 上限 200 条：目录内容变了最多显示 30 秒旧内容，而悬停是"扫一眼"的动作，
+ * 这个代价远小于每次都读盘。
+ */
+const PREVIEW_CACHE_TTL = 30_000
+const PREVIEW_CACHE_MAX = 200
+const previewCache = new Map<string, { at: number; value: { loading: boolean; content?: MockFileContent; error?: string } }>()
+
+function cacheGet(key: string) {
+  const hit = previewCache.get(key)
+  if (!hit) return null
+  if (Date.now() - hit.at > PREVIEW_CACHE_TTL) {
+    previewCache.delete(key)
+    return null
+  }
+  // 命中即刷新 LRU 顺序
+  previewCache.delete(key)
+  previewCache.set(key, hit)
+  return hit.value
+}
+
+function cacheSet(key: string, value: { loading: boolean; content?: MockFileContent; error?: string }) {
+  previewCache.delete(key)
+  previewCache.set(key, { at: Date.now(), value })
+  while (previewCache.size > PREVIEW_CACHE_MAX) {
+    const oldest = previewCache.keys().next().value
+    if (oldest === undefined) break
+    previewCache.delete(oldest)
+  }
+}
+
 export default function FilePreview({ name, path, onOpenWeb, compact = false }: Props) {
   const useDisk = Boolean(path) && isElectron()
   const mediaKind: MediaKind | null = useDisk && path ? mediaKindFor(name) : null
-  const [disk, setDisk] = useState<{ loading: boolean; content?: MockFileContent; error?: string }>({
-    loading: useDisk && mediaKind === null,
-  })
+  const cacheKey = useDisk && path ? `${path}|${name}` : ''
+  const [disk, setDisk] = useState<{ loading: boolean; content?: MockFileContent; error?: string }>(
+    () => (cacheKey ? (cacheGet(cacheKey) ?? { loading: true }) : { loading: useDisk && mediaKind === null }),
+  )
 
   useEffect(() => {
     if (!useDisk || !path) return
+
+    // 命中缓存就秒开：悬停是"扫一眼"的动作，重复读盘是纯浪费。
+    const cached = cacheKey ? cacheGet(cacheKey) : null
+    if (cached) {
+      setDisk(cached)
+      return
+    }
 
     // PDF / archives / video / Office are measured by the main process and
     // rendered by their own cards; nothing is read into this component.
@@ -64,10 +107,17 @@ export default function FilePreview({ name, path, onOpenWeb, compact = false }: 
 
     let cancelled = false
     setDisk({ loading: true })
+
+    /** 落地结果：既更新界面，也写进缓存（下次悬停秒开）。 */
+    const commit = (next: { loading: boolean; content?: MockFileContent; error?: string }) => {
+      if (cancelled) return
+      setDisk(next)
+      if (cacheKey) cacheSet(cacheKey, next)
+    }
     const kind = kindFor(name)
 
     if (kind === 'binary') {
-      setDisk({ loading: false, content: { kind: 'binary' } })
+      commit({ loading: false, content: { kind: 'binary' } })
       return
     }
 
@@ -75,9 +125,9 @@ export default function FilePreview({ name, path, onOpenWeb, compact = false }: 
       void readImageDataUrl(path).then((result) => {
         if (cancelled) return
         if (result.ok && result.dataUrl) {
-          setDisk({ loading: false, content: { kind: 'image', dataUrl: result.dataUrl } })
+          commit({ loading: false, content: { kind: 'image', dataUrl: result.dataUrl } })
         } else {
-          setDisk({ loading: false, error: result.error ?? '无法读取图片' })
+          commit({ loading: false, error: result.error ?? '无法读取图片' })
         }
       })
       return () => {
@@ -85,12 +135,12 @@ export default function FilePreview({ name, path, onOpenWeb, compact = false }: 
       }
     }
 
-    void readTextFile(path).then((result) => {
+    void readTextFile(path, 64 * 1024).then((result) => {
       if (cancelled) return
       if (result.ok) {
-        setDisk({ loading: false, content: { kind, text: result.text ?? '' } })
+        commit({ loading: false, content: { kind, text: result.text ?? '' } })
       } else {
-        setDisk({ loading: false, error: result.error ?? '无法读取文件' })
+        commit({ loading: false, error: result.error ?? '无法读取文件' })
       }
     })
     return () => {
@@ -471,4 +521,44 @@ function CsvTable({ text, compact }: { text: string; compact: boolean }) {
       )}
     </div>
   )
+}
+
+/**
+ * 预读预览内容。
+ *
+ * 悬停意图延迟只有 180ms，而读盘要几十毫秒 —— 如果等卡片挂载才开始读，
+ * 用户看到的就是「延迟 + 读盘」。这里在 mouseenter 一开始就发起读取，
+ * 卡片挂载时缓存已就绪，感知延迟就只剩那 180ms。
+ *
+ * 重复调用是安全的：同一个 key 命中缓存就直接返回，不会打两次 IPC。
+ */
+export function prefetchPreview(path: string, name: string): void {
+  if (!path || !isElectron()) return
+  const key = `${path}|${name}`
+  if (cacheGet(key)) return
+  const mediaKind = mediaKindFor(name)
+  if (mediaKind) return
+  const kind = kindFor(name)
+  if (kind === 'binary') return
+
+  if (kind === 'image') {
+    void readImageDataUrl(path).then((result) => {
+      cacheSet(
+        key,
+        result.ok && result.dataUrl
+          ? { loading: false, content: { kind: 'image', dataUrl: result.dataUrl } }
+          : { loading: false, error: result.error ?? '无法读取图片' },
+      )
+    })
+    return
+  }
+
+  void readTextFile(path, 64 * 1024).then((result) => {
+    cacheSet(
+      key,
+      result.ok
+        ? { loading: false, content: { kind, text: result.text ?? '' } }
+        : { loading: false, error: result.error ?? '无法读取文件' },
+    )
+  })
 }

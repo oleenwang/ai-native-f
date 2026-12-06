@@ -4,6 +4,7 @@ import { createUrlShortcut, moveEntry } from '../mock/fs'
 import { isElectron, listDirectory } from '../core/fs-bridge'
 import { registerWebview, webviewBack, webviewForward } from '../core/webview-bridge'
 import FileList from './FileList'
+import { prefetchPreview } from './FilePreview'
 import { basename, pathSegments, urlSegments, toUrl } from '../core/location'
 import FilePreview from './FilePreview'
 import { LocationBar as LocationBarRow } from './LocationBar'
@@ -61,6 +62,15 @@ function iconFor(name: string, type: string): string {
   if (/\.(zip|7z|rar)$/i.test(name)) return '🗜️'
   return '📄'
 }
+
+/**
+ * 悬停意图延迟。
+ *
+ * 原来 550ms —— 那是「防止划过就弹」的保守值，代价是每次预览都要等半秒多，
+ * 手感明显比 Pulse 慢。180ms 足够区分「划过」和「想看」，延迟少三分之二。
+ * 真正拖慢的还有读盘：预览结果现在有缓存，重复悬停是秒开。
+ */
+const HOVER_INTENT_MS = 180
 
 export function FilePane({ pane }: { pane: PaneState }) {
   const state = useStoreSnapshot()
@@ -400,6 +410,8 @@ export function FilePane({ pane }: { pane: PaneState }) {
                 if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current)
                 const name = entry.name
                 const entryPath = entry.path
+                // 一开始就预读：等卡片挂载时才读，感知延迟会变成「延迟 + 读盘」。
+                prefetchPreview(entryPath, name)
                 /* 预览卡锚定在「行」上，不跟着鼠标。
                  *
                  * 原来 onMouseMove 每帧重算 clientX/clientY，卡片就追着指针跑，
@@ -421,7 +433,7 @@ export function FilePane({ pane }: { pane: PaneState }) {
                 const x = Math.max(8, Math.min(rect.left + 28, window.innerWidth - CARD_W - 8))
                 hoverTimer.current = window.setTimeout(() => {
                   setHover({ name, path: entryPath, x, y })
-                }, 550)
+                }, HOVER_INTENT_MS)
               }}
               onMouseLeave={(event) => scheduleCloseHover({ clientX: event.clientX, clientY: event.clientY })}
               title={entry.path}
