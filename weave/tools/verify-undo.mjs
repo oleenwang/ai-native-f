@@ -1,13 +1,14 @@
 // 撤销与活动面板的验收。
 //
-// 分两段：
-//   1) 纯 Node：直接测 electron/undo-log.cjs。撤销的价值全在"还原所需的信息是否
-//      完整"（move 的两端绝对路径、rename 的旧名新名、newFolder 建在哪）和"失败
-//      时是否诚实"（删除不可逆、同一条只撤一次、失败不标已撤销）。
-//   2) UI：启动 Electron，真的打开活动面板，看到记录、点撤销、文件回到原名。
+// 撤销历史现在是**全局**的（`<userData>/undo/undo.log`，由主进程 configure 指定），
+// 不再按文件夹各存一份。所以这个脚本除了"记录是否够还原""失败是否诚实"之外，
+// 重点测**跨目录**：在 A 目录做的操作，切到 B 目录也要能看到、并且能撤回去。
 //
-// 这里**不伪造**记录：文件移动/改名/建目录都用真实的 fs 操作，再把结果写进
-// undo.log。撤销断言看的是磁盘上的文件真的变了，而不是日志里说变了。
+// 分两段：
+//   1) 纯 Node：直接测 electron/undo-log.cjs。每个分组换一个临时 store（configure
+//      到本次 tmp 目录），互不污染；断言的是磁盘上文件真的变了，不是日志说变了。
+//   2) UI：启动 Electron，先看"空历史"的诚实空态，运行中种一条真实记录，点刷新
+//      让它出现，再点撤销，文件真的回到旧名。
 //
 //   node tools/verify-undo.mjs
 //
@@ -21,7 +22,7 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
-const { record, list, undo, MAX_ENTRIES } = require('../electron/undo-log.cjs')
+const { configure, record, list, undo, MAX_ENTRIES } = require('../electron/undo-log.cjs')
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const weaveRoot = path.resolve(here, '..')
@@ -42,10 +43,21 @@ function resetDir(dir) {
   return dir
 }
 
+/** 每个分组一个独立的临时 store，避免上一组的历史影响 list 顺序断言。 */
+function useStore(name) {
+  const store = resetDir(path.join(root, name))
+  configure(store)
+  return { dir: store, log: path.join(store, 'undo.log') }
+}
+
+fs.mkdirSync(outDir, { recursive: true })
+resetDir(root)
+
 /* --------------------------------------------------------------------------
  * 1. 记录形状与真实撤销
  * ------------------------------------------------------------------------ */
 
+const main = useStore('store-main')
 const core = resetDir(path.join(root, 'core'))
 const dest = path.join(core, 'dest')
 fs.mkdirSync(dest)
@@ -56,14 +68,15 @@ const movedTo = path.join(dest, 'a.txt')
 fs.writeFileSync(movedFrom, 'undo me\n', 'utf8')
 fs.renameSync(movedFrom, movedTo)
 const moveRec = record(core, { kind: 'move', reversible: true, before: { from: movedFrom }, after: { to: movedTo } })
-check('move 记录写入成功', moveRec.ok && moveRec.entry?.kind === 'move')
+check('move 记录写入成功', moveRec.ok && moveRec.entry?.kind === 'move', moveRec.error)
 check(
-  'move 记录带 id / at / reversible / undone 字段',
+  'move 记录带 id / at / reversible / undone / folder 字段',
   typeof moveRec.entry?.id === 'string' &&
     moveRec.entry.id.length > 0 &&
     Number.isFinite(Date.parse(moveRec.entry.at)) &&
     moveRec.entry.reversible === true &&
-    moveRec.entry.undone === false,
+    moveRec.entry.undone === false &&
+    typeof moveRec.entry.folder === 'string',
   `${moveRec.entry?.id} @ ${moveRec.entry?.at}`,
 )
 check(
@@ -104,13 +117,14 @@ check(
 )
 
 check(
-  '撤销记录落在 <folder>/.folder/undo.log（独立文件，不是 events.log）',
-  fs.existsSync(path.join(core, '.folder', 'undo.log')) && !fs.existsSync(path.join(core, '.folder', 'events.log')),
+  '撤销历史写在 configure 指定的全局 store（不再是 <folder>/.folder/undo.log）',
+  fs.existsSync(main.log) && !fs.existsSync(path.join(core, '.folder', 'undo.log')),
+  main.log,
 )
 
 const listed = list(core)
 check(
-  'list 返回最近的操作，新的在前',
+  'list 返回最近的操作，新的在前（folder 参数不参与定位）',
   listed.length === 3 && listed[0].kind === 'newFolder' && listed[1].kind === 'rename' && listed[2].kind === 'move',
   listed.map((entry) => entry.kind).join(' , '),
 )
@@ -158,6 +172,7 @@ check(
  * 3. 失败必须诚实：不标记 undone，还能重试
  * ------------------------------------------------------------------------ */
 
+useStore('store-fail')
 const failDir = resetDir(path.join(root, 'fail'))
 const missingRec = record(failDir, {
   kind: 'move',
@@ -167,7 +182,8 @@ const missingRec = record(failDir, {
 })
 const missingUndo = undo(failDir, missingRec.entry.id)
 check('目标文件不在时撤销失败并说明原因', missingUndo.ok === false && /不在/.test(missingUndo.message), missingUndo.message)
-check('撤销失败不会被标成已撤销（还能重试）', list(failDir)[0]?.undone === false)
+// 全局历史：最新的就是刚记录的这条（folder 参数只用于显示）。
+check('撤销失败不会被标成已撤销（还能重试）', list()[0]?.undone === false)
 
 // 新建的目录里后来放了东西：不能连带删掉
 const nonEmptyDir = path.join(failDir, 'nonempty')
@@ -205,47 +221,123 @@ check(
 )
 
 /* --------------------------------------------------------------------------
- * 4. 上限、坏行、非法输入
+ * 4. 跨目录：撤销历史不跟着文件夹走（本次改动的目的）
  * ------------------------------------------------------------------------ */
 
-const capDir = resetDir(path.join(root, 'cap'))
+const crossStore = useStore('store-cross')
+const dirA = resetDir(path.join(root, 'cross', 'A'))
+const dirB = resetDir(path.join(root, 'cross', 'B'))
+
+const crossOld = path.join(dirA, '跨目录.txt')
+const crossNew = path.join(dirA, '跨目录-改名.txt')
+fs.writeFileSync(crossOld, 'cross folder\n', 'utf8')
+fs.renameSync(crossOld, crossNew)
+const crossRec = record(dirA, {
+  kind: 'rename',
+  reversible: true,
+  before: { path: crossOld, name: '跨目录.txt' },
+  after: { path: crossNew, name: '跨目录-改名.txt' },
+})
+check(
+  '跨目录：记录里带 folder 字段并指向 A',
+  crossRec.ok && path.resolve(String(crossRec.entry?.folder ?? '')) === path.resolve(dirA),
+  String(crossRec.entry?.folder ?? crossRec.error),
+)
+check(
+  '跨目录：日志只有一份，不在 A 目录下再建 .folder/undo.log',
+  fs.existsSync(crossStore.log) && !fs.existsSync(path.join(dirA, '.folder', 'undo.log')),
+)
+
+// 切到 B 的上下文（folder 传 B）：A 那条仍然看得到。
+const fromB = list(dirB, 50)
+check(
+  '跨目录：在 B 的上下文 list 仍能看到 A 的记录',
+  fromB.some((entry) => entry.id === crossRec.entry?.id),
+  fromB.map((entry) => entry.kind).join(' , '),
+)
+
+// 从 B 的上下文撤销 A 的记录：文件真的改回 A 里的旧名。
+const crossUndo = undo(dirB, crossRec.entry.id)
+check('跨目录：从 B 的上下文撤销 A 的操作成功', crossUndo.ok && crossUndo.kind === 'rename', crossUndo.message)
+check(
+  '跨目录：A 里的文件真的改回旧名',
+  fs.existsSync(crossOld) && !fs.existsSync(crossNew),
+  `${fs.existsSync(crossOld) ? '旧名在' : '旧名缺失'} / ${fs.existsSync(crossNew) ? '新名还在' : '新名已消失'}`,
+)
+check(
+  '跨目录：撤销后全局列表里那条标成 undone',
+  list(dirA, 50).find((entry) => entry.id === crossRec.entry?.id)?.undone === true,
+)
+
+// 再从 B 记录一条移动，确认"在哪记录"只影响展示，不分裂日志。
+const crossMoveFrom = path.join(dirB, 'b.txt')
+const crossMoveTo = path.join(dirB, 'moved', 'b.txt')
+fs.mkdirSync(path.dirname(crossMoveTo), { recursive: true })
+fs.writeFileSync(crossMoveFrom, 'b file\n', 'utf8')
+fs.renameSync(crossMoveFrom, crossMoveTo)
+const crossMoveRec = record(dirB, {
+  kind: 'move',
+  reversible: true,
+  before: { from: crossMoveFrom },
+  after: { to: crossMoveTo },
+})
+check(
+  '跨目录：A、B 的记录在同一条历史里（全局 list 同时包含）',
+  crossMoveRec.ok &&
+    list(dirA, 50).some((entry) => entry.id === crossMoveRec.entry?.id) &&
+    list(dirA, 50).some((entry) => entry.id === crossRec.entry?.id),
+)
+
+/* --------------------------------------------------------------------------
+ * 5. 上限、坏行、非法输入
+ * ------------------------------------------------------------------------ */
+
+const capStore = useStore('store-cap')
 for (let index = 0; index < MAX_ENTRIES + 5; index += 1) {
-  record(capDir, {
+  record(capStore.dir, {
     kind: 'newFolder',
     reversible: true,
-    before: { parent: capDir },
-    after: { path: path.join(capDir, `d${index}`), name: `d${index}` },
+    before: { parent: capStore.dir },
+    after: { path: path.join(capStore.dir, `d${index}`), name: `d${index}` },
   })
 }
-const capList = list(capDir, 1000)
+const capList = list(capStore.dir, 1000)
 check(
-  `上限 ${MAX_ENTRIES} 条，超出丢弃最旧`,
+  `上限 ${MAX_ENTRIES} 条是全局的，超出丢弃最旧`,
   capList.length === MAX_ENTRIES &&
     capList[0]?.after?.name === `d${MAX_ENTRIES + 4}` &&
     !capList.some((entry) => entry.after?.name === 'd0'),
   `${capList.length} 条，最新 ${capList[0]?.after?.name}`,
 )
 const logLines = fs
-  .readFileSync(path.join(capDir, '.folder', 'undo.log'), 'utf8')
+  .readFileSync(capStore.log, 'utf8')
   .trim()
   .split('\n')
   .filter(Boolean)
 check('undo.log 物理上也只保留上限条数', logLines.length === MAX_ENTRIES, `${logLines.length} 行`)
 
-const corruptDir = resetDir(path.join(root, 'corrupt'))
-record(corruptDir, { kind: 'newFolder', before: { parent: corruptDir }, after: { path: path.join(corruptDir, 'ok'), name: 'ok' } })
-fs.appendFileSync(path.join(corruptDir, '.folder', 'undo.log'), 'not-json\n', 'utf8')
-check('坏行只丢那一行，不拖垮整份撤销历史', list(corruptDir).length === 1)
+const corruptStore = useStore('store-corrupt')
+record(corruptStore.dir, {
+  kind: 'newFolder',
+  before: { parent: corruptStore.dir },
+  after: { path: path.join(corruptStore.dir, 'ok'), name: 'ok' },
+})
+fs.appendFileSync(corruptStore.log, 'not-json\n', 'utf8')
+check('坏行只丢那一行，不拖垮整份撤销历史', list(corruptStore.dir).length === 1)
 
-check('未知操作类型被拒绝', record(core, { kind: 'copy' }).ok === false)
+check('未知操作类型被拒绝', record(corruptStore.dir, { kind: 'copy' }).ok === false)
 check(
-  '不在允许根目录内的文件夹被拒绝（路径仍走 allowlist）',
-  record('\\\\no-such-host\\undo-share', { kind: 'move', before: { from: '\\\\no-such-host\\undo-share\\a' }, after: { to: 'b' } }).ok === false,
+  '不在允许根目录内的文件夹被拒绝（record 的 folder 仍走 allowlist）',
+  record('\\\\no-such-host\\undo-share', {
+    kind: 'move',
+    before: { from: '\\\\no-such-host\\undo-share\\a' },
+    after: { to: 'b' },
+  }).ok === false,
 )
 check('空文件夹路径被拒绝', record('', { kind: 'move' }).ok === false)
 
 /* --------------------------------------------------------------------------
- * 5. UI：真的打开活动面板，点撤销
+ * 6. UI：空态 → 运行中种记录 → 刷新 → 撤销
  * ------------------------------------------------------------------------ */
 
 function probeCdp(port) {
@@ -266,18 +358,7 @@ async function runUi() {
   const userData = path.join(root, '.userdata')
   resetDir(userData)
   const uiRoot = resetDir(path.join(root, 'ui-folder'))
-  const uiEmpty = resetDir(path.join(root, 'ui-empty'))
-  const oldName = path.join(uiRoot, 'undo-me.txt')
-  const newName = path.join(uiRoot, 'undo-me-renamed.txt')
-  fs.writeFileSync(oldName, 'ui undo\n', 'utf8')
-  fs.renameSync(oldName, newName)
-  const seed = record(uiRoot, {
-    kind: 'rename',
-    reversible: true,
-    before: { path: oldName, name: 'undo-me.txt' },
-    after: { path: newName, name: 'undo-me-renamed.txt' },
-  })
-  check('UI 段：预置一条真实的 rename 记录', seed.ok)
+  const uiOther = resetDir(path.join(root, 'ui-other'))
 
   const electronExe = path.join(weaveRoot, 'node_modules', 'electron', 'dist', 'electron.exe')
   if (!fs.existsSync(electronExe)) {
@@ -323,20 +404,50 @@ async function runUi() {
     if (!page) return
     await page.waitForTimeout(2500)
 
-    // 切到放有撤销记录的目录。
     await page.evaluate((target) => void window.__weaveRunAction?.('nav.go', { location: target }), uiRoot)
-    await page.waitForTimeout(1200)
+    await page.waitForTimeout(1000)
 
     const activityButton = page.locator('button.shell-statusbar__status', { hasText: '活动' })
     check('UI 段：状态栏有「活动」入口', (await activityButton.count()) > 0)
     await activityButton.first().click()
     await page.waitForTimeout(1000)
-
     check('UI 段：点「活动」打开面板', (await page.locator('[data-testid="activity-panel"]').count()) > 0)
 
-    const rows = page.locator('[data-testid="activity-undo-row"]')
-    const rowCount = await rows.count()
-    check('UI 段：面板列出可撤销记录', rowCount >= 1, `${rowCount} 条`)
+    // 应用刚启动、undo.log 还没有任何记录：必须先看到诚实的空态。
+    let emptyShown = false
+    for (let waited = 0; waited < 5000; waited += 250) {
+      if ((await page.locator('[data-testid="activity-undo-empty"]').count()) > 0) {
+        emptyShown = true
+        break
+      }
+      await page.waitForTimeout(250)
+    }
+    check('UI 段：全局历史为空时如实显示「还没有可撤销的操作」', emptyShown)
+    check('UI 段：空态下不渲染任何假记录', (await page.locator('[data-testid="activity-undo-row"]').count()) === 0)
+
+    // 运行中种一条真实记录：rename 真做了，记录写进 app 自己的 <userData>/undo。
+    configure(path.join(userData, 'undo'))
+    const uiOld = path.join(uiRoot, 'undo-me.txt')
+    const uiNew = path.join(uiRoot, 'undo-me-renamed.txt')
+    fs.writeFileSync(uiOld, 'ui undo\n', 'utf8')
+    fs.renameSync(uiOld, uiNew)
+    const seed = record(uiRoot, {
+      kind: 'rename',
+      reversible: true,
+      before: { path: uiOld, name: 'undo-me.txt' },
+      after: { path: uiNew, name: 'undo-me-renamed.txt' },
+    })
+    check('UI 段：运行中写入一条真实的 rename 记录', seed.ok, seed.error)
+
+    await page.locator('[data-testid="activity-refresh"]').click()
+    let rows = page.locator('[data-testid="activity-undo-row"]')
+    let rowCount = 0
+    for (let waited = 0; waited < 6000; waited += 250) {
+      rowCount = await rows.count()
+      if (rowCount > 0) break
+      await page.waitForTimeout(250)
+    }
+    check('UI 段：点刷新后全局记录出现在面板里', rowCount === 1, `${rowCount} 条`)
     const firstRowText = rowCount ? await rows.first().innerText() : ''
     check(
       'UI 段：记录写清动作与路径',
@@ -353,7 +464,6 @@ async function runUi() {
       `${auditRows} 条记录 / 空态 ${auditEmpty}`,
     )
 
-    fs.mkdirSync(outDir, { recursive: true })
     await page.screenshot({ path: path.join(outDir, '40-activity-undo.png') })
 
     // 点撤销：文件真的回到旧名。
@@ -367,26 +477,24 @@ async function runUi() {
     check('UI 段：点撤销后该条标成已撤销', undoneFlag === 'true', undoneFlag)
     check(
       'UI 段：点撤销后磁盘上的文件真的改回旧名',
-      fs.existsSync(oldName) && !fs.existsSync(newName),
-      `${fs.existsSync(oldName) ? '旧名在' : '旧名缺失'} / ${fs.existsSync(newName) ? '新名还在' : '新名已消失'}`,
+      fs.existsSync(uiOld) && !fs.existsSync(uiNew),
+      `${fs.existsSync(uiOld) ? '旧名在' : '旧名缺失'} / ${fs.existsSync(uiNew) ? '新名还在' : '新名已消失'}`,
     )
     check(
       'UI 段：已撤销的条目不再给撤销按钮',
       (await rows.first().locator('[data-testid="activity-undo-btn"]').count()) === 0,
     )
 
-    // 空文件夹：如实说没有，而不是显示上一条目录的记录。
-    await page.evaluate((target) => void window.__weaveRunAction?.('nav.go', { location: target }), uiEmpty)
-    let emptyShown = false
-    for (let waited = 0; waited < 5000; waited += 250) {
-      if ((await page.locator('[data-testid="activity-undo-empty"]').count()) > 0) {
-        emptyShown = true
-        break
-      }
-      await page.waitForTimeout(250)
-    }
-    check('UI 段：空文件夹如实显示「还没有可撤销的操作」', emptyShown)
-    await page.screenshot({ path: path.join(outDir, '41-activity-empty.png') })
+    // 切到另一个目录：全局历史不跟着文件夹走，记录还在。
+    await page.evaluate((target) => void window.__weaveRunAction?.('nav.go', { location: target }), uiOther)
+    await page.waitForTimeout(800)
+    await page.locator('[data-testid="activity-refresh"]').click()
+    await page.waitForTimeout(600)
+    check(
+      'UI 段：切到别的目录后，全局撤销记录仍在（不再按目录清空）',
+      (await rows.count()) === 1 && (await rows.first().getAttribute('data-undone')) === 'true',
+    )
+    await page.screenshot({ path: path.join(outDir, '41-activity-global.png') })
 
     await page.locator('[data-testid="activity-close"]').click()
     await page.waitForTimeout(400)

@@ -873,12 +873,13 @@ class Store {
    * 读失败按"没有记录"处理并在面板里如实说明，不保留上一轮旧数据冒充新鲜结果。
    */
   async refreshUndoEntries(folder?: string): Promise<void> {
-    const target = folder ?? this.currentFolderPath()
-    if (!target || !isElectron()) {
+    if (!isElectron()) {
       // 浏览器原型没有真实文件：这里空就是空，不编造演示数据。
       this.set({ undoEntries: [], undoLoading: false })
       return
     }
+    // 历史是全局的，不要求当前窗格是文件夹；folder 只作为可选的作用域提示。
+    const target = folder ?? this.currentFolderPath()
     this.set({ undoLoading: true })
     try {
       const entries = await listUndoEntries(target, 60)
@@ -890,11 +891,9 @@ class Store {
 
   /** 撤销指定一条记录。失败（已撤过 / 不可逆 / 原位置被占）原样告诉用户。 */
   async undoByEntryId(id: string): Promise<{ ok: boolean; message?: string }> {
+    // 撤销历史是全局的：当前窗格不是文件夹也照样能撤（例如你在网页窗格里
+    // 按了 Ctrl+Z）。folder 只作为作用域提示。
     const folder = this.currentFolderPath()
-    if (!folder) {
-      this.showToast('当前窗格不是文件夹', 'warn')
-      return { ok: false, message: '当前窗格不是文件夹' }
-    }
     const result = await undoEntry(folder, id)
     if (result.ok) {
       // message 本身就是一句完整的话（"已把「a」改回「b」"），别再套一层"已撤销"。
@@ -916,11 +915,13 @@ class Store {
    * 前找，而不是直接说"没有可撤销的操作"。
    */
   async undoLatest(): Promise<{ ok: boolean; message?: string }> {
-    const folder = this.currentFolderPath()
-    if (!folder || !isElectron()) {
-      this.showToast('当前窗格不是文件夹，没有可撤销的操作', 'warn')
+    // 全局历史：Ctrl+Z 不要求当前窗格是文件夹 —— 否则在网页窗格里按了没反应，
+    // 而用户刚在另一个目录里做过操作。
+    if (!isElectron()) {
+      this.showToast('浏览器原型没有可撤销的操作', 'warn')
       return { ok: false, message: '没有可撤销的操作' }
     }
+    const folder = this.currentFolderPath()
     await this.refreshUndoEntries(folder)
     const target = this.state.undoEntries.find((entry) => entry.reversible && !entry.undone)
     if (!target) {

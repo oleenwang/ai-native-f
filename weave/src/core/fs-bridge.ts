@@ -701,12 +701,18 @@ export async function recordUndoEntry(folder: string, entry: UndoRecordInput): P
   }
 }
 
-/** 读某个文件夹最近的操作记录（新的在前）。浏览器原型没有真实文件，返回空。 */
-export async function listUndoEntries(folder: string, limit = 50): Promise<UndoEntry[]> {
+/**
+ * 读最近的操作记录（新的在前）。
+ *
+ * 历史是**全局**的：切目录、换窗格都看得到同一份。folder 只作为可选的作用域
+ * 提示传给主进程做 allowlist 校验，不再决定读哪个文件。
+ * 浏览器原型没有真实文件，返回空。
+ */
+export async function listUndoEntries(folder?: string, limit = 50): Promise<UndoEntry[]> {
   const bridge = window.weave?.undo
-  if (!isElectron() || !bridge || !folder) return []
+  if (!isElectron() || !bridge) return []
   try {
-    const result = await bridge.list(folder, limit)
+    const result = await bridge.list(folder ?? '', limit)
     return result?.ok && Array.isArray(result.entries) ? result.entries : []
   } catch {
     return []
@@ -714,13 +720,13 @@ export async function listUndoEntries(folder: string, limit = 50): Promise<UndoE
 }
 
 /** 撤销一条记录。失败也返回结构化结果，调用方负责把它说给用户听。 */
-export async function undoEntry(folder: string, id: string): Promise<UndoResult> {
+export async function undoEntry(folder: string | undefined, id: string): Promise<UndoResult> {
   const bridge = window.weave?.undo
   if (!isElectron() || !bridge) {
     return { ok: false, kind: null, message: '浏览器原型没有可撤销的操作' }
   }
   try {
-    return await bridge.undo(folder, id)
+    return await bridge.undo(folder ?? '', id)
   } catch (error) {
     return { ok: false, kind: null, message: String((error as Error)?.message ?? error) }
   }

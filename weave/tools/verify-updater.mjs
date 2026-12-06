@@ -21,6 +21,15 @@ const updater = require('../electron/updater.cjs')
 
 const results = []
 
+// 假 fetch 的用例只测 semver 与错误折返，用固定的「旧版本」才稳定；
+// 真实网络那条才用当前版本（它只断言「要么有结果、要么有可读错误」）。
+const FIXTURE_CURRENT = '0.2.0'
+
+// 当前版本从 package.json 读：写死的话每次升版本都要改测试。
+const CURRENT_VERSION = JSON.parse(
+  fs.readFileSync(path.join(here, '..', 'package.json'), 'utf8'),
+).version
+
 function check(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail })
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  -- ' + detail : ''}`)
@@ -145,7 +154,7 @@ const fetchRelease = async (url, init) => {
 const updateResult = await updater.checkForUpdate({
   owner: 'oleenwang',
   repo: 'ai-native-f',
-  currentVersion: '0.2.0',
+  currentVersion: FIXTURE_CURRENT,
   fetchImpl: fetchRelease,
 })
 check(
@@ -207,7 +216,7 @@ check(
 const notFound = await updater.checkForUpdate({
   owner: 'oleenwang',
   repo: 'ai-native-f',
-  currentVersion: '0.2.0',
+  currentVersion: FIXTURE_CURRENT,
   fetchImpl: async () => textResponse('{"message":"Not Found"}', 404),
 })
 check(
@@ -215,12 +224,12 @@ check(
   notFound.ok === false && typeof notFound.error === 'string' && notFound.error.includes('404'),
   String(notFound.error),
 )
-check('404：失败结果也有完整形状（current/hasUpdate）', notFound.current === '0.2.0' && notFound.hasUpdate === false)
+check('404：失败结果也有完整形状（current/hasUpdate）', notFound.current === FIXTURE_CURRENT && notFound.hasUpdate === false)
 
 const offline = await updater.checkForUpdate({
   owner: 'oleenwang',
   repo: 'ai-native-f',
-  currentVersion: '0.2.0',
+  currentVersion: FIXTURE_CURRENT,
   fetchImpl: async () => {
     throw new Error('getaddrinfo ENOTFOUND api.github.com')
   },
@@ -234,7 +243,7 @@ check(
 const limited = await updater.checkForUpdate({
   owner: 'oleenwang',
   repo: 'ai-native-f',
-  currentVersion: '0.2.0',
+  currentVersion: FIXTURE_CURRENT,
   fetchImpl: async () => textResponse('{"message":"API rate limit exceeded"}', 403),
 })
 check(
@@ -249,7 +258,7 @@ const startedAt = Date.now()
 const timedOut = await updater.checkForUpdate({
   owner: 'oleenwang',
   repo: 'ai-native-f',
-  currentVersion: '0.2.0',
+  currentVersion: CURRENT_VERSION,
   timeoutMs: 80,
   fetchImpl: (url, init) =>
     new Promise((resolve, reject) => {
@@ -285,7 +294,7 @@ check(
 const badRelease = await updater.checkForUpdate({
   owner: 'oleenwang',
   repo: 'ai-native-f',
-  currentVersion: '0.2.0',
+  currentVersion: FIXTURE_CURRENT,
   fetchImpl: async () => jsonResponse({ name: '没有 tag 的 release' }),
 })
 check(
@@ -305,7 +314,7 @@ try {
   real = await updater.checkForUpdate({
     owner: 'oleenwang',
     repo: 'ai-native-f',
-    currentVersion: '0.2.0',
+    currentVersion: CURRENT_VERSION,
     timeoutMs: 5000,
   })
 } catch (error) {
@@ -362,7 +371,7 @@ if (token) {
     authed = await updater.checkForUpdate({
       owner: 'oleenwang',
       repo: 'ai-native-f',
-      currentVersion: '0.2.0',
+      currentVersion: CURRENT_VERSION,
       token,
       timeoutMs: 8000,
     })

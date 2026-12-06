@@ -260,26 +260,34 @@ app.whenReady().then(() => {
 
   /* 撤销（可逆操作记录）与 AI 审计。
    *
-   * undo.log 落在各文件夹自己的 .folder/ 下，所以每个入口都要先过 fs-service 的
-   * allowlist：能浏览到哪里，才允许在哪里记录/撤销。记录的写入与撤销语义全在
-   * undo-log.cjs（纯 Node，可脱离桌面壳单测），主进程只做路径校验与转发。
+   * 撤销历史是**全局**的（存在应用自己的 userData 下），不再按文件夹各存一份 ——
+   * 否则 Ctrl+Z 只认当前目录，而 AI 的操作本来就跨目录。
+   * folder 参数仍然要过 fs-service 的 allowlist：它进记录用于显示，而且撤销
+   * 动的是磁盘上的真实路径，能浏览到哪里才允许撤回到哪里。
+   * 记录的写入与撤销语义全在 undo-log.cjs（纯 Node，可脱离桌面壳单测）。
    *
    * 审计是只读的：谁在何时对哪个目标做了什么、结果如何。看不到的审计等于没有
    * 审计，所以把 audit-log.cjs 的读取也放出来给渲染层。 */
+  undoLog.configure(path.join(app.getPath('userData'), 'undo'))
   ipcMain.handle('weave:undo:record', (_e, folder, entry) => {
     const safe = fsService.resolveSafe(folder)
     if (!safe.ok) return { ok: false, error: safe.reason }
     return undoLog.record(safe.path, entry)
   })
   ipcMain.handle('weave:undo:list', (_e, folder, limit) => {
-    const safe = fsService.resolveSafe(folder)
-    if (!safe.ok) return { ok: false, error: safe.reason, entries: [] }
-    return { ok: true, folder: safe.path, entries: undoLog.list(safe.path, limit) }
+    // folder 只用来校验调用方在允许范围内；列表本身是全局的。
+    if (folder) {
+      const safe = fsService.resolveSafe(folder)
+      if (!safe.ok) return { ok: false, error: safe.reason, entries: [] }
+    }
+    return { ok: true, entries: undoLog.list(undefined, limit) }
   })
   ipcMain.handle('weave:undo:undo', (_e, folder, id) => {
-    const safe = fsService.resolveSafe(folder)
-    if (!safe.ok) return { ok: false, kind: null, message: safe.reason }
-    return undoLog.undo(safe.path, String(id ?? ''))
+    if (folder) {
+      const safe = fsService.resolveSafe(folder)
+      if (!safe.ok) return { ok: false, kind: null, message: safe.reason }
+    }
+    return undoLog.undo(undefined, String(id ?? ''))
   })
   ipcMain.handle('weave:audit:recent', (_e, limit) => {
     const max = Number.isFinite(limit) ? Math.max(1, Math.min(200, Math.trunc(limit))) : 50

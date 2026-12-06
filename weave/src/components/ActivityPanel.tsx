@@ -248,7 +248,7 @@ export default function ActivityPanel() {
 
           {isElectron() && !state.undoLoading && entries.length === 0 && (
             <div data-testid="activity-undo-empty" className="hint" style={{ lineHeight: 1.7 }}>
-              当前文件夹还没有可撤销的操作。
+              还没有可撤销的操作（撤销历史是全局的，跨目录都在这里）。
               <br />
               移动、重命名或新建文件夹之后，这里会出现记录（Ctrl+Z 撤销最近一条）。
               <br />
@@ -391,7 +391,7 @@ export default function ActivityPanel() {
         <div style={{ color: 'var(--wg-text-faint)', fontSize: 10.5, lineHeight: 1.7, borderTop: '1px solid var(--wg-border)', paddingTop: 8 }}>
           撤销只还原「移动 / 重命名 / 新建文件夹」；删除不可逆，请到系统回收站还原。
           <br />
-          撤销记录存在文件夹自己的 <code style={{ fontFamily: 'var(--wg-font-mono)' }}>.folder/undo.log</code>，
+          撤销历史是全局的（跨目录），存在应用数据目录下的 <code style={{ fontFamily: 'var(--wg-font-mono)' }}>undo/undo.log</code>，
           审计记录在 Weave 的 audit 目录，两者都不依赖本应用在线。
         </div>
       </div>

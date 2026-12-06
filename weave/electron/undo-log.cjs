@@ -4,15 +4,21 @@
 // 改名，误操作的唯一出路不能只有"回收站"。撤销要跨进程、跨重启都还在，所以
 // 它必须落盘，而不是像 fs-service 里那个内存栈一样随窗口关掉就没了。
 //
-// 存在 `<folder>/.folder/undo.log`，与 events.log 同一个目录，但是**独立文件**：
-// 它是"人/助手做过什么"的操作历史，不是文件夹的知识事件。两者混在一起，会让
-// 重建投影时冒出一堆与文件内容无关的事件。
+// 存在应用自己的 userData 下：`<userData>/undo/undo.log`，**全局一份**。
+//
+// 为什么不是每个文件夹各存一份：原来存在 `<folder>/.folder/undo.log`，于是
+// Ctrl+Z 只认当前目录 —— 在 A 目录移动了文件、切到 B 目录就撤不了，而 AI 的
+// 操作本来就跨目录。撤销历史属于「这次使用做了什么」，不属于某个文件夹的知识，
+// 所以放在应用级。每条记录自带 folder 字段（只用于显示与校验）。
+//
+// 它与 events.log 是两件事：events.log 是文件夹的知识事件，undo.log 是操作历史。
+// 混在一起会让重建投影时冒出一堆与文件内容无关的事件。
 //
 // 纯 Node：不 require('electron')。这样它能脱离桌面壳单测，也让主进程之外
 // （比如将来的命令行工具）能复用同一套撤销语义。
 //
 // 记录形状：
-//   { id, at, kind, reversible, before, after, undone }
+//   { id, at, kind, reversible, before, after, undone, folder }
 //
 // kind 与撤销动作：
 //   move       ↦ 把 after.to 移回 before.from（两端都记绝对路径）
@@ -29,8 +35,29 @@ const path = require('node:path')
 
 // 与 folder-core 的 .folder/ 约定一致；这里不 require folder-core，避免为了一
 // 个目录名把知识层整条依赖链拖进来。
-const META_DIR = '.folder'
 const UNDO_FILE = 'undo.log'
+
+/* 撤销历史是**全局**的，不再跟着文件夹走。
+ *
+ * 原来每条记录落在 <folder>/.folder/undo.log，于是 Ctrl+Z 只认当前目录 ——
+ * 在 A 目录移动了文件、切到 B 目录就撤不了。而 AI 的操作本来就跨目录，
+ * 这个限制在真实使用里是错的。撤销历史属于"这次使用做了什么"，不属于
+ * 某个文件夹的知识，所以放在应用的 userData 下。
+ *
+ * 每条记录自带 folder 字段（只用于显示与校验），不再是"存在哪个文件里"。 */
+let LOG_ROOT = null
+
+/** 由主进程在启动时调用一次，传应用自己的 userData 目录。 */
+function configure(root) {
+  const text = String(root ?? '').trim()
+  if (!text) throw new Error('撤销历史的存放目录不能为空')
+  LOG_ROOT = text
+}
+
+function requireRoot() {
+  if (!LOG_ROOT) throw new Error('撤销历史还没初始化（缺少 configure 调用）')
+  return LOG_ROOT
+}
 
 /** 最多保留这么多条；超出丢弃最旧的。 */
 const MAX_ENTRIES = 200
@@ -39,7 +66,8 @@ const MAX_ENTRIES = 200
 // fs-service 顶层不 require electron，所以这里仍然是纯 Node。
 const fsService = require('./fs-service.cjs')
 
-function resolveRoot(folder) {
+/** 记录里携带的 folder 只用于显示与校验；日志位置由 LOG_ROOT 决定。 */
+function resolveFolder(folder) {
   const text = String(folder ?? '').trim()
   if (!text) throw new Error('文件夹路径不能为空')
   const safe = fsService.resolveSafe(text)
@@ -47,12 +75,12 @@ function resolveRoot(folder) {
   return safe.path
 }
 
-function undoDir(root) {
-  return path.join(root, META_DIR)
+function undoDir() {
+  return requireRoot()
 }
 
-function undoPath(root) {
-  return path.join(undoDir(root), UNDO_FILE)
+function undoPath() {
+  return path.join(undoDir(), UNDO_FILE)
 }
 
 /** 解析一条记录里的绝对路径，并确认它仍在允许浏览的根目录内。 */
@@ -78,8 +106,8 @@ function isKnownKind(kind) {
  * 一行坏掉只丢那一行：手工编辑或半截写入不该让整份撤销历史消失，否则用户会
  * 在"明明做过操作却没有可撤销项"里困惑。
  */
-function readEntries(root) {
-  const file = undoPath(root)
+function readEntries() {
+  const file = undoPath()
   if (!fs.existsSync(file)) return []
   let text
   try {
@@ -109,9 +137,9 @@ function readEntries(root) {
 }
 
 /** 整份重写：先写临时文件再改名，避免半截 JSONL 成为下一轮读取的输入。 */
-function writeEntries(root, entries) {
-  fs.mkdirSync(undoDir(root), { recursive: true })
-  const file = undoPath(root)
+function writeEntries(entries) {
+  fs.mkdirSync(undoDir(), { recursive: true })
+  const file = undoPath()
   const temporary = `${file}.tmp`
   const body = entries.map((entry) => JSON.stringify(entry)).join('\n')
   fs.writeFileSync(temporary, body ? `${body}\n` : '', 'utf8')
@@ -126,9 +154,11 @@ function writeEntries(root, entries) {
  * @returns {{ ok: boolean, entry?: object, error?: string }}
  */
 function record(folder, entry) {
-  let root
+  // 保留 (folder, entry) 的调用形状：folder 现在只写进记录里用于显示，
+  // 日志位置由全局 LOG_ROOT 决定。
+  let safeFolder
   try {
-    root = resolveRoot(folder)
+    safeFolder = resolveFolder(folder)
   } catch (error) {
     return { ok: false, error: error.message }
   }
@@ -147,12 +177,13 @@ function record(folder, entry) {
     before: entry.before && typeof entry.before === 'object' ? entry.before : {},
     after: entry.after && typeof entry.after === 'object' ? entry.after : {},
     undone: false,
+    folder: safeFolder,
   }
 
   try {
-    fs.mkdirSync(undoDir(root), { recursive: true })
-    fs.appendFileSync(undoPath(root), `${JSON.stringify(record)}\n`, 'utf8')
-    rotate(root)
+    fs.mkdirSync(undoDir(), { recursive: true })
+    fs.appendFileSync(undoPath(), `${JSON.stringify(record)}\n`, 'utf8')
+    rotate()
     return { ok: true, entry: record }
   } catch (error) {
     // 撤销记录写不进去，不能反过来把已经成功的文件操作判成失败。
@@ -161,10 +192,10 @@ function record(folder, entry) {
 }
 
 /** 超过上限时丢弃最旧的记录。只有这一步会重写整份文件。 */
-function rotate(root) {
-  const entries = readEntries(root)
+function rotate() {
+  const entries = readEntries()
   if (entries.length <= MAX_ENTRIES) return
-  writeEntries(root, entries.slice(-MAX_ENTRIES))
+  writeEntries(entries.slice(-MAX_ENTRIES))
 }
 
 /**
@@ -178,14 +209,13 @@ function rotate(root) {
  * @returns {object[]}
  */
 function list(folder, limit = 100) {
-  let root
+  // folder 参数保留但不再用于定位日志：历史是全局的，切目录也看得到。
+  const max = Math.max(1, Math.min(MAX_ENTRIES, Number.isFinite(limit) ? Math.trunc(limit) : 100))
   try {
-    root = resolveRoot(folder)
+    return readEntries().slice(-max).reverse()
   } catch {
     return []
   }
-  const max = Math.max(1, Math.min(MAX_ENTRIES, Number.isFinite(limit) ? Math.trunc(limit) : 100))
-  return readEntries(root).slice(-max).reverse()
 }
 
 function undoName(filePath) {
@@ -265,13 +295,12 @@ function performUndo(entry) {
  * @returns {{ ok: boolean, kind: string | null, message: string }}
  */
 function undo(folder, id) {
-  let root
+  let entries
   try {
-    root = resolveRoot(folder)
+    entries = readEntries()
   } catch (error) {
     return { ok: false, kind: null, message: error.message }
   }
-  const entries = readEntries(root)
   const index = entries.findIndex((item) => item.id === id)
   if (index < 0) {
     return { ok: false, kind: null, message: '没有找到这条操作记录（可能已被轮转丢弃）' }
@@ -296,7 +325,7 @@ function undo(folder, id) {
   entry.undone = true
   entry.undoneAt = new Date().toISOString()
   try {
-    writeEntries(root, entries)
+    writeEntries(entries)
   } catch (error) {
     // 文件已经还原了。这里失败只影响"防重复"标记，如实在结果里说明。
     return {
@@ -308,4 +337,4 @@ function undo(folder, id) {
   return { ok: true, kind: entry.kind, message: outcome.message }
 }
 
-module.exports = { record, list, undo, MAX_ENTRIES }
+module.exports = { configure, record, list, undo, MAX_ENTRIES }
