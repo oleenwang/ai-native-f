@@ -25,6 +25,32 @@ if (!token) {
 const gitExe = process.env.WEAVE_GIT ?? path.join(REPO_ROOT, '.tools', 'mingit', 'cmd', 'git.exe')
 const API = 'https://api.github.com'
 
+
+/**
+ * 把 `git diff --name-status -z` 的输出转成 "STATUS\tpath" 行。
+ *
+ * -z 的格式是字段之间用 NUL 分隔：`M\0path\0`，重命名是 `R100\0from\0to\0`。
+ * 不用 -z 的话中文路径会被转义成 C 风格八进制串，后面按路径读文件必然失败。
+ */
+function parseNameStatusZ(raw) {
+  const fields = raw.split('\0')
+  const lines = []
+  for (let index = 0; index < fields.length; index += 1) {
+    const status = fields[index]
+    if (!status) continue
+    if (status.startsWith('R') || status.startsWith('C')) {
+      const from = fields[index + 1]
+      const to = fields[index + 2]
+      index += 2
+      if (from && to) lines.push(`${status}\t${from}\t${to}`)
+      continue
+    }
+    const filePath = fields[index + 1]
+    index += 1
+    if (filePath) lines.push(`${status}\t${filePath}`)
+  }
+  return lines
+}
 function git(args, options = {}) {
   return execFileSync(gitExe, args, { cwd: REPO_ROOT, encoding: 'utf8', ...options }).trim()
 }
@@ -106,6 +132,9 @@ async function main() {
   // absent here, so fall back to uploading the whole tracked file set. GitHub
   // dedups identical blobs by SHA, so the full path is safe and idempotent —
   // it just costs one request per file.
+  //
+  // 所有 git 调用都带 -z：不带的话非 ASCII 路径会被转义成
+  // "weave/\345\220\257\345\212\250.cmd"，拿它去读文件读不到，文件就被静默跳过。
   const range = baseSha ? `${baseSha}..${headSha}` : headSha
   let nameStatus = []
   let baseKnownLocally = false
@@ -113,19 +142,16 @@ async function main() {
     try {
       git(['cat-file', '-e', `${baseSha}^{commit}`])
       baseKnownLocally = true
-      nameStatus = git(['diff', '--name-status', range]).split('\n').filter(Boolean)
+      nameStatus = parseNameStatusZ(git(['diff', '--name-status', '-z', range]))
     } catch {
       baseKnownLocally = false
     }
   } else {
-    nameStatus = git(['diff', '--name-status', '--root', headSha]).split('\n').filter(Boolean)
+    nameStatus = parseNameStatusZ(git(['diff', '--name-status', '-z', '--root', headSha]))
   }
 
   let fullUpload = !baseKnownLocally && Boolean(baseSha)
   if (fullUpload) {
-    // `git ls-files` 默认对非 ASCII 路径做 C 风格转义（core.quotepath），
-    // 返回的是 "weave/\345\220\257\345\212\250.cmd" 这种字符串，拿它去读文件
-    // 必然读不到 —— 中文名的文件就会被静默漏掉。-z 用 NUL 分隔且永不转义。
     const tracked = git(['ls-files', '-z']).split('\0').filter(Boolean)
     console.log(`远端基线不在本地，改为整树上传 ${tracked.length} 个文件`)
     nameStatus = tracked.map((filePath) => `M\t${filePath}`)
