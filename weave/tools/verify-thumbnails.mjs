@@ -513,9 +513,35 @@ async function main() {
     // --- content view ---
     await page.locator('[data-view-mode="content"]').first().click()
     await page.waitForTimeout(300)
+    // Summaries are read lazily (IntersectionObserver), so a row below the fold
+    // legitimately has no summary yet. The gallery holds six entries and the
+    // image row is last, so scroll it into view first — the old assertion never
+    // did, and only passed because the pane happened to be tall enough.
+    await page
+      .locator('.pane__body [role="option"]', { has: page.locator('[data-file-path$="photo.png"]') })
+      .first()
+      .scrollIntoViewIfNeeded()
+      .catch(async () => {
+        await page.evaluate(() => {
+          const row = [...document.querySelectorAll('.pane__body [role="option"]')].find((r) =>
+            /photo\.png$/.test(r.getAttribute('data-file-path') ?? ''),
+          )
+          row?.scrollIntoView({ block: 'center' })
+        })
+      })
     const realRows = await until(
-      async () => page.locator('.pane__body [data-summary="real"]').count(),
-      (count) => count >= 1,
+      async () =>
+        page.evaluate(() => {
+          const wanted = [/notes\.md$/, /photo\.png$/]
+          let ready = 0
+          for (const row of document.querySelectorAll('.pane__body [role="option"]')) {
+            const filePath = row.getAttribute('data-file-path') ?? ''
+            if (!wanted.some((re) => re.test(filePath))) continue
+            if (row.getAttribute('data-summary') === 'real') ready += 1
+          }
+          return ready
+        }),
+      (count) => count >= 2,
       15000,
     )
     const contentState = await page.evaluate(() => {

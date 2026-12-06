@@ -78,6 +78,12 @@ contextBridge.exposeInMainWorld('weave', {
    * 本地摄入：把一个文件夹扫进自带的知识库（事件日志 + 投影），并开关轮询。
    * 轮询刻意不用 fs.watch：网络盘与 OneDrive 的 watcher 会漏事件或静默失效。
    */
+  index: {
+    build: (path) => ipcRenderer.invoke('weave:index:build', { path }),
+    status: (path) => ipcRenderer.invoke('weave:index:status', { path }),
+    search: (path, query, limit) => ipcRenderer.invoke('weave:index:search', { path, query, limit }),
+  },
+
   ingest: {
     scan: (request) => ipcRenderer.invoke('weave:ingest:scan', request),
     watch: (request) => ipcRenderer.invoke('weave:ingest:watch', request),

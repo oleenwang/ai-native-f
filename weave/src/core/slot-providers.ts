@@ -882,15 +882,28 @@ export function IndexBuildContribution(props: SlotProps) {
     setBusy(true)
     setMessage(null)
     try {
+      // Scan first (event log + projection), then build the inverted index.
+      // Two artifacts on purpose: the scan is what makes the folder's knowledge
+      // complete, the index is what makes it searchable. Doing only the first
+      // left the status bar honestly reporting "未建索引".
       const result = await scanFolderIntoKnowledge(folder)
-      if (result.ok) {
-        const scanned = Number(result.scanned) || 0
-        const events = Number(result.events) || 0
-        setMessage(`${text(locale, 'build.done')} ${scanned} 个文件 / ${events} 条事件`)
-        markKnowledgeChanged()
-      } else {
+      if (!result.ok) {
         setMessage(result.error ?? '扫描失败')
+        return
       }
+      const scanned = Number(result.scanned) || 0
+      const events = Number(result.events) || 0
+
+      const indexResult = await (window.weave?.index?.build?.(folder) ?? Promise.resolve(null))
+      if (indexResult?.ok) {
+        const docs = Number(indexResult.docCount) || 0
+        const terms = Number(indexResult.termCount) || 0
+        setMessage(`${text(locale, 'build.done')} ${scanned} 个文件 / ${events} 条事件 · 索引 ${docs} 篇 / ${terms} term`)
+      } else {
+        // Index failure must not look like success: say what happened.
+        setMessage(`${text(locale, 'build.done')} ${scanned} 个文件 / ${events} 条事件；索引未建成：${indexResult?.error ?? '未知原因'}`)
+      }
+      markKnowledgeChanged()
     } catch (error) {
       setMessage(String((error as Error)?.message ?? error))
     } finally {

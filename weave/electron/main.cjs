@@ -22,6 +22,7 @@ const mcpBridge = require('./mcp-bridge.cjs')
 const pluginHost = require('./plugin-host.cjs')
 const searchService = require('./search-service.cjs')
 const ingest = require('./ingest.cjs')
+const indexService = require('./index-service.cjs')
 const compareService = require('./compare.cjs')
 const thumbnailService = require('./thumbnail.cjs')
 const previewExtra = require('./preview-extra.cjs')
@@ -371,6 +372,46 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle('weave:ingest:watchState', (_e, request) => ingest.watchStatus(request?.path))
+
+  /* Inverted index.
+   *
+   * The scan above writes the event log and the projection; the index is a
+   * separate artifact (.folder/index.json) and only the MCP tools could build
+   * it until now. The toolbar's "建索引" button needs the same path, otherwise
+   * it writes events and the status bar honestly keeps saying "未建索引". */
+  ipcMain.handle('weave:index:build', (_e, request) => {
+    const safe = fsService.resolveSafe(request?.path)
+    if (!safe.ok) return { ok: false, error: safe.reason }
+    try {
+      const result = indexService.buildIndex(safe.path)
+      return { ok: true, ...result }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  })
+  ipcMain.handle('weave:index:status', (_e, request) => {
+    const safe = fsService.resolveSafe(request?.path)
+    if (!safe.ok) return { ok: false, error: safe.reason }
+    try {
+      return { ok: true, ...indexService.indexStatus(safe.path) }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  })
+  ipcMain.handle('weave:index:search', (_e, request) => {
+    const safe = fsService.resolveSafe(request?.path)
+    if (!safe.ok) return { ok: false, error: safe.reason }
+    try {
+      return {
+        ok: true,
+        results: indexService.searchIndex(safe.path, String(request?.query ?? ''), {
+          limit: request?.limit,
+        }),
+      }
+    } catch (error) {
+      return { ok: false, error: error.message }
+    }
+  })
 
   // Browser driver: the renderer maps panes to their guest webContents, and the
   // main process drives those guests. Same page the user sees, no second browser.

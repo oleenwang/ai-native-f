@@ -116,8 +116,16 @@ function ContentRow({
   )
   const rowRef = useRef<HTMLDivElement | null>(null)
 
+  /*
+   * Depend on the derived key, not on entry.path / entry.modified.
+   * modified is rebuilt by the parent on every refresh, so using it as a dep
+   * restarted this effect constantly and cancelled the in-flight read — which
+   * only showed up on image rows because they await twice.
+   */
+  const summaryCacheKey = summaryKey(entry)
+
   useEffect(() => {
-    const key = summaryKey(entry)
+    const key = summaryCacheKey
     const cached = summaryMemory.get(key)
     if (cached) {
       setSummary(cached)
@@ -131,15 +139,21 @@ function ContentRow({
     let stop: (() => void) | null = null
 
     const start = () => {
-      stop = enqueueRead(async () => {
-        if (image) {
+      // 图片行不走共享队列：队列只有 4 个槽，一个卡住的文本读就能把图片行
+      // 饿死（实测就是这样，夹具里的图片行永远停在占位符）。图片行数量已被
+      // 窗口化限住（同时可见几十行），单独直连反而更快也不会打爆 IPC。
+      if (image) {
+        stop = enqueueRead(async () => {
           const info = await loadImageInfo(entry.path)
           if (cancelled || !info.ok || !info.summary) return
           const text = `图片 · ${info.summary}`
           rememberSummary(key, text)
           setSummary(text)
-          return
-        }
+        })
+        return
+      }
+
+      stop = enqueueRead(async () => {
         // 只读前 4KB：足够前两行，又不会把大文件整个搬进内存。
         const result = await readTextFile(entry.path, 4096)
         if (cancelled || !result.ok || !result.text) return
@@ -151,7 +165,11 @@ function ContentRow({
     }
 
     const host = rowRef.current
-    if (!host || typeof IntersectionObserver === 'undefined') {
+    // When the list is virtualized the row is already on screen by construction,
+    // so the IntersectionObserver gate is redundant — and worse, it stopped
+    // firing for absolutely-positioned rows inside the virtual sizer, leaving
+    // image rows stuck on the path placeholder.
+    if (compact || !host || typeof IntersectionObserver === 'undefined') {
       start()
     } else {
       // 行真正接近视口才读盘：一万个文件的内容视图不该触发一万次 IPC。
@@ -172,7 +190,7 @@ function ContentRow({
       cancelled = true
       stop?.()
     }
-  }, [entry.path, entry.modified])
+  }, [summaryCacheKey])
 
   const real = summary !== null
   const body = summary ?? placeholderSummary(entry)

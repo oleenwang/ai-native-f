@@ -883,11 +883,15 @@ async function main() {
       return { state: el?.getAttribute('data-index-state') ?? null }
     })
     const plainIndexFile = fs.existsSync(path.join(fixtures.plain, '.folder', 'index.json'))
+    // 按钮以前只做扫描（事件 + 投影），点完状态栏仍如实说"未建索引"。
+    // 现在它也建倒排索引，所以断言翻转：点完必须有真实的 .folder/index.json，
+    // 且状态变成 built。
     check(
-      '扫描不会伪造索引：没有 weave_index_build 就不会凭空出现 .folder/index.json，状态仍是未建索引',
-      plainIndexFile === false && stillMissing.state === 'missing',
+      '「建索引」真的产出 .folder/index.json，状态随之变成已建索引',
+      plainIndexFile === true && stillMissing.state === 'built',
       JSON.stringify({ plainIndexFile, ...stillMissing }),
     )
+  
 
     // --- assistant.tabs -------------------------------------------------
     await goto(fixtures.known)
