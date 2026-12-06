@@ -1,4 +1,4 @@
-// Acceptance for M7: Slot UI plugins (task-32).
+// Acceptance for M7: Slot UI plugins (task-32) and the full slot wiring (task-38).
 //
 // What is being proven, in the user's words: a plugin UI must live *inside* the
 // host, not in an iframe, and it must be able to come and go without leaving
@@ -7,16 +7,25 @@
 //   1. plugin-host.cjs recognises and validates the `ui` declaration.
 //   2. `<SlotHost name="sidebar.bottom">` really renders at the bottom of the
 //      sidebar, between the group list and the staging area.
-//   3. Contributions render in registration order, receive controlled props,
+//   3. All seven slots are hosted: toolbar actions, empty-directory hint,
+//      sidebar bottom, status bar, assistant tab, settings section and the
+//      hover-card section. Each has at least one shipped contribution.
+//   4. Contributions render in registration order, receive controlled props,
 //      and a disposer removes them with no residue.
-//   4. The notes contribution inherits theme tokens: change a `--wg-*` value and
-//      its computed colour follows.
-//   5. The manifest drives it: disable the plugin and its contribution is gone.
-//   6. Unknown built-in entries (a manifest from a newer host) are skipped, not
+//   5. A contribution inherits theme tokens: change a `--wg-*` value and its
+//      computed colour follows.
+//   6. The manifest drives it: disable the plugin and its contribution is gone.
+//   7. Unknown built-in entries (a manifest from a newer host) are skipped, not
 //      crashed on — that is the honest limit of v1: manifests can only enable
 //      contributions the host already ships, no external JS is loaded.
+//   8. The contributions read real data: the status bar, the settings section
+//      and the assistant tab are checked against a `.folder/` written by
+//      folder-core itself, and `pane.empty` only exists in an empty directory.
+//   9. The browser prototype keeps the same wiring but disables the slots that
+//      would have to write to disk.
 //
-// Runs against the real Electron window over CDP, like verify-electron.mjs.
+// Runs against the real Electron window over CDP, like verify-electron.mjs, and
+// then loads the same build in the system Chrome for the browser leg.
 
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -26,9 +35,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { removeDirWithRetry } from './test-utils.mjs'
+import { startServer } from './static-server.mjs'
 
 const require = createRequire(import.meta.url)
 const pluginHost = require('../electron/plugin-host.cjs')
+// The fixtures for the knowledge slots are written by the same core the app
+// ships, so what the UI reads is a real `.folder/`, not a hand-made JSON blob.
+const folderCore = require('../electron/folder-core.cjs')
+const indexService = require('../electron/index-service.cjs')
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const weaveRoot = path.resolve(here, '..')
@@ -208,7 +222,11 @@ function verifyPluginHost() {
 }
 
 /* --------------------------------------------------------------------------
- * 2. Source hygiene: slot components may only use var(--wg-*)
+ * 2. Source hygiene: slot UI may only use var(--wg-*) colours
+ *
+ * The contributions and the four host components that mount them all paint with
+ * theme tokens. A literal colour would survive a theme switch and look foreign,
+ * which is the failure mode the token rule exists to prevent.
  * ------------------------------------------------------------------------ */
 
 function verifySources() {
@@ -216,6 +234,10 @@ function verifySources() {
     path.join(weaveRoot, 'src', 'core', 'slots.ts'),
     path.join(weaveRoot, 'src', 'core', 'slot-providers.ts'),
     path.join(weaveRoot, 'src', 'components', 'SlotHost.tsx'),
+    path.join(weaveRoot, 'src', 'components', 'StatusBar.tsx'),
+    path.join(weaveRoot, 'src', 'components', 'SettingsDialog.tsx'),
+    path.join(weaveRoot, 'src', 'components', 'AssistantPanel.tsx'),
+    path.join(weaveRoot, 'src', 'components', 'Pane.tsx'),
   ]
   const literal = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/
   const offenders = []
@@ -226,11 +248,155 @@ function verifySources() {
       if (literal.test(line)) offenders.push(`${path.basename(file)}:${index + 1}`)
     })
   }
-  check('Slot 源码无字面色值（只用 var(--wg-*)）', offenders.length === 0, offenders.join(', ') || 'no hex/rgb/hsl')
+  check(
+    'Slot 源码与宿主组件无字面色值（只用 var(--wg-*)）',
+    offenders.length === 0,
+    offenders.join(', ') || `${files.length} files clean`,
+  )
+
+  // Static half of the wiring proof: every slot name is mounted by a host. The
+  // running-window half below proves the same thing on the real DOM.
+  const hosts = {
+    'sidebar.bottom': 'Sidebar.tsx',
+    'statusbar.right': 'StatusBar.tsx',
+    'settings.sections': 'SettingsDialog.tsx',
+    'assistant.tabs': 'AssistantPanel.tsx',
+    'pane.toolbar.actions': 'Pane.tsx',
+    'pane.empty': 'Pane.tsx',
+    'detailbar.sections': 'Pane.tsx',
+  }
+  const missing = []
+  for (const [slot, file] of Object.entries(hosts)) {
+    const source = fs.readFileSync(path.join(weaveRoot, 'src', 'components', file), 'utf8')
+    // The tag may be written across lines, so match the opening tag whitespace.
+    const mounted = new RegExp(`<SlotHost\\s+name="${slot.replace(/\./g, '\\.')}"`)
+    if (!mounted.test(source)) missing.push(`${slot}@${file}`)
+  }
+  check(
+    '7 个 slot 名在宿主组件源码里都有 <SlotHost name="…"> 接线',
+    missing.length === 0,
+    missing.join(', ') || Object.keys(hosts).join(','),
+  )
 }
 
 /* --------------------------------------------------------------------------
- * 3. The running app
+ * 3. Fixtures: a real `.folder/` per state the slots have to report
+ *
+ * Three directories, because the slots say three different things:
+ *   known  a knowledge base with events, a projection and an inverted index
+ *   plain  files but no `.folder/`: "not indexed yet"
+ *   empty  no entries at all: the only state allowed to show pane.empty
+ * ------------------------------------------------------------------------ */
+
+const PLAN_BODY = '# 计划\n\n城市夜景的拍摄计划。\n'
+
+function buildKnowledgeFixtures() {
+  const root = path.join(outDir, '.slots-fixtures')
+  removeDirWithRetry(root)
+  fs.mkdirSync(root, { recursive: true })
+
+  const empty = path.join(root, 'empty')
+  fs.mkdirSync(empty, { recursive: true })
+
+  const plain = path.join(root, 'plain')
+  fs.mkdirSync(plain, { recursive: true })
+  fs.writeFileSync(path.join(plain, 'plan.md'), PLAN_BODY, 'utf8')
+
+  const known = path.join(root, 'known')
+  fs.mkdirSync(known, { recursive: true })
+  fs.writeFileSync(path.join(known, 'plan.md'), PLAN_BODY, 'utf8')
+  fs.writeFileSync(path.join(known, 'notes.txt'), 'notes\n', 'utf8')
+
+  folderCore.initFolder(known)
+  const now = Date.now()
+  folderCore.recordEvent(known, 'file.created', {
+    path: path.join(known, 'plan.md'),
+    size: PLAN_BODY.length,
+    mtime: now,
+  })
+  folderCore.recordEvent(known, 'file.created', {
+    path: path.join(known, 'notes.txt'),
+    size: 6,
+    mtime: now,
+  })
+  folderCore.recordEvent(known, 'doc.ingested', {
+    url: 'https://example.com/plan',
+    title: '计划',
+    chunks: [{ heading: '计划', text: '城市夜景的拍摄计划。' }],
+  })
+  const projection = folderCore.rebuildProjection(known)
+  const index = indexService.buildIndex(known)
+  const status = indexService.indexStatus(known)
+
+  return { root, empty, plain, known, projection, index, status }
+}
+
+/* --------------------------------------------------------------------------
+ * 4. The same wiring in a plain browser: no Electron bridge, so the writing
+ *    slots must be visibly disabled instead of pretending.
+ * ------------------------------------------------------------------------ */
+
+const CHROMIUM_CANDIDATES = [
+  process.env.WEAVE_CHROME,
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+].filter(Boolean)
+
+async function verifyBrowserLeg() {
+  const executablePath = CHROMIUM_CANDIDATES.find((candidate) => fs.existsSync(candidate))
+  if (!executablePath) {
+    check('浏览器原型腿：找到可用的 Chromium', false, 'no Chrome/Edge installed')
+    return
+  }
+
+  const server = await startServer({ port: 0 })
+  let browser
+  try {
+    browser = await chromium.launch({ executablePath, headless: true })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 860 } })
+    const pageErrors = []
+    page.on('pageerror', (error) => pageErrors.push(String(error?.message ?? error)))
+    await page.goto(server.url, { waitUntil: 'networkidle' })
+    await page.locator('.shell-sidebar').first().waitFor({ state: 'visible', timeout: 15000 })
+
+    const state = await page.evaluate(() => {
+      const status = document.querySelector('[data-testid="slot-index-status"]')
+      const build = document.querySelector('[data-testid="slot-index-build"]')
+      return {
+        electron: Boolean(window.weave?.runtime?.isElectron),
+        hosts: [...document.querySelectorAll('[data-slot]')].map((el) => el.getAttribute('data-slot')),
+        indexState: status?.getAttribute('data-index-state') ?? null,
+        indexText: status?.textContent ?? '',
+        build: build
+          ? { disabled: build.disabled, can: build.getAttribute('data-can-scan'), title: build.title }
+          : null,
+      }
+    })
+
+    check(
+      '浏览器腿：statusbar.right 宿主仍在，并如实报「无索引」而不是假装已建',
+      state.electron === false &&
+        state.hosts.includes('statusbar.right') &&
+        state.indexState === 'browser' &&
+        state.indexText.includes('无索引'),
+      JSON.stringify(state.hosts) + ` · ${state.indexState}`,
+    )
+    check(
+      '浏览器腿：pane.toolbar.actions 的建索引按钮禁用（没有 Electron 就不给假按钮）',
+      state.build?.disabled === true && state.build?.can === 'false' && /浏览器/.test(state.build?.title ?? ''),
+      JSON.stringify(state.build),
+    )
+    check('浏览器腿：渲染层没有未捕获异常', pageErrors.length === 0, pageErrors.join(' | ').slice(0, 160))
+
+    await page.screenshot({ path: path.join(outDir, '38-slot-browser.png') })
+  } finally {
+    if (browser) await browser.close().catch(() => {})
+    await server.close().catch(() => {})
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * 5. The running app
  * ------------------------------------------------------------------------ */
 
 async function main() {
@@ -517,6 +683,338 @@ async function main() {
       JSON.stringify(errors),
     )
 
+    /* ======================================================================
+     * task-38: the other six slots are hosted in the running app
+     *
+     * Everything above proves the registry semantics through `sidebar.bottom`.
+     * This walk proves the remaining six are wired into real hosts, that each
+     * one has a shipped contribution, and — the part only a live window can
+     * show — that they react to the folder they are actually looking at.
+     * ==================================================================== */
+
+    const fixtures = buildKnowledgeFixtures()
+    console.log(`  fixtures: ${fixtures.root}`)
+
+    const runAction = (id, args = {}) =>
+      page.evaluate(([actionId, payload]) => window.__weaveRunAction(actionId, payload), [id, args])
+
+    /** Navigate the active pane, then let the listing and the slots settle. */
+    const goto = async (target) => {
+      await runAction('nav.go', { location: target })
+      await page.waitForTimeout(900)
+    }
+
+    /** Every mounted host with its contribution count and ids. */
+    const slotSnapshot = () =>
+      page.evaluate(() => {
+        const rows = {}
+        for (const el of document.querySelectorAll('[data-slot]')) {
+          rows[el.getAttribute('data-slot')] = {
+            count: Number(el.getAttribute('data-slot-count')),
+            ids: [...el.querySelectorAll('[data-slot-contribution]')].map((cell) =>
+              cell.getAttribute('data-slot-contribution'),
+            ),
+          }
+        }
+        return rows
+      })
+
+    /** Seen slots: a host only counts when it is in the DOM with a contribution. */
+    const seen = new Map()
+    const observeHost = async (slot) => {
+      const rows = await slotSnapshot()
+      const row = rows[slot]
+      const ok = Boolean(row) && row.count > 0 && row.ids.length > 0
+      if (ok) seen.set(slot, row)
+      check(`宿主 ${slot} 已接线且有真实贡献`, ok, JSON.stringify(row ?? null))
+      return row
+    }
+
+    const indexStatus = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('[data-testid="slot-index-status"]')
+        if (!el) return null
+        return {
+          state: el.getAttribute('data-index-state'),
+          text: (el.textContent ?? '').trim(),
+          title: el.getAttribute('title') ?? '',
+        }
+      })
+
+    // --- the three hosts that are always mounted ---------------------------
+    await observeHost('pane.toolbar.actions')
+    await observeHost('statusbar.right')
+    await observeHost('sidebar.bottom')
+
+    // --- statusbar.right reads the real .folder/index.json ----------------
+    await goto(fixtures.known)
+    const indexed = await until(indexStatus, (value) => value?.state === 'built', 8000)
+    check(
+      'statusbar.right 读真实的 .folder/index.json：已建索引（文档数来自索引本身）',
+      indexed?.state === 'built' &&
+        indexed.text.includes('已建索引') &&
+        indexed.title.includes(`${fixtures.status.docCount} 篇文档`) &&
+        indexed.title.includes(`${fixtures.status.termCount} 个 term`),
+      JSON.stringify(indexed),
+    )
+
+    await goto(fixtures.plain)
+    const notIndexed = await until(indexStatus, (value) => value?.state === 'missing', 8000)
+    check(
+      'statusbar.right 在没建索引的目录显示「未建索引」，不假装已建',
+      notIndexed?.state === 'missing' && notIndexed.text.includes('未建索引'),
+      JSON.stringify(notIndexed),
+    )
+
+    // --- pane.empty only exists while the directory is empty --------------
+    const emptyHostsBefore = await page.evaluate(
+      () => document.querySelectorAll('[data-slot="pane.empty"]').length,
+    )
+    await goto(fixtures.empty)
+    const emptyHint = await until(
+      () =>
+        page.evaluate(() => {
+          const hint = document.querySelector('[data-testid="slot-pane-empty-hint"]')
+          return {
+            hosts: document.querySelectorAll('[data-slot="pane.empty"]').length,
+            text: hint ? (hint.textContent ?? '').trim() : null,
+            empty: Boolean(document.querySelector('.empty')),
+          }
+        }),
+      (value) => value.hosts === 1,
+      8000,
+    )
+    check(
+      'pane.empty 只在空目录出现（非空目录时宿主不在 DOM 里）',
+      emptyHostsBefore === 0 &&
+        emptyHint.hosts === 1 &&
+        emptyHint.empty === true &&
+        (emptyHint.text ?? '').includes('这个目录是空的'),
+      JSON.stringify({ emptyHostsBefore, emptyHint }),
+    )
+    await observeHost('pane.empty')
+
+    // --- detailbar.sections lives on the (display-only) hover card --------
+    await goto(fixtures.known)
+    await page.locator('.filerow', { hasText: 'plan.md' }).first().hover()
+    const hoverSection = await until(
+      () =>
+        page.evaluate(() => {
+          const card = document.querySelector('.hovercard')
+          const hint = document.querySelector('[data-testid="slot-stash-hint"]')
+          return {
+            hosts: document.querySelectorAll('[data-slot="detailbar.sections"]').length,
+            text: hint ? (hint.textContent ?? '').trim() : null,
+            pointerEvents: card ? getComputedStyle(card).pointerEvents : null,
+          }
+        }),
+      (value) => value.hosts === 1,
+      8000,
+    )
+    check(
+      'detailbar.sections 挂在悬停预览卡底部，且卡片仍是 pointer-events: none（纯展示）',
+      hoverSection.hosts === 1 &&
+        hoverSection.pointerEvents === 'none' &&
+        (hoverSection.text ?? '').includes('加入暂存区'),
+      JSON.stringify(hoverSection),
+    )
+    await observeHost('detailbar.sections')
+
+    await page.mouse.move(4, 400)
+    const hoverSectionGone = await until(
+      () =>
+        page.evaluate(() => ({
+          hosts: document.querySelectorAll('[data-slot="detailbar.sections"]').length,
+          hints: document.querySelectorAll('[data-testid="slot-stash-hint"]').length,
+        })),
+      (value) => value.hosts === 0,
+      5000,
+    )
+    check(
+      '悬停卡收起后 detailbar.sections 宿主与贡献一并卸载，不留残余',
+      hoverSectionGone.hosts === 0 && hoverSectionGone.hints === 0,
+      JSON.stringify(hoverSectionGone),
+    )
+
+    // --- pane.toolbar.actions: the index button -------------------------
+    const buildButton = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="slot-index-build"]')
+      return el
+        ? {
+            disabled: el.disabled,
+            can: el.getAttribute('data-can-scan'),
+            text: (el.textContent ?? '').trim(),
+            title: el.title,
+          }
+        : null
+    })
+    check(
+      'pane.toolbar.actions 的「建索引」按钮在 Electron 下可点（并说明它写的是 .folder）',
+      Boolean(buildButton) &&
+        buildButton.disabled === false &&
+        buildButton.can === 'true' &&
+        buildButton.text.includes('建索引') &&
+        buildButton.title.includes('.folder'),
+      JSON.stringify(buildButton),
+    )
+
+    // Clicking it must really write the folder's own knowledge base, through
+    // the existing ingest bridge — no new IPC was added for this task.
+    await goto(fixtures.plain)
+    await page.locator('[data-testid="slot-index-build"]').first().click()
+    const buildResult = await until(
+      () =>
+        page.evaluate(() => {
+          const wrap = document.querySelector('[data-testid="slot-index-build-wrap"]')
+          return (wrap?.textContent ?? '').trim()
+        }),
+      (value) => value.includes('已写入'),
+      20000,
+    )
+    const wroteProjection = fs.existsSync(path.join(fixtures.plain, '.folder', 'projection.json'))
+    check(
+      '点「建索引」真的写入 .folder（事件日志 + 投影），结果就地反馈',
+      wroteProjection && buildResult.includes('已写入'),
+      `${buildResult} · projection=${wroteProjection}`,
+    )
+
+    const stillMissing = await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="slot-index-status"]')
+      return { state: el?.getAttribute('data-index-state') ?? null }
+    })
+    const plainIndexFile = fs.existsSync(path.join(fixtures.plain, '.folder', 'index.json'))
+    check(
+      '扫描不会伪造索引：没有 weave_index_build 就不会凭空出现 .folder/index.json，状态仍是未建索引',
+      plainIndexFile === false && stillMissing.state === 'missing',
+      JSON.stringify({ plainIndexFile, ...stillMissing }),
+    )
+
+    // --- assistant.tabs -------------------------------------------------
+    await goto(fixtures.known)
+    if ((await page.locator('.assistant').count()) === 0) await runAction('assistant.toggle')
+    await page.locator('.assistant').first().waitFor({ state: 'visible', timeout: 10000 })
+    await observeHost('assistant.tabs')
+
+    const slotTab = page.locator('[data-slot-tab]').first()
+    const slotTabCount = await slotTab.count()
+    const slotTabLabel = slotTabCount > 0 ? ((await slotTab.textContent()) ?? '').trim() : ''
+    const slotTabId = slotTabCount > 0 ? await slotTab.getAttribute('data-slot-tab') : null
+    if (slotTabCount > 0) await slotTab.click()
+    const knowledgeTab = await until(
+      () =>
+        page.evaluate(() => {
+          const area = document.querySelector('[data-testid="assistant-slot-area"]')
+          const body = document.querySelector('[data-testid="slot-knowledge-tab"]')
+          const docs = document.querySelector('[data-testid="slot-knowledge-tab-docs"]')
+          const recent = [...document.querySelectorAll('[data-testid="slot-knowledge-tab-recent"]')].map((el) =>
+            (el.textContent ?? '').trim(),
+          )
+          return {
+            visible: area ? getComputedStyle(area).display !== 'none' : false,
+            text: body ? (body.textContent ?? '').trim() : null,
+            docs: docs ? (docs.textContent ?? '').trim() : null,
+            recent,
+          }
+        }),
+      (value) => value.visible === true && value.text !== null,
+      8000,
+    )
+    check(
+      'assistant.tabs 追加「知识」页签，点开在通用 Slot 区渲染索引文档数与最近摄入',
+      slotTabLabel.includes('知识') &&
+        String(slotTabId ?? '').includes('knowledge-tab') &&
+        knowledgeTab.visible === true &&
+        (knowledgeTab.docs ?? '').includes(String(fixtures.status.docCount)) &&
+        knowledgeTab.recent.some((line) => line.includes('plan.md')),
+      JSON.stringify({ slotTabLabel, slotTabId, ...knowledgeTab }),
+    )
+
+    // --- settings.sections ---------------------------------------------
+    await runAction('app.settings')
+    await page.locator('.settings').first().waitFor({ state: 'visible', timeout: 10000 })
+    await observeHost('settings.sections')
+
+    // The contribution declares its page; any other page must not render it.
+    const onAppearance = await page.evaluate(
+      () => document.querySelectorAll('[data-testid="slot-knowledge-section"]').length,
+    )
+    await page.locator('.settings__tab', { hasText: '关于' }).first().click()
+    await page.waitForTimeout(350)
+    const knowledgeSection = await until(
+      () =>
+        page.evaluate(() => {
+          const section = document.querySelector('[data-testid="slot-knowledge-section"]')
+          const index = document.querySelector('[data-testid="slot-knowledge-index"]')
+          return {
+            text: section ? (section.textContent ?? '').trim() : null,
+            index: index ? (index.textContent ?? '').trim() : null,
+          }
+        }),
+      (value) => value.text !== null,
+      8000,
+    )
+    check(
+      'settings.sections 只在贡献声明的页签出现（其他页签渲染 null）',
+      onAppearance === 0 && knowledgeSection.text !== null,
+      `appearance=${onAppearance} · ` + JSON.stringify(knowledgeSection).slice(0, 180),
+    )
+    check(
+      'settings.sections 显示 schema 版本、事件数与索引文档数（读 folder-core 的真实状态）',
+      (knowledgeSection.text ?? '').includes(`v${fixtures.projection.schemaVersion}`) &&
+        (knowledgeSection.text ?? '').includes(`${fixtures.projection.headSeq} 条`) &&
+        (knowledgeSection.index ?? '').includes(`${fixtures.status.docCount} 篇`),
+      JSON.stringify({
+        schemaVersion: fixtures.projection.schemaVersion,
+        headSeq: fixtures.projection.headSeq,
+        indexDocCount: fixtures.status.docCount,
+        section: (knowledgeSection.text ?? '').slice(0, 200),
+      }),
+    )
+
+    await page.keyboard.press('Escape')
+    const settingsGone = await until(
+      () =>
+        page.evaluate(() => ({
+          hosts: document.querySelectorAll('[data-slot="settings.sections"]').length,
+          sections: document.querySelectorAll('[data-testid="slot-knowledge-section"]').length,
+        })),
+      (value) => value.hosts === 0,
+      5000,
+    )
+    check(
+      '关闭设置后 settings.sections 宿主与贡献一并卸载，不留残余 DOM',
+      settingsGone.hosts === 0 && settingsGone.sections === 0,
+      JSON.stringify(settingsGone),
+    )
+
+    // --- closing the assistant takes its slot host with it ---------------
+    if ((await page.locator('.assistant').count()) > 0) await runAction('assistant.toggle')
+    const assistantGone = await until(
+      () =>
+        page.evaluate(() => ({
+          hosts: document.querySelectorAll('[data-slot="assistant.tabs"]').length,
+          tabs: document.querySelectorAll('[data-testid="slot-knowledge-tab"]').length,
+          areas: document.querySelectorAll('[data-testid="assistant-slot-area"]').length,
+        })),
+      (value) => value.hosts === 0,
+      5000,
+    )
+    check(
+      '关闭助手面板后 assistant.tabs 宿主与页签内容一并卸载',
+      assistantGone.hosts === 0 && assistantGone.tabs === 0 && assistantGone.areas === 0,
+      JSON.stringify(assistantGone),
+    )
+
+    // --- all seven, in one place -----------------------------------------
+    const missingSlots = SLOT_NAMES.filter((name) => !seen.has(name))
+    check(
+      '7 个 Slot 名都在真实宿主里出现过，且每个宿主的贡献数 > 0',
+      missingSlots.length === 0,
+      `${seen.size}/7 · ` +
+        [...seen.entries()].map(([name, row]) => `${name}=${row.count}`).join(' ') +
+        (missingSlots.length ? ` · missing: ${missingSlots.join(',')}` : ''),
+    )
+
     // --- the manifest really drives it: disable, reload, enable, reload -----
     const toggleDisabled = await page.evaluate(async () => {
       const list = await window.weave.plugins.list()
@@ -577,13 +1075,26 @@ async function main() {
   } finally {
     if (browser) await browser.close().catch(() => {})
     child.kill()
-    await new Promise((resolve) => setTimeout(resolve, 1200))
-    try {
-      removeDirWithRetry(userData)
-    } catch {
-      /* a locked file is harmless: the next run clears it first */
+    // A terminated Electron keeps its profile open for a moment while the
+    // renderer and GPU processes wind down. Removing the userData directory is
+    // best-effort: a retry loop here is silent, and the next run clears it first
+    // anyway. A shared helper that shouts after its last attempt would turn a
+    // process-teardown race into scary-looking acceptance output.
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      if (!fs.existsSync(userData)) break
+      try {
+        fs.rmSync(userData, { recursive: true, force: true })
+      } catch {
+        /* still locked: wait and retry */
+      }
+      if (!fs.existsSync(userData)) break
+      await new Promise((resolve) => setTimeout(resolve, 500))
     }
   }
+
+  // The browser leg runs after the window is gone: same build, no Electron
+  // bridge, so the writing slots must report themselves as unavailable.
+  await verifyBrowserLeg()
 
   const passed = results.filter((result) => result.ok).length
   console.log(`\n${passed}/${results.length} slot checks passed`)

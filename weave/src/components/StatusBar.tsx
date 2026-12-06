@@ -1,4 +1,7 @@
 import '../styles/shell.css'
+import SlotHost from './SlotHost'
+import { useStoreSnapshot } from '../state/store'
+import { currentFolder, type WeaveSlotProps } from '../core/slot-providers'
 
 /** Health tone of a status dot. `ok` is the default, so exceptions stand out. */
 export type StatusTone = 'ok' | 'warn' | 'off'
@@ -48,6 +51,11 @@ const DEFAULT_STATUSES: StatusEntry[] = [
  * (the assistant lives in the bottom-left corner, so its door is there too),
  * middle is what the active pane holds, right is ambient health plus the
  * shortcut reminder.
+ *
+ * The one exception to "every value is a prop" is the folder handed to the
+ * `statusbar.right` slot: the slot is per-pane information, App does not pass a
+ * path here, and a contribution must not read the store, so the host reads the
+ * active pane itself and passes the path down as a controlled prop.
  */
 export default function StatusBar({
   assistantOpen = false,
@@ -58,6 +66,8 @@ export default function StatusBar({
   statuses = DEFAULT_STATUSES,
   shortcutHint = 'Ctrl+J 助手',
 }: StatusBarProps) {
+  const state = useStoreSnapshot()
+  const slotProps: WeaveSlotProps = { folder: currentFolder(state.panes, state.activePaneId) }
   // 未知条目数时整段不显示：`— 项` 在小字号下会被读成「一项」，比不显示更糟。
   const itemsText = itemCount == null ? null : `${itemCount} 项`
   const selectionText = selectedCount > 0 ? `选中 ${selectedCount} 项` : '未选中'
@@ -91,6 +101,9 @@ export default function StatusBar({
       <span className="shell-statusbar__spacer" />
 
       <div className="shell-statusbar__right">
+        {/* Slot contributions sit before the status dots: they are ambient
+            information about the folder, like the dots are about the app. */}
+        <SlotHost name="statusbar.right" slotProps={slotProps} />
         {statuses.map((entry) => {
           const dot = <span className={`shell-dot shell-dot--${entry.tone ?? 'ok'}`} aria-hidden="true" />
           if (!entry.onClick) {

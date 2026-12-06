@@ -1,9 +1,27 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { store, useStoreSnapshot } from '../state/store'
 import type { ToolCall } from '../core/types'
 import { PROVIDERS, isValidAssistantUrl, mcpConfigSnippet, providerFor } from '../core/assistant-providers'
 import { isElectron } from '../core/fs-bridge'
-import { listSlotContributions, subscribeSlots } from '../core/slots'
+import { getSlotSnapshot, listSlotContributions, subscribeSlots, type SlotContribution } from '../core/slots'
+import SlotHost from './SlotHost'
+import { currentFolder, type WeaveSlotProps } from '../core/slot-providers'
+
+/**
+ * The tab a slot contribution adds to the assistant.
+ *
+ * The registry contract is `name + id + component`, with no label field, and
+ * `slots.ts` is the frozen seam here. So a contribution that wants a tab carries
+ * its label as a static on the component, and the host reads it defensively —
+ * an unnamed contribution still gets a tab, labelled by its id.
+ */
+function slotTabLabel(contribution: SlotContribution): string {
+  const label = (contribution.component as { tabLabel?: unknown }).tabLabel
+  return typeof label === 'string' && label.trim() ? label.trim() : contribution.id
+}
+
+/** Tab id used for a slot-contributed tab, namespaced so it cannot collide. */
+const SLOT_TAB_PREFIX = 'slot:'
 
 /**
  * The assistant panel: a host, not a product.
@@ -19,7 +37,22 @@ export default function AssistantPanel({
 }) {
   const state = useStoreSnapshot()
   const mode = state.assistantMode
-  const [tab, setTab] = useState<'panel' | 'artifacts' | 'activity' | 'settings'>('panel')
+  // A slot tab is namespaced, so `string` rather than a closed union: the tab bar
+  // grows with whatever the registry contributes.
+  const [tab, setTab] = useState<string>('panel')
+
+  // The registry is the source of truth for contributed tabs, and it notifies on
+  // every install/dispose, so a plugin appearing adds its tab without a reload.
+  const slotTabs = useSyncExternalStore(
+    subscribeSlots,
+    () => getSlotSnapshot('assistant.tabs'),
+    () => getSlotSnapshot('assistant.tabs'),
+  )
+  const slotActive = tab.startsWith(SLOT_TAB_PREFIX)
+  const slotProps: WeaveSlotProps = {
+    folder: currentFolder(state.panes, state.activePaneId),
+    compact: state.assistantDock === 'float',
+  }
 
   const dockClass =
     state.assistantDock === 'left'
@@ -76,6 +109,20 @@ export default function AssistantPanel({
                       : '设置'}
             </button>
           ))}
+          {/* Slot-contributed tabs come after the built-in ones. */}
+          {slotTabs.map((contribution) => {
+            const key = `${SLOT_TAB_PREFIX}${contribution.id}`
+            return (
+              <button
+                key={key}
+                data-slot-tab={contribution.id}
+                className={`assistant__tab${tab === key ? ' assistant__tab--active' : ''}`}
+                onClick={() => setTab(key)}
+              >
+                {slotTabLabel(contribution)}
+              </button>
+            )
+          })}
         </div>
 
         <div style={{ flex: 1 }} />
@@ -118,6 +165,22 @@ export default function AssistantPanel({
       {tab === 'activity' && <ActivityTab />}
       {tab === 'plugins' && <PluginsTab />}
       {tab === 'settings' && <SettingsTab />}
+
+      {/* The slot area stays mounted while another tab is open: the host's
+          effect is what installs the built-in contributions, and the tab bar is
+          built from that same registry. Hiding it keeps the install alive. */}
+      <div
+        data-testid="assistant-slot-area"
+        style={{
+          display: slotActive ? 'flex' : 'none',
+          flex: slotActive ? 1 : undefined,
+          minHeight: 0,
+          flexDirection: 'column',
+          overflow: 'auto',
+        }}
+      >
+        <SlotHost name="assistant.tabs" slotProps={slotProps} />
+      </div>
     </section>
   )
 }

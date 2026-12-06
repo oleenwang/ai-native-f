@@ -6,7 +6,8 @@ import { registerWebview, webviewBack, webviewForward } from '../core/webview-br
 import FileList from './FileList'
 import { basename, pathSegments, urlSegments, toUrl } from '../core/location'
 import FilePreview from './FilePreview'
-import { LocationBar } from './LocationBar'
+import { LocationBar as LocationBarRow } from './LocationBar'
+import SlotHost from './SlotHost'
 import type { FileEntry, PaneState } from '../core/types'
 import type { Tag } from '../state/tags'
 
@@ -275,7 +276,14 @@ export function FilePane({ pane }: { pane: PaneState }) {
             无法读取：{loadError}
           </div>
         )}
-        {!loading && !loadError && entries.length === 0 && <div className="empty">（空目录）</div>}
+        {!loading && !loadError && entries.length === 0 && (
+          <div className="empty" style={{ flexDirection: 'column', gap: 6 }}>
+            <div>（空目录）</div>
+            {/* A slot host is only mounted while the directory really is empty,
+                so an empty directory is the only state that shows a hint. */}
+            <SlotHost name="pane.empty" slotProps={{ paneId: pane.id, folder: path }} />
+          </div>
+        )}
         {mocked && !loading && (
           <div className="pane__notice">原型数据（浏览器模式）</div>
         )}
@@ -407,6 +415,9 @@ export function FilePane({ pane }: { pane: PaneState }) {
         >
           <div className="hovercard__title">{hover.name}</div>
           <FilePreview name={hover.name} path={hover.path} compact onOpenWeb={(url) => store.openWeb(url)} />
+          {/* The card is pointer-events: none, so a detailbar contribution here
+              is display-only by construction. */}
+          <SlotHost name="detailbar.sections" slotProps={{ paneId: pane.id, folder: path }} />
         </div>
       )}
     </div>
@@ -566,9 +577,37 @@ export function WebPane({ pane }: { pane: PaneState }) {
 }
 
 /**
+ * The pane's toolbar row, plus the slot actions that belong to it.
+ *
+ * `LocationBar.tsx` renders the row itself and is outside this change, so the
+ * actions host is mounted as the row's next sibling rather than inside it: the
+ * fragment keeps `.location` a direct child of `.pane`, which is what the row's
+ * flex sizing and the location-bar checks depend on. Web panes get the plain
+ * row — the actions here are folder actions (indexing), so a web pane has none.
+ *
  * The address bar and its search pipeline are large enough to own a file;
- * re-exported here so the pane grid keeps importing everything pane-shaped
+ * re-exported from here so the pane grid keeps importing everything pane-shaped
  * from one module.
  */
-export { LocationBar }
+export function LocationBar({ pane }: { pane: PaneState }) {
+  if (pane.kind !== 'files') return <LocationBarRow pane={pane} />
+  return (
+    <>
+      <LocationBarRow pane={pane} />
+      <SlotHost
+        name="pane.toolbar.actions"
+        slotProps={{ paneId: pane.id, folder: pane.files?.path }}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          padding: '2px 8px 5px',
+          background: 'var(--wg-bg-raised)',
+          borderBottom: '1px solid var(--wg-border)',
+        }}
+      />
+    </>
+  )
+}
+
 export { runSearch } from './LocationBar'

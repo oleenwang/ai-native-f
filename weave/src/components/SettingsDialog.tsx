@@ -3,6 +3,8 @@ import { store, useStoreSnapshot } from '../state/store'
 import { GROUPS, type PermissionGroup } from '../core/permissions'
 import { SHORTCUTS, findConflicts } from '../core/shortcuts'
 import { isElectron } from '../core/fs-bridge'
+import SlotHost from './SlotHost'
+import { currentFolder, type WeaveSlotProps } from '../core/slot-providers'
 
 /**
  * Settings.
@@ -19,6 +21,14 @@ export default function SettingsDialog() {
   const [tab, setTab] = useState<'appearance' | 'permissions' | 'shortcuts' | 'network' | 'about'>('appearance')
 
   if (!state.settingsOpen) return null
+
+  // Slot sections are hosted at the end of the page body, so a contribution is
+  // appended to whichever tab is open. The open tab travels as a controlled
+  // prop, which is how a contribution declares the one page it belongs to.
+  const slotProps: WeaveSlotProps = {
+    folder: currentFolder(state.panes, state.activePaneId),
+    tab,
+  }
 
   return (
     <div className="dialog" role="dialog" aria-modal="true" aria-label="设置" onClick={() => store.setSettingsOpen(false)}>
@@ -58,6 +68,8 @@ export default function SettingsDialog() {
           {tab === 'shortcuts' && <ShortcutsTab />}
           {tab === 'network' && <NetworkTab />}
           {tab === 'about' && <AboutTab />}
+          {/* Contributions end every page; each one picks its own page from `tab`. */}
+          <SlotHost name="settings.sections" slotProps={slotProps} />
         </div>
       </div>
     </div>
