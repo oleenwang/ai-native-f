@@ -70,12 +70,22 @@ export default function NavTree() {
   const groups = useMemo<SidebarGroup[]>(() => {
     const list: SidebarGroup[] = []
 
-    // 收藏：书签，文件和网站混排
-    if (state.bookmarks.length > 0) {
+    // 收藏：书签，文件和网站混排。
+    // 分组**常驻**：只在非空时渲染的话，新装的应用里根本没有「收藏」，
+    // 用户也就无从发现"可以收藏"。
+    {
       list.push({
         id: 'bookmarks',
         title: '收藏',
         count: state.bookmarks.length,
+        addPlaceholder: '给当前位置起个名字',
+        onAdd: (label: string) => {
+          const active = store.activePane()
+          const location = active?.location
+          if (!location) return
+          store.addBookmark(label, location)
+          store.showToast(`已收藏「${label}」`)
+        },
         items: state.bookmarks.map((bookmark) =>
           bookmark.location.kind === 'web'
             ? {
@@ -136,12 +146,18 @@ export default function NavTree() {
 
     list.push({ id: 'drives', title: '此电脑', items: driveItems })
 
-    // 工作区
-    if (state.workspaces.length > 0) {
+    // 工作区：常驻。root 取当前所有窗格的位置 —— 工作区的意思是"这几处一起干活"，
+    // 建的时候直接抓当前布局，比让用户再逐个挑一遍更接近真实意图。
+    {
       list.push({
         id: 'workspaces',
         title: '工作区',
         count: state.workspaces.length,
+        addPlaceholder: '工作区名称（用当前窗格）',
+        onAdd: (name: string) => {
+          const workspace = store.createWorkspace(name)
+          store.showToast(`已建工作区「${workspace.name}」，含 ${workspace.roots.length} 个位置`)
+        },
         items: state.workspaces.map((workspace) => ({
           id: workspace.id,
           label: workspace.name,
@@ -157,16 +173,15 @@ export default function NavTree() {
       })
     }
 
-    // 标签：用户定义的标签，计数来自文件映射；点击按标签过滤当前窗格
-    if (state.tags.length > 0) {
+    // 标签：常驻。原来用 window.prompt 取名 —— Electron 里没有 prompt，
+    // 点了 + 毫无反应，用户以为功能不存在。现在由侧栏的内联输入框接管。
+    {
       list.push({
         id: 'tags',
         title: '标签',
         count: state.tags.length,
-        onAdd: () => {
-          const typed = window.prompt('新标签名称', '')
-          const name = typed?.trim()
-          if (!name) return
+        addPlaceholder: '新标签名称',
+        onAdd: (name: string) => {
           store.addTag(name)
           store.showToast(`已新建标签「${name}」`)
         },

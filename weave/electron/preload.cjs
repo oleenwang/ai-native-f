@@ -131,7 +131,30 @@ contextBridge.exposeInMainWorld('weave', {
     check: (url) => ipcRenderer.invoke('weave:policy:check', url),
   },
 
+  /**
+   * 撤销与活动审计。
+   *
+   * undo 是不可逆记录的读写通道：记录里有绝对路径，所以主进程还会再过一遍
+   * allowlist；audit 只读，给活动面板展示"AI 到底做了什么"。
+   */
+  undo: {
+    record: (folder, entry) => ipcRenderer.invoke('weave:undo:record', folder, entry),
+    list: (folder, limit) => ipcRenderer.invoke('weave:undo:list', folder, limit),
+    undo: (folder, id) => ipcRenderer.invoke('weave:undo:undo', folder, id),
+  },
+
+  audit: {
+    recent: (limit) => ipcRenderer.invoke('weave:audit:recent', limit),
+  },
+
   /** MCP activity and the snippet any client needs to connect. */
+  /** AI 客户端检测与一键接入。 */
+  ai: {
+    detect: () => ipcRenderer.invoke('weave:ai:detect'),
+    connect: (clientId) => ipcRenderer.invoke('weave:ai:connect', clientId),
+    disconnect: (clientId) => ipcRenderer.invoke('weave:ai:disconnect', clientId),
+  },
+
   mcp: {
     activity: () => ipcRenderer.invoke('weave:mcp:activity'),
     config: () => ipcRenderer.invoke('weave:mcp:config'),

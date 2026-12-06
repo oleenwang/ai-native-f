@@ -23,6 +23,9 @@ const pluginHost = require('./plugin-host.cjs')
 const searchService = require('./search-service.cjs')
 const ingest = require('./ingest.cjs')
 const indexService = require('./index-service.cjs')
+const aiClients = require('./ai-clients.cjs')
+const auditLog = require('./audit-log.cjs')
+const undoLog = require('./undo-log.cjs')
 const compareService = require('./compare.cjs')
 const thumbnailService = require('./thumbnail.cjs')
 const previewExtra = require('./preview-extra.cjs')
@@ -224,6 +227,46 @@ app.whenReady().then(() => {
         `window.__weaveReveal ? window.__weaveReveal(${JSON.stringify(target)}, ${select ? 'true' : 'false'}) : null`,
       )
     },
+  })
+
+  /* AI 客户端接入：检测 + 一键写配置。
+   *
+   * 写的是别的应用的配置文件，所以只做**追加/删除我们那一条**，不动其它内容；
+   * 失败一律返回结构化错误，不抛。 */
+  ipcMain.handle('weave:ai:detect', () => aiClients.detectClients())
+  ipcMain.handle('weave:ai:connect', (_e, clientId) =>
+    aiClients.connectClient(String(clientId ?? ''), app.getPath('userData')),
+  )
+  ipcMain.handle('weave:ai:disconnect', (_e, clientId) =>
+    aiClients.disconnectClient(String(clientId ?? '')),
+  )
+
+  /* 撤销（可逆操作记录）与 AI 审计。
+   *
+   * undo.log 落在各文件夹自己的 .folder/ 下，所以每个入口都要先过 fs-service 的
+   * allowlist：能浏览到哪里，才允许在哪里记录/撤销。记录的写入与撤销语义全在
+   * undo-log.cjs（纯 Node，可脱离桌面壳单测），主进程只做路径校验与转发。
+   *
+   * 审计是只读的：谁在何时对哪个目标做了什么、结果如何。看不到的审计等于没有
+   * 审计，所以把 audit-log.cjs 的读取也放出来给渲染层。 */
+  ipcMain.handle('weave:undo:record', (_e, folder, entry) => {
+    const safe = fsService.resolveSafe(folder)
+    if (!safe.ok) return { ok: false, error: safe.reason }
+    return undoLog.record(safe.path, entry)
+  })
+  ipcMain.handle('weave:undo:list', (_e, folder, limit) => {
+    const safe = fsService.resolveSafe(folder)
+    if (!safe.ok) return { ok: false, error: safe.reason, entries: [] }
+    return { ok: true, folder: safe.path, entries: undoLog.list(safe.path, limit) }
+  })
+  ipcMain.handle('weave:undo:undo', (_e, folder, id) => {
+    const safe = fsService.resolveSafe(folder)
+    if (!safe.ok) return { ok: false, kind: null, message: safe.reason }
+    return undoLog.undo(safe.path, String(id ?? ''))
+  })
+  ipcMain.handle('weave:audit:recent', (_e, limit) => {
+    const max = Number.isFinite(limit) ? Math.max(1, Math.min(200, Math.trunc(limit))) : 50
+    return { ok: true, entries: auditLog.recent(max) }
   })
 
   ipcMain.handle('weave:mcp:activity', () => mcpActivity)

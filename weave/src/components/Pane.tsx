@@ -362,14 +362,19 @@ export function FilePane({ pane }: { pane: PaneState }) {
                 if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current)
                 const name = entry.name
                 const entryPath = entry.path
+                /* 预览卡锚定在「行」上，不跟着鼠标。
+                 *
+                 * 原来 onMouseMove 每帧重算 clientX/clientY，卡片就追着指针跑，
+                 * 想读内容时它一直在动 —— 预览卡是给人读的，动就是错。
+                 * 现在只在进入时按行的位置算一次，之后指针在行内移动不改变它。 */
+                const rect = event.currentTarget.getBoundingClientRect()
+                const CARD_W = 340
+                const CARD_H = 240
+                const x = Math.max(8, Math.min(rect.left + 28, window.innerWidth - CARD_W - 8))
+                const y = Math.max(8, Math.min(rect.top - 8, window.innerHeight - CARD_H - 8))
                 hoverTimer.current = window.setTimeout(() => {
-                  setHover({ name, path: entryPath, x: event.clientX + 16, y: event.clientY + 12 })
+                  setHover({ name, path: entryPath, x, y })
                 }, 550)
-              }}
-              onMouseMove={(event) => {
-                if (hover) {
-                  setHover({ name: hover.name, path: hover.path, x: event.clientX + 16, y: event.clientY + 12 })
-                }
               }}
               onMouseLeave={clearHover}
               title={entry.path}
@@ -590,23 +595,49 @@ export function WebPane({ pane }: { pane: PaneState }) {
  * from one module.
  */
 export function LocationBar({ pane }: { pane: PaneState }) {
-  if (pane.kind !== 'files') return <LocationBarRow pane={pane} />
+  /* 顶部只有一行。
+   *
+   * 原来是三层：标签栏 → pane 头部（名字/切换/分栏/关闭）→ 地址栏 →（文件窗格
+   * 还有第四层：建索引按钮）。太占高度，而且这些控件本来就在回答同一个问题
+   * ——「我在哪、我能干什么」。所以压成一行：地址栏吃掉剩余宽度，动作在右端。
+   *
+   * 动作按钮用图标不写文字：一行里塞不下文字，而它们都有 title 与 aria-label。
+   */
   return (
-    <>
+    <div className="pane__topbar">
       <LocationBarRow pane={pane} />
-      <SlotHost
-        name="pane.toolbar.actions"
-        slotProps={{ paneId: pane.id, folder: pane.files?.path }}
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'flex-end',
-          padding: '2px 8px 5px',
-          background: 'var(--wg-bg-raised)',
-          borderBottom: '1px solid var(--wg-border)',
-        }}
-      />
-    </>
+      {pane.kind === 'files' && (
+        <SlotHost
+          name="pane.toolbar.actions"
+          slotProps={{ paneId: pane.id, folder: pane.files?.path }}
+          style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}
+        />
+      )}
+      <div className="pane__actions">
+        {/* 文件夹/网站切换已经在地址栏那一侧（LocationBar 自带的按钮），
+            这里不再重复放一个 —— 一行里两个一样的地球图标是纯噪音。 */}
+        <button
+          className="iconbtn"
+          title="分栏"
+          aria-label="分栏"
+          onClick={() => {
+            store.setActivePane(pane.id)
+            store.splitPane()
+          }}
+        >
+          ⫽
+        </button>
+        <button
+          className="iconbtn"
+          title="关闭窗格"
+          aria-label="关闭窗格"
+          disabled={store.getSnapshot().panes.length <= 1}
+          onClick={() => store.closePane(pane.id)}
+        >
+          ✕
+        </button>
+      </div>
+    </div>
   )
 }
 

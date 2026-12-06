@@ -14,11 +14,20 @@ import CommandPalette from './components/CommandPalette'
 import SettingsDialog from './components/SettingsDialog'
 import RenameDialog from './components/RenameDialog'
 import ComparePanel, { openCompare } from './components/ComparePanel'
+import ActivityPanel from './components/ActivityPanel'
 import ContextMenu from './components/ContextMenu'
 import ConfirmDialog from './components/ConfirmDialog'
 import { MockAssistantProvider } from './mock/assistant'
 import { listDirectory, MOCK_ROOT } from './mock/fs'
-import { defaultRoot, isElectron, createFolder, moveEntries, trashEntries, undoLast } from './core/fs-bridge'
+import {
+  defaultRoot,
+  isElectron,
+  createFolder,
+  moveEntries,
+  renameEntry,
+  trashEntries,
+  recordUndoEntry,
+} from './core/fs-bridge'
 import { webviewReload } from './core/webview-bridge'
 
 const assistant = new MockAssistantProvider()
@@ -219,26 +228,64 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
       const dir = pane.files?.path ?? MOCK_ROOT
       const name = window.prompt('新建文件夹名称', '新建文件夹')
       if (!name) return { ok: false, message: 'user cancelled' }
-      const result = await createFolder(dir, name)
+      // 记录由动作层写：这里知道"建在哪个目录"，桥接层只知道结果。
+      const result = await createFolder(dir, name, { record: false })
       if (result.ok) {
-        store.showToast(`已新建 ${name}`)
+        if (result.path) {
+          void recordUndoEntry(dir, {
+            kind: 'newFolder',
+            reversible: true,
+            before: { parent: dir },
+            after: { path: result.path, name },
+          })
+        }
+        store.showToast(`已新建 ${name}（可在活动面板撤销）`)
         store.refresh()
       } else {
         store.showToast(result.error ?? '新建失败', 'warn')
       }
       return { ok: result.ok, message: result.error }
     }
-    case 'file.rename':
+    case 'file.rename': {
+      // 正常路径是打开批量重命名对话框，真正的改名逐项发生在 RenameDialog 里，
+      // 撤销记录由 fs-bridge 统一写（那条路不经过动作表）。
+      // 这里额外支持"直接给了目标路径与新名字"的调用（助手 / MCP），并显式记录。
+      if (typeof args.path === 'string' && typeof args.name === 'string') {
+        const result = await renameEntry(args.path, args.name, { record: false })
+        if (result.ok && result.from && result.to) {
+          void recordUndoEntry(dirOf(result.from), {
+            kind: 'rename',
+            reversible: true,
+            before: { path: result.from, name: basename(result.from) },
+            after: { path: result.to, name: basename(result.to) },
+          })
+          store.showToast(`已重命名为 ${args.name}（可在活动面板撤销）`)
+          store.refresh()
+        } else {
+          store.showToast(result.error ?? '重命名失败', 'warn')
+        }
+        return { ok: result.ok, message: result.error }
+      }
       store.setRenameDialog(true)
       return { ok: true }
+    }
     case 'file.move': {
       const pane = store.activePane()
       const from = pane.files?.path ?? ''
       const dest = window.prompt('移动到哪个目录？（输入完整路径）', from)
       if (!dest) return { ok: false, message: 'user cancelled' }
-      const result = await moveEntries(store.context().selectedPaths, dest)
+      const result = await moveEntries(store.context().selectedPaths, dest, { record: false })
       if (result.ok) {
-        store.showToast(`已移动 ${result.moved?.length ?? 0} 项`)
+        // 一个文件一条记录：撤销的粒度是"这个文件回到原位"。
+        for (const item of result.moved ?? []) {
+          void recordUndoEntry(dirOf(item.from), {
+            kind: 'move',
+            reversible: true,
+            before: { from: item.from },
+            after: { to: item.to },
+          })
+        }
+        store.showToast(`已移动 ${result.moved?.length ?? 0} 项（可在活动面板撤销）`)
         store.refresh()
       } else {
         store.showToast(result.error ?? '移动失败', 'warn')
@@ -251,9 +298,19 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
         store.showToast('先选中要删除的项', 'warn')
         return { ok: false, message: 'no selection' }
       }
-      const result = await trashEntries(targets)
+      const result = await trashEntries(targets, { record: false })
       if (result.ok) {
-        store.showToast(result.message ?? '已移到回收站')
+        // 删除记一条 reversible:false 的记录：回收站由系统持有，进程内还原不了。
+        // 记下来是为了让用户知道"这件事发生过、去哪找回"，不是假装能撤销。
+        if (result.trashed?.length) {
+          void recordUndoEntry(dirOf(result.trashed[0]), {
+            kind: 'delete',
+            reversible: false,
+            before: { paths: result.trashed },
+            after: { trashed: true },
+          })
+        }
+        store.showToast(`${result.message ?? '已移到回收站'}（不可撤销，去回收站还原）`)
         store.refresh()
       } else {
         store.showToast(result.error ?? '删除失败', 'warn')
@@ -261,15 +318,14 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
       return { ok: result.ok, message: result.error }
     }
     case 'edit.undo': {
-      const result = await undoLast()
-      if (result.ok) {
-        store.showToast(`已撤销：${result.label ?? '上一步操作'}`)
-        store.refresh()
-      } else {
-        store.showToast(result.error ?? '没有可撤销的操作', 'warn')
-      }
-      return { ok: result.ok, message: result.error }
+      // 撤销最近一条可逆记录（读当前文件夹的 .folder/undo.log）。
+      // 没有可撤销项时 store 会 toast 说明，不再假装撤了什么。
+      const result = await store.undoLatest()
+      return { ok: result.ok, message: result.message }
     }
+    case 'app.activity':
+      store.setActivityOpen(true)
+      return { ok: true }
     case 'assistant.toggle':
       store.toggleAssistant()
       return { ok: true }
@@ -540,6 +596,13 @@ export default function App() {
           state.panes.find((pane) => pane.id === state.activePaneId)?.files?.selected?.length ?? 0
         }
         statuses={[
+          {
+            id: 'activity',
+            label: '活动',
+            tone: 'ok',
+            title: '撤销与 AI 操作记录',
+            onClick: () => store.toggleActivity(),
+          },
           { id: 'knowledge', label: '知识库', tone: 'off' },
           { id: 'sites', label: '站点预热', tone: 'off' },
         ]}
@@ -554,6 +617,9 @@ export default function App() {
       {/* Directory comparison + text diff: a floating panel, not a pane, so the
           two compared panes stay visible underneath it. */}
       <ComparePanel />
+
+      {/* 活动：撤销 + AI 审计。浮层，不占窗格；入口在状态栏「活动」。 */}
+      {state.activityOpen && <ActivityPanel />}
 
       <ContextMenu />
 

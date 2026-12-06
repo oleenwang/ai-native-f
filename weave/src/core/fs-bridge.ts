@@ -146,6 +146,61 @@ declare global {
         }): Promise<{ allow: string[]; deny: string[]; limit: { max: number; windowMs: number } }>
         check(url: string): Promise<{ ok: boolean; host?: string; code?: string; error?: string }>
       }
+      /**
+       * 撤销：可逆操作记录。
+       *
+       * 记录落在每个文件夹自己的 `.folder/undo.log`，不是全局一张表：撤销的语义
+       * 是"这个目录里发生过什么"，跨目录聚合只会让"撤到别的盘"这种误操作变成
+       * 可能。主进程写入前会再过一遍 allowlist。
+       */
+      undo?: {
+        record(
+          folder: string,
+          entry: UndoRecordInput,
+        ): Promise<{ ok: boolean; entry?: UndoEntry; error?: string }>
+        list(
+          folder: string,
+          limit?: number,
+        ): Promise<{ ok: boolean; folder?: string; entries: UndoEntry[]; error?: string }>
+        undo(folder: string, id: string): Promise<UndoResult>
+      }
+      /** AI 审计（只读）：谁在何时对哪个目标做了什么、结果如何。 */
+      audit?: {
+        recent(limit?: number): Promise<{ ok: boolean; entries: AuditEntry[] }>
+      }
+
+      /** AI 客户端检测与一键接入。 */
+      ai?: {
+        detect(): Promise<
+          {
+            id: string
+            name: string
+            kind: 'mcp-json' | 'dsh-bundle'
+            configPath: string
+            detected: boolean
+            connected: boolean
+            canAutoConfigure: boolean
+          }[]
+        >
+        connect(clientId: string): Promise<{
+          ok: boolean
+          clientId?: string
+          configPath?: string
+          bundleDir?: string
+          backupPath?: string
+          message?: string
+          needsRestart?: boolean
+          error?: string
+        }>
+        disconnect(clientId: string): Promise<{
+          ok: boolean
+          clientId?: string
+          message?: string
+          needsRestart?: boolean
+          error?: string
+        }>
+      }
+
       /** App version and update check. Read-only: never downloads or installs. */
       appInfo?: {
         version(): Promise<string>
@@ -206,6 +261,64 @@ export interface OpResult {
   moved?: { from: string; to: string }[]
   copied?: { from: string; to: string }[]
   trashed?: string[]
+}
+
+/* ---------------------------------------------------------------------------
+ * 撤销与审计的类型
+ *
+ * 与 electron/undo-log.cjs 的记录形状一一对应：`before` / `after` 是"还原所需
+ * 的全部信息"，不是给人看的摘要。move 记两端的绝对路径，rename 记旧名与新名，
+ * newFolder 记建在哪——撤销时不用再猜。
+ * ------------------------------------------------------------------------- */
+
+export type UndoKind = 'move' | 'rename' | 'newFolder' | 'delete'
+
+/** 写入侧：id/at/undone 由 undo-log 补齐，调用方只说"做了什么"。 */
+export interface UndoRecordInput {
+  kind: UndoKind
+  reversible?: boolean
+  before?: Record<string, unknown>
+  after?: Record<string, unknown>
+}
+
+/** 读取侧：一条操作历史。 */
+export interface UndoEntry {
+  id: string
+  at: string
+  kind: UndoKind
+  reversible: boolean
+  before: Record<string, unknown>
+  after: Record<string, unknown>
+  undone?: boolean
+  undoneAt?: string
+}
+
+/** 撤销结果。失败也是值，message 是给人看的那句话。 */
+export interface UndoResult {
+  ok: boolean
+  kind?: string | null
+  message: string
+}
+
+/** 审计记录（audit-log.cjs 的形状，只读）。 */
+export interface AuditEntry {
+  at: string | null
+  action: string
+  target?: string
+  outcome?: 'ok' | 'denied' | 'failed'
+  detail?: string
+  meta?: Record<string, unknown>
+  pid?: number
+  raw?: string
+}
+
+/** 写操作的自动记录开关。 */
+export interface WriteRecordOptions {
+  /**
+   * 默认 true：直接调用这些写函数（重命名对话框、暂存区粘贴）也会留下撤销记录。
+   * 走动作表（App.tsx）的调用传 false，并在动作层显式记录一次，避免重复。
+   */
+  record?: boolean
 }
 
 /**
@@ -553,19 +666,132 @@ export function canWrite(): boolean {
   return isElectron()
 }
 
-export async function createFolder(dir: string, name: string): Promise<OpResult> {
-  if (!isElectron()) return NO_WRITE
-  return window.weave!.fsWrite.createFolder(dir, name)
+/* 写操作之后自动留下撤销记录。
+ *
+ * 重命名对话框和暂存区粘贴直接调用这一层，不经过动作表；记录放在这里，它们才
+ * 不会成为"能改文件却不能撤销"的后门。走动作表的调用传 `{ record: false }`，
+ * 由动作层显式记录（同一次操作只落一条）。
+ */
+function dirnameOf(path: string): string {
+  const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  return index > 0 ? path.slice(0, index) : path
 }
 
-export async function renameEntry(target: string, newName: string): Promise<OpResult> {
-  if (!isElectron()) return NO_WRITE
-  return window.weave!.fsWrite.rename(target, newName)
+function basenameOf(path: string): string {
+  const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  return index >= 0 ? path.slice(index + 1) : path
 }
 
-export async function moveEntries(paths: string[], destDir: string): Promise<OpResult> {
+/**
+ * 往指定文件夹的 undo.log 追加一条记录。
+ *
+ * 刻意吞掉异常：记录失败不能让一次已经成功的文件操作看起来失败——那会诱使用户
+ * 重复操作。失败时活动面板会少一条，但文件状态是对的。
+ */
+export async function recordUndoEntry(folder: string, entry: UndoRecordInput): Promise<boolean> {
+  const bridge = window.weave?.undo
+  if (!isElectron() || !bridge || !folder) return false
+  try {
+    const result = await bridge.record(folder, entry)
+    return Boolean(result?.ok)
+  } catch {
+    return false
+  }
+}
+
+/** 读某个文件夹最近的操作记录（新的在前）。浏览器原型没有真实文件，返回空。 */
+export async function listUndoEntries(folder: string, limit = 50): Promise<UndoEntry[]> {
+  const bridge = window.weave?.undo
+  if (!isElectron() || !bridge || !folder) return []
+  try {
+    const result = await bridge.list(folder, limit)
+    return result?.ok && Array.isArray(result.entries) ? result.entries : []
+  } catch {
+    return []
+  }
+}
+
+/** 撤销一条记录。失败也返回结构化结果，调用方负责把它说给用户听。 */
+export async function undoEntry(folder: string, id: string): Promise<UndoResult> {
+  const bridge = window.weave?.undo
+  if (!isElectron() || !bridge) {
+    return { ok: false, kind: null, message: '浏览器原型没有可撤销的操作' }
+  }
+  try {
+    return await bridge.undo(folder, id)
+  } catch (error) {
+    return { ok: false, kind: null, message: String((error as Error)?.message ?? error) }
+  }
+}
+
+/** 读最近的 AI 审计记录。只读；失败返回空表而不是抛错。 */
+export async function readAuditEntries(limit = 50): Promise<AuditEntry[]> {
+  const bridge = window.weave?.audit
+  if (!isElectron() || !bridge) return []
+  try {
+    const result = await bridge.recent(limit)
+    return result?.ok && Array.isArray(result.entries) ? result.entries : []
+  } catch {
+    return []
+  }
+}
+
+export async function createFolder(
+  dir: string,
+  name: string,
+  options?: WriteRecordOptions,
+): Promise<OpResult> {
   if (!isElectron()) return NO_WRITE
-  return window.weave!.fsWrite.move(paths, destDir)
+  const result = await window.weave!.fsWrite.createFolder(dir, name)
+  if (result.ok && result.path && options?.record !== false) {
+    await recordUndoEntry(dir, {
+      kind: 'newFolder',
+      reversible: true,
+      before: { parent: dir },
+      after: { path: result.path, name },
+    })
+  }
+  return result
+}
+
+export async function renameEntry(
+  target: string,
+  newName: string,
+  options?: WriteRecordOptions,
+): Promise<OpResult> {
+  if (!isElectron()) return NO_WRITE
+  const result = await window.weave!.fsWrite.rename(target, newName)
+  if (result.ok && result.from && result.to && options?.record !== false) {
+    await recordUndoEntry(dirnameOf(result.from), {
+      kind: 'rename',
+      reversible: true,
+      before: { path: result.from, name: basenameOf(result.from) },
+      after: { path: result.to, name: basenameOf(result.to) },
+    })
+  }
+  return result
+}
+
+export async function moveEntries(
+  paths: string[],
+  destDir: string,
+  options?: WriteRecordOptions,
+): Promise<OpResult> {
+  if (!isElectron()) return NO_WRITE
+  const result = await window.weave!.fsWrite.move(paths, destDir)
+  if (result.ok && options?.record !== false) {
+    // 一次移动多个文件就记多条：撤销的粒度必须是"一个文件回到原位"，否则撤到
+    // 一半失败时，用户没法只救回其中几个。
+    for (const item of result.moved ?? []) {
+      await recordUndoEntry(dirnameOf(item.from), {
+        kind: 'move',
+        reversible: true,
+        before: { from: item.from },
+        after: { to: item.to },
+      })
+    }
+  }
+  return result
 }
 
 export async function copyEntries(paths: string[], destDir: string): Promise<OpResult> {
@@ -573,9 +799,20 @@ export async function copyEntries(paths: string[], destDir: string): Promise<OpR
   return window.weave!.fsWrite.copy(paths, destDir)
 }
 
-export async function trashEntries(paths: string[]): Promise<OpResult> {
+export async function trashEntries(paths: string[], options?: WriteRecordOptions): Promise<OpResult> {
   if (!isElectron()) return NO_WRITE
-  return window.weave!.fsWrite.trash(paths)
+  const result = await window.weave!.fsWrite.trash(paths)
+  if (result.ok && result.trashed?.length && options?.record !== false) {
+    // 删除记一条**不可逆**记录：回收站由操作系统持有，进程内还原不了。写清楚，
+    // 比假装能撤更诚实——用户会去回收站找，而不是在活动面板里反复点撤销。
+    await recordUndoEntry(dirnameOf(result.trashed[0]), {
+      kind: 'delete',
+      reversible: false,
+      before: { paths: result.trashed },
+      after: { trashed: true },
+    })
+  }
+  return result
 }
 
 export async function undoLast(): Promise<{ ok: boolean; label?: string; error?: string }> {

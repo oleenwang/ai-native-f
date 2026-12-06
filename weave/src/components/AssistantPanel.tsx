@@ -213,7 +213,7 @@ function EmbeddedAssistant({ url }: { url: string }) {
         <div className="hint">
           还没有填写助手地址。
           <br />
-          到「设置 → AI 助手」里选一种用法：用你自己的 AI 客户端（MCP），或把 AI 网页嵌进这个面板。
+          到「设置 → AI 助手」，点一下就能把你正在用的 AI 接上。
         </div>
       </div>
     )
@@ -532,7 +532,7 @@ function MockAssistant({ onOpenArtifact }: { onOpenArtifact: (path: string) => v
           <div className="hint">
             演示模式：工具卡片与产物都是模拟的。
             <br />
-            要接真实 AI，打开「设置 → AI 助手」选一种用法 —— 复制一段配置就能接上。
+            要接真实 AI，打开「设置 → AI 助手」点一下「连接」，重启那个应用就行。
           </div>
         )}
         {state.messages.map((message) => (

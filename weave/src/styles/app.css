@@ -1601,3 +1601,49 @@ webview.assistant__embed {
   gap: 8px;
   justify-content: flex-end;
 }
+/* ---- 顶部压成一行 --------------------------------------------------------
+   标签栏一行 + 窗格顶栏一行。窗格顶栏 = 地址栏（吃掉剩余宽度）+ 动作按钮。
+   原来这里是三层（pane 头部、地址栏、建索引），把可用的高度吃掉了。 */
+
+.pane__topbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 6px;
+  border-bottom: 1px solid var(--wg-border);
+  background: var(--wg-bg-raised);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+/* 地址栏在顶栏里不再自己画分隔线和背景 —— 那是容器的活。 */
+.pane__topbar > .location {
+  flex: 1;
+  min-width: 0;
+  border-bottom: none;
+  background: transparent;
+}
+
+.pane__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+/* 侧栏分组里的内联添加框（收藏 / 工作区 / 标签共用）。 */
+.shell-addinput {
+  width: 100%;
+  height: 24px;
+  margin: 2px 0 4px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--wg-accent);
+  background: var(--wg-bg-sunken);
+  color: var(--wg-text);
+  font-size: 12px;
+}
+
+.shell-addinput:focus {
+  outline: none;
+  border-color: var(--wg-accent);
+}

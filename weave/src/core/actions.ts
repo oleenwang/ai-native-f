@@ -239,6 +239,14 @@ export function createActions(apply: (id: string, args: Record<string, unknown>)
       run: () => apply('app.settings', {}),
     },
     {
+      id: 'app.activity',
+      title: '打开活动面板（撤销 / AI 审计）',
+      risk: 'view',
+      surfaces: ['menu', 'palette'],
+      keywords: ['activity', '活动', '审计', 'audit', '撤销', 'undo', '历史'],
+      run: () => apply('app.activity', {}),
+    },
+    {
       id: 'web.reload',
       title: '刷新网页',
       risk: 'view',
@@ -259,7 +267,8 @@ export function createActions(apply: (id: string, args: Record<string, unknown>)
       title: '撤销',
       risk: 'organize',
       surfaces: ['menu', 'palette'],
-      keywords: ['undo', '撤销', '回退', 'ctrl+z'],
+      // 真正执行在 App.tsx：撤销要读当前文件夹的 undo.log，动作表只描述意图。
+      keywords: ['undo', '撤销', '回退', '撤销上一步', 'ctrl+z'],
       run: () => apply('edit.undo', {}),
     },
     {

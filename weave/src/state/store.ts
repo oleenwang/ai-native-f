@@ -35,7 +35,7 @@ import {
   type StagingItem,
   type StagingOp,
 } from './staging'
-import { statEntry } from '../core/fs-bridge'
+import { isElectron, listUndoEntries, statEntry, undoEntry, type UndoEntry } from '../core/fs-bridge'
 import { defaultPermissions, type PermissionGroup, type PermissionState } from '../core/permissions'
 import { GRANTS_STORAGE_KEY, GRANTS_VERSION, activeGrants, loadGrantsFromStorage, makeGrantId, sanitizeGrants, type Grant } from '../core/grants'
 import type { AssistantMode } from '../core/assistant-providers'
@@ -173,6 +173,13 @@ export interface AppState {
   pendingConfirm: PendingConfirm | null
   toast: { text: string; kind: 'info' | 'warn' } | null
 
+  /** 活动面板（撤销 + AI 审计）是否打开。浮层，不占窗格。 */
+  activityOpen: boolean
+  /** 当前文件夹最近的可逆操作，新的在前；空数组就是"真的没有"。 */
+  undoEntries: UndoEntry[]
+  /** 正在从磁盘读撤销记录，面板据此显示加载态而不是假空态。 */
+  undoLoading: boolean
+
   /** Bumped whenever the mock filesystem changes underneath React. */
   fsRevision: number
 
@@ -258,6 +265,9 @@ function initialState(): AppState {
     renameDialogOpen: false,
     pendingConfirm: null,
     toast: null,
+    activityOpen: false,
+    undoEntries: [],
+    undoLoading: false,
     fsRevision: 0,
     theme: 'dark',
   }
@@ -708,7 +718,42 @@ class Store {
     }
   }
 
-  /** Change one permission group. The action gate reads this immediately. */
+  /**
+   * 新建一个工作区，root 取自当前所有窗格的位置。
+   *
+   * 工作区不是"收藏夹的别名"：它的意思是"这几处一起干活"，所以建的时候直接
+   * 抓当前窗格的位置，比让用户再逐个挑一遍更接近真实意图。
+   */
+  createWorkspace(name: string, roots?: Location[]): Workspace {
+    const snapshot = this.state
+    const fromPanes = snapshot.panes
+      .map((pane) => pane.location)
+      .filter((location) => Boolean(location))
+    const palette = ['#4c8dff', '#4ec97f', '#f0a33a', '#c46bff', '#ff6b8a']
+    const workspace: Workspace = {
+      id: `w${Date.now()}`,
+      name: name.trim() || '新工作区',
+      color: palette[snapshot.workspaces.length % palette.length],
+      roots: roots?.length ? roots : fromPanes,
+    }
+    this.set({ workspaces: [...snapshot.workspaces, workspace] })
+    return workspace
+  }
+
+  removeWorkspace(id: string): void {
+    this.set({ workspaces: this.state.workspaces.filter((item) => item.id !== id) })
+  }
+
+  addBookmark(label: string, location: Location): void {
+    this.set({
+      bookmarks: [...this.state.bookmarks, { id: `b${Date.now()}`, label, location }],
+    })
+  }
+
+  removeBookmark(id: string): void {
+    this.set({ bookmarks: this.state.bookmarks.filter((item) => item.id !== id) })
+  }
+
   setPermission(group: PermissionGroup, value: boolean): void {
     this.set({ permissions: { ...this.state.permissions, [group]: value } })
   }
@@ -796,6 +841,93 @@ class Store {
     setTimeout(() => {
       if (this.state.toast?.text === text) this.set({ toast: null })
     }, 2600)
+  }
+
+  // ---- 活动 / 撤销 ---------------------------------------------------
+
+  /**
+   * 当前文件窗格对应的文件夹。
+   *
+   * 撤销日志按文件夹存（`<folder>/.folder/undo.log`），不是全局一张栈：一次操作
+   * 属于"它发生的那个目录"。撤到一半跳到别的盘，是最容易误伤的路径。
+   */
+  currentFolderPath(): string {
+    const active = this.state.panes.find((pane) => pane.id === this.state.activePaneId)
+    const pane = active?.kind === 'files' ? active : this.state.panes.find((item) => item.kind === 'files')
+    return pane?.files?.path ?? ''
+  }
+
+  setActivityOpen(open: boolean): void {
+    this.set({ activityOpen: open })
+    // 打开面板必然要最新记录：磁盘上的日志可能已被 AI / 另一个窗口改过。
+    if (open) void this.refreshUndoEntries()
+  }
+
+  toggleActivity(): void {
+    this.setActivityOpen(!this.state.activityOpen)
+  }
+
+  /**
+   * 重新读一次撤销记录。
+   *
+   * 读失败按"没有记录"处理并在面板里如实说明，不保留上一轮旧数据冒充新鲜结果。
+   */
+  async refreshUndoEntries(folder?: string): Promise<void> {
+    const target = folder ?? this.currentFolderPath()
+    if (!target || !isElectron()) {
+      // 浏览器原型没有真实文件：这里空就是空，不编造演示数据。
+      this.set({ undoEntries: [], undoLoading: false })
+      return
+    }
+    this.set({ undoLoading: true })
+    try {
+      const entries = await listUndoEntries(target, 60)
+      this.set({ undoEntries: entries, undoLoading: false })
+    } catch {
+      this.set({ undoEntries: [], undoLoading: false })
+    }
+  }
+
+  /** 撤销指定一条记录。失败（已撤过 / 不可逆 / 原位置被占）原样告诉用户。 */
+  async undoByEntryId(id: string): Promise<{ ok: boolean; message?: string }> {
+    const folder = this.currentFolderPath()
+    if (!folder) {
+      this.showToast('当前窗格不是文件夹', 'warn')
+      return { ok: false, message: '当前窗格不是文件夹' }
+    }
+    const result = await undoEntry(folder, id)
+    if (result.ok) {
+      // message 本身就是一句完整的话（"已把「a」改回「b」"），别再套一层"已撤销"。
+      this.showToast(result.message || '已撤销上一步操作')
+      // 文件确实回到了原位，窗格必须重读，否则界面会继续显示撤销前的目录。
+      this.refresh()
+    } else {
+      this.showToast(result.message || '撤销失败', 'warn')
+    }
+    await this.refreshUndoEntries(folder)
+    return { ok: result.ok, message: result.message }
+  }
+
+  /**
+   * 撤销最近一条可撤销记录（Ctrl+Z / 命令面板 / 助手都走这里）。
+   *
+   * 先重读磁盘再挑：内存里的列表可能是打开面板时的快照，撤错条目比"多读一次"
+   * 危险得多。不可逆（删除）与已撤销的条目会被跳过——最近那条删不掉，就继续往
+   * 前找，而不是直接说"没有可撤销的操作"。
+   */
+  async undoLatest(): Promise<{ ok: boolean; message?: string }> {
+    const folder = this.currentFolderPath()
+    if (!folder || !isElectron()) {
+      this.showToast('当前窗格不是文件夹，没有可撤销的操作', 'warn')
+      return { ok: false, message: '没有可撤销的操作' }
+    }
+    await this.refreshUndoEntries(folder)
+    const target = this.state.undoEntries.find((entry) => entry.reversible && !entry.undone)
+    if (!target) {
+      this.showToast('没有可撤销的操作', 'warn')
+      return { ok: false, message: '没有可撤销的操作' }
+    }
+    return this.undoByEntryId(target.id)
   }
 
   // ---- tags ---------------------------------------------------------

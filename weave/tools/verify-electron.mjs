@@ -164,7 +164,7 @@ async function main() {
 
     // --- P1.3: the panes read the real disk, not the mock ---------------
     const panePath = await page.evaluate(() => {
-      const title = document.querySelector('.pane__title')?.getAttribute('title') ?? ''
+      const title = document.querySelector('.location__input')?.value ?? ''
       return title
     })
     check(
@@ -862,7 +862,7 @@ async function main() {
         await input.fill(dir)
         await input.press('Enter')
         await page.waitForTimeout(1000)
-        const title = await page.locator('.pane__title').first().getAttribute('title').catch(() => null)
+        const title = await page.locator('.location__input').first().inputValue().catch(() => null)
         if (title === dir) return true
       }
       return false
@@ -888,7 +888,7 @@ async function main() {
 
     const virtual = await page.evaluate(async () => {
       const bodies = [...document.querySelectorAll('.pane__body')]
-      const titles = [...document.querySelectorAll('.pane__title')].map((t) => t.getAttribute('title'))
+      const titles = [...document.querySelectorAll('.location__input')].map((t) => t.value)
       const body = bodies.find((b) => b.querySelector('.filerow')) ?? bodies[0]
       if (!body) return { error: 'no pane body' }
 

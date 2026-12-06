@@ -86,40 +86,7 @@ export default function PaneGrid() {
               style={{ flexGrow: state.layouts[pane.id] ?? 1, flexBasis: 0 }}
               onMouseDown={() => store.setActivePane(pane.id)}
             >
-              <div className="pane__toolbar">
-                <span className="pane__title" title={describeLocationForAction(pane.location)}>
-                  {title}
-                </span>
-                <button
-                  className="iconbtn"
-                  title="在文件夹/网站间切换 (Ctrl+Tab)"
-                  onClick={() => {
-                    store.setActivePane(pane.id)
-                    store.togglePaneMode()
-                  }}
-                >
-                  {pane.kind === 'files' ? '🌐' : '📁'}
-                </button>
-                <button
-                  className="iconbtn"
-                  title="分栏"
-                  onClick={() => {
-                    store.setActivePane(pane.id)
-                    store.splitPane()
-                  }}
-                >
-                  ⫽
-                </button>
-                <button
-                  className="iconbtn"
-                  title="关闭窗格"
-                  disabled={state.panes.length <= 1}
-                  onClick={() => store.closePane(pane.id)}
-                >
-                  ✕
-                </button>
-              </div>
-
+              {/* 头部控件已并进 LocationBar 那一行（见 Pane.tsx 的 pane__topbar）。 */}
               <LocationBar pane={pane} />
 
               {pane.kind === 'files' ? <FilePane pane={pane} /> : <WebPane pane={pane} />}

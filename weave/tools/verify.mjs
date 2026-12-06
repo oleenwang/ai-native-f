@@ -57,12 +57,12 @@ check('F1b Ctrl+T opens a tab', (await page.locator('.titlebar__tab').count()) =
 // Give tab 2 a different location so the layouts are distinguishable.
 await page.locator('.shell-item, .navtree__item', { hasText: '交付' }).first().click()
 await page.waitForTimeout(300)
-const tab2Path = await page.locator('.pane__title').first().innerText()
+const tab2Path = await page.locator('.location__input').first().inputValue()
 
 // Switch back to tab 1 and confirm it kept its own folder.
 await page.locator('.titlebar__tab').first().click()
 await page.waitForTimeout(300)
-const tab1Path = await page.locator('.pane__title').first().innerText()
+const tab1Path = await page.locator('.location__input').first().inputValue()
 check('F1b tabs keep independent folders', tab1Path !== tab2Path, `${tab1Path.trim()} vs ${tab2Path.trim()}`)
 
 // Close tab 2.
@@ -91,7 +91,14 @@ check(
 await page.screenshot({ path: path.join(outDir, '02-web-in-pane.png') })
 
 // F3 — Ctrl+Tab restores the file view.
-await page.locator('.pane').first().click({ position: { x: 30, y: 60 } }).catch(() => {})
+// 顶栏压成一行后，坐标 (30,60) 落在网页内容里，webview 会吞掉快捷键；
+// 点地址栏也不行 —— 焦点在 input 里时 Ctrl+Tab 被浏览器当成焦点切换。
+// 所以先把焦点从任何输入/嵌入内容里摘掉，再发快捷键。
+await page.evaluate(() => {
+  const active = document.activeElement
+  if (active && typeof active.blur === 'function') active.blur()
+})
+await page.waitForTimeout(150)
 await page.keyboard.press('Control+Tab')
 await page.waitForTimeout(500)
 check('F3 toggle back to files', (await page.locator('.filerow').count()) > 0)
@@ -110,7 +117,7 @@ const webAddress = await page.locator('.location__input').first().inputValue()
 check('F5 address bar shows the web location', webAddress.includes('example.com'), webAddress)
 
 // F6 — split a pane and drag the splitter.
-await page.locator('.pane__toolbar .iconbtn', { hasText: '⫽' }).first().click()
+await page.locator('.pane__actions .iconbtn', { hasText: '⫽' }).first().click()
 await page.waitForTimeout(400)
 const twoPanes = await page.locator('.pane').count()
 check('F6 pane splits', twoPanes === 2, `${twoPanes} panes`)
@@ -147,7 +154,7 @@ await page.screenshot({ path: path.join(outDir, '03-split.png') })
 
 // F7 — assistant with tool cards and an artifact.
 // Reset to a files pane first so the AI has to open the browser itself.
-await page.locator('.pane__toolbar .iconbtn', { hasText: '📁' }).first().click()
+await page.locator('.pane__topbar button[aria-label*="切换到"]').first().click()
 await page.waitForTimeout(400)
 
 await page.locator('.assistant__input').fill('抓取 example.com 的套餐列表，存成 csv')

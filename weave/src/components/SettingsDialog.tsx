@@ -416,154 +416,220 @@ function AboutTab() {
 }
 
 /**
- * AI 助手设置。
+ * AI 助手设置 —— 一个按钮。
  *
- * 这个页签是补上的：provider 选择器原本只存在于助手面板内部的「设置」标签里，
- * 而面板文案写的是"到「设置」里换"，用户按字面去找应用设置（齿轮）会扑空 ——
- * 那里当时没有任何 AI 项。现在按"你想怎么用 AI"来问，而不是按实现术语。
+ * 之前这页让用户在「内嵌任意 AI 界面」和「外部客户端（MCP）」之间选，还要自己
+ * 复制一段 JSON 粘到别处。对不写代码的人是纯噪音：MCP、stdio、transport 这些词
+ * 解释再多也不会变得可理解。
+ *
+ * 现在只问一件事：**你装了哪个 AI，我帮你接上**。检测到就显示一个按钮，
+ * 点完重启那个应用即可。手动配置收在「高级」里，给需要的人。
  */
 function AiTab() {
-  const state = useStoreSnapshot()
-  const [mcp, setMcp] = useState<{ scriptPath: string; enabled: boolean; port: number | null; runner?: { command: string; env: Record<string, string> } } | null>(null)
-  const [url, setUrl] = useState(state.assistantUrl ?? '')
-  const [copied, setCopied] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [clients, setClients] = useState<ClientRow[] | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null)
+  const [advanced, setAdvanced] = useState(false)
+  const manualSnippet = useManualSnippet()
+  const [copiedManual, setCopiedManual] = useState(false)
+
+  const copyManual = async () => {
+    try {
+      await navigator.clipboard.writeText(manualSnippet)
+      setCopiedManual(true)
+      setTimeout(() => setCopiedManual(false), 2000)
+    } catch {
+      setNotice({ text: '复制失败，请手动选中上面那段。', ok: false })
+    }
+  }
+
+  const refresh = async () => {
+    if (!isElectron()) return
+    const list = await window.weave?.ai?.detect?.()
+    setClients((list as ClientRow[]) ?? [])
+  }
 
   useEffect(() => {
-    if (!isElectron()) return
-    void window.weave?.mcp?.config?.().then((value) => setMcp(value ?? null))
+    void refresh()
   }, [])
 
-  const snippet = useMemo(
-    () =>
-      mcp
-        ? mcpConfigSnippet(mcp.scriptPath, {
-            command: mcp.runner?.command,
-            env: mcp.runner?.env,
-          })
-        : '',
-    [mcp],
-  )
-
-  const copySnippet = async () => {
-    try {
-      await navigator.clipboard.writeText(snippet)
-      setCopied(true)
-      setNotice('已复制，粘到客户端的 MCP 配置里，然后重启那个客户端。')
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      setNotice('复制失败，请手动选中下面这段。')
-    }
-  }
-
-  const choose = (mode: 'embed' | 'external' | 'mock' | 'null') => {
-    if (mode === 'embed') {
-      store.setAssistantProvider('embed', url || state.assistantUrl)
-      return
-    }
-    store.setAssistantProvider(mode)
+  const connect = async (clientId: string) => {
+    setBusy(clientId)
     setNotice(null)
+    try {
+      const result = await window.weave?.ai?.connect?.(clientId)
+      if (result?.ok) {
+        setNotice({ text: result.message ?? '已接上，重启那个应用后生效。', ok: true })
+      } else {
+        setNotice({ text: result?.error ?? '接入失败。', ok: false })
+      }
+      await refresh()
+    } finally {
+      setBusy(null)
+    }
   }
+
+  const disconnect = async (clientId: string) => {
+    setBusy(clientId)
+    setNotice(null)
+    try {
+      const result = await window.weave?.ai?.disconnect?.(clientId)
+      setNotice(
+        result?.ok
+          ? { text: result.message ?? '已断开。', ok: true }
+          : { text: result?.error ?? '断开失败。', ok: false },
+      )
+      await refresh()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  if (!isElectron()) {
+    return <div className="settings__hint">浏览器原型里没有 AI 接入（需要桌面版的本地桥）。</div>
+  }
+
+  const detected = (clients ?? []).filter((client) => client.detected)
 
   return (
     <>
       <div className="settings__row">
         <div>
-          <div className="settings__label">现在用的是</div>
-          <div className="settings__hint">在下面选一个。选错随时可以改回来，不会丢东西。</div>
-        </div>
-        <div className="settings__choices">
-          <span className="settings__badge">{providerFor(state.assistantMode).label}</span>
-        </div>
-      </div>
-
-      {/* ---- 推荐：外部客户端 ---- */}
-      <div className={`settings__card${state.assistantMode === 'external' ? ' settings__card--on' : ''}`}>
-        <div className="settings__cardhead">
-          <span className="settings__cardtitle">用你自己的 AI（推荐）</span>
-          <span className="settings__tag">MCP</span>
-        </div>
-        <p className="settings__cardbody">
-          你已经在用的 AI 客户端 —— DSH、Claude Desktop、Cursor、Cline 等等 —— 都能直接操作 Weave
-          里你正在看的文件和网页。Weave 自带一个 MCP 服务，配置一次就行，不用改任何代码。
-        </p>
-        <ol className="settings__steps">
-          <li>复制下面这段配置。</li>
-          <li>粘到你那个 AI 客户端的 MCP 配置里（一个 JSON 文件）。</li>
-          <li>重启那个客户端。之后它就能调用 <code>weave_*</code> 开头的工具。</li>
-        </ol>
-        <pre className="settings__code">{snippet || '（读取 Weave 的 MCP 配置…）'}</pre>
-        <div className="settings__cardactions">
-          <button className="iconbtn iconbtn--accent" onClick={() => void copySnippet()} disabled={!snippet}>
-            {copied ? '已复制' : '复制配置'}
-          </button>
-          <button
-            className={`iconbtn${state.assistantMode === 'external' ? '' : ' iconbtn--accent'}`}
-            onClick={() => choose('external')}
-          >
-            {state.assistantMode === 'external' ? '当前就是这个' : '用这个'}
-          </button>
-        </div>
-        <div className="settings__hint">
-          {mcp?.runner?.command
-            ? '配置里用的是 Weave 自己的可执行文件（以 Node 模式运行），所以不需要另外安装 Node.js。'
-            : '配置里默认写 node，需要机器上装过 Node.js 并在 PATH 里。'}
-        </div>
-      </div>
-
-      {/* ---- 内嵌 ---- */}
-      <div className={`settings__card${state.assistantMode === 'embed' ? ' settings__card--on' : ''}`}>
-        <div className="settings__cardhead">
-          <span className="settings__cardtitle">把 AI 网页嵌进右侧面板</span>
-        </div>
-        <p className="settings__cardbody">
-          如果那个助手有网页版，可以直接嵌进来，不用切窗口。填它的地址。
-        </p>
-        <div className="settings__inline">
-          <input
-            className="settings__input"
-            value={url}
-            placeholder="https://…（助手网页地址）"
-            onChange={(event) => setUrl(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') choose('embed')
-            }}
-          />
-          <button className="iconbtn iconbtn--accent" onClick={() => choose('embed')}>
-            {state.assistantMode === 'embed' ? '更新地址' : '用这个'}
-          </button>
-        </div>
-        <div className="settings__hint">
-          嵌进来的网页默认拿不到 Weave 的能力（跨域限制）。要让它操作文件，还是走上面的 MCP。
-        </div>
-      </div>
-
-      {/* ---- 演示 / 关闭 ---- */}
-      <div className="settings__row">
-        <div>
-          <div className="settings__label">先看看长什么样 / 不要助手</div>
+          <div className="settings__label">让你的 AI 用上 Weave</div>
           <div className="settings__hint">
-            演示模式用假数据展示面板形态，不接任何 AI、不执行任何操作。
+            接上之后，你的 AI 就能读你在 Weave 里打开的文件、网页，也能帮你整理文件夹。
+            只需要点一下，不用懂技术细节。
           </div>
         </div>
-        <div className="settings__choices">
-          <button
-            className={`iconbtn${state.assistantMode === 'mock' ? '' : ' iconbtn--accent'}`}
-            onClick={() => choose('mock')}
-          >
-            {state.assistantMode === 'mock' ? '当前是演示' : '演示模式'}
-          </button>
-          <button className="iconbtn" onClick={() => choose('null')}>
-            {state.assistantMode === 'null' ? '当前已关闭' : '关掉助手'}
-          </button>
-        </div>
       </div>
 
-      {notice && (
-        <div className="settings__hint" role="status">
-          {notice}
+      {clients === null && <div className="settings__hint">正在检查这台机器上装了哪些 AI…</div>}
+
+      {clients !== null && detected.length === 0 && (
+        <div className="settings__card">
+          <div className="settings__cardtitle">没找到可以自动接上的 AI</div>
+          <p className="settings__cardbody">
+            我们认得的客户端有 DSH、Claude Desktop、Cursor、Cline、Windsurf。
+            如果你用的是别的，展开下面的「高级」手动配置。
+          </p>
         </div>
       )}
+
+      {detected.map((client) => (
+        <div
+          key={client.id}
+          className={`settings__card${client.connected ? ' settings__card--on' : ''}`}
+        >
+          <div className="settings__cardhead">
+            <span className="settings__cardtitle">{client.name}</span>
+            <span className="settings__tag">{client.connected ? '已接上' : '已安装'}</span>
+          </div>
+          <div className="settings__cardactions">
+            {client.connected ? (
+              <>
+                <button className="iconbtn" disabled={busy === client.id} onClick={() => void disconnect(client.id)}>
+                  {busy === client.id ? '处理中…' : '断开'}
+                </button>
+                <span className="settings__hint">重启 {client.name} 后，它就能操作 Weave 了。</span>
+              </>
+            ) : (
+              <button
+                className="iconbtn iconbtn--accent"
+                disabled={busy === client.id}
+                onClick={() => void connect(client.id)}
+              >
+                {busy === client.id ? '接入中…' : `连接到 ${client.name}`}
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+
+      {notice && (
+        <div className={notice.ok ? 'settings__hint' : 'settings__warn'} role="status">
+          {notice.text}
+        </div>
+      )}
+
+      <div className="settings__sectionhead">
+        <button className="iconbtn" onClick={() => setAdvanced((value) => !value)}>
+          {advanced ? '收起高级选项' : '高级选项'}
+        </button>
+      </div>
+
+      {advanced && (
+        <>
+          <div className="settings__card">
+            <div className="settings__cardtitle">手动配置（其它客户端）</div>
+            <p className="settings__cardbody">
+              把下面这段加到你 AI 客户端的 MCP 配置里。用 Weave 自己的可执行文件当运行时，
+              所以不用另外装 Node.js。
+            </p>
+            <pre className="settings__code">{manualSnippet ?? '（读取中…）'}</pre>
+            <button className="iconbtn" onClick={() => void copyManual()}>
+              {copiedManual ? '已复制' : '复制配置'}
+            </button>
+          </div>
+
+          <AssistantModeRow />
+        </>
+      )}
     </>
+  )
+}
+
+interface ClientRow {
+  id: string
+  name: string
+  kind: 'mcp-json' | 'dsh-bundle'
+  configPath: string
+  detected: boolean
+  connected: boolean
+  canAutoConfigure: boolean
+}
+
+/** 高级里的手动配置片段。 */
+function useManualSnippet(): string {
+  const [snippet, setSnippet] = useState('')
+  useEffect(() => {
+    if (!isElectron()) return
+    void window.weave?.mcp?.config?.().then((config) => {
+      if (!config) return
+      setSnippet(
+        mcpConfigSnippet(config.scriptPath, {
+          command: config.runner?.command,
+          env: config.runner?.env,
+        }),
+      )
+    })
+  }, [])
+  return snippet
+}
+
+/**
+ * 助手面板本身显示什么。
+ *
+ * 和"接上 AI"是两件事：接上是让外部 AI 能操作 Weave；这里是 Weave 右下的面板
+ * 显示什么。所以它藏在高级里。
+ */
+function AssistantModeRow() {
+  const state = useStoreSnapshot()
+  return (
+    <div className="settings__row">
+      <div>
+        <div className="settings__label">Weave 自己的助手面板</div>
+        <div className="settings__hint">
+          当前：{providerFor(state.assistantMode).label}。只影响右下角那个面板，不影响上面接上的 AI。
+        </div>
+      </div>
+      <div className="settings__choices">
+        <button className="iconbtn" onClick={() => store.setAssistantProvider('mock')}>
+          演示
+        </button>
+        <button className="iconbtn" onClick={() => store.setAssistantProvider('null')}>
+          关闭
+        </button>
+      </div>
+    </div>
   )
 }

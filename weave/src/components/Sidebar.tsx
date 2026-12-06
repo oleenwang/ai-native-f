@@ -25,7 +25,10 @@ export interface SidebarGroup {
   /** Defaults to true: every mockup group has a chevron. */
   collapsible?: boolean
   count?: number
-  onAdd?: () => void
+  /** 点「+」后在内联输入框里提交的名称。 */
+  onAdd?: (value: string) => void
+  /** 内联输入框的占位文字。 */
+  addPlaceholder?: string
   /** Group contributed by a plugin, marked with a 插件 tag. */
   plugin?: boolean
   items: SidebarItem[]
@@ -255,6 +258,14 @@ export default function Sidebar({
   stagingLabel = '暂存区 — 拖文件到这里',
 }: SidebarProps) {
   const [stagingActive, setStagingActive] = useState(false)
+  /* 内联添加框。
+   *
+   * 原来「标签」的 + 用 window.prompt —— Electron 里根本没有 prompt，点了没反应，
+   * 用户以为功能不存在。「收藏」「工作区」更彻底：分组只在非空时才渲染，所以
+   * 新装的应用里它们连影子都没有，更没有地方点 +。
+   * 这里改成：点 + 在分组里就地出现一个输入框，Enter 提交、Esc 取消。 */
+  const [addingId, setAddingId] = useState<string | null>(null)
+  const [addValue, setAddValue] = useState('')
   // dragleave fires for every child the pointer crosses; a depth counter keeps
   // the highlight from flickering while dragging across the contents.
   const dragDepth = useRef(0)
@@ -373,12 +384,47 @@ export default function Sidebar({
                     className="shell-sgroup__add"
                     aria-label={`向「${group.title}」添加`}
                     title={`向「${group.title}」添加`}
-                    onClick={group.onAdd}
+                    onClick={() => {
+                      if (addingId === group.id) {
+                        setAddingId(null)
+                        setAddValue('')
+                        return
+                      }
+                      setAddingId(group.id)
+                      setAddValue('')
+                    }}
                   >
                     <PlusIcon />
                   </button>
                 )}
               </div>
+
+              {open && addingId === group.id && (
+                <div className="shell-sgroup__body">
+                  <input
+                    className="shell-addinput"
+                    autoFocus
+                    value={addValue}
+                    placeholder={group.addPlaceholder ?? `新${group.title}名称`}
+                    aria-label={group.addPlaceholder ?? `新${group.title}名称`}
+                    onChange={(event) => setAddValue(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') {
+                        setAddingId(null)
+                        setAddValue('')
+                        return
+                      }
+                      if (event.key === 'Enter') {
+                        const value = addValue.trim()
+                        if (!value) return
+                        group.onAdd?.(value)
+                        setAddingId(null)
+                        setAddValue('')
+                      }
+                    }}
+                  />
+                </div>
+              )}
 
               {open && group.items.length > 0 && (
                 <div className="shell-sgroup__body">

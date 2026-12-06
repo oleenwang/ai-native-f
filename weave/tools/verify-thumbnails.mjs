@@ -438,7 +438,7 @@ async function main() {
       (names) => names.includes('photo.png'),
       10000,
     )
-    const paneTitle = await page.locator('.pane__title').first().getAttribute('title').catch(() => null)
+    const paneTitle = await page.locator('.location__input').first().inputValue().catch(() => null)
     check('导航到缩略图夹具目录', normalizePath(paneTitle) === normalizePath(fixture), String(paneTitle))
 
     // --- photo wall ---
