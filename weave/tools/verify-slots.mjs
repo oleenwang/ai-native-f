@@ -894,18 +894,26 @@ async function main() {
       `${buildResult} · projection=${wroteProjection}`,
     )
 
-    const stillMissing = await page.evaluate(() => {
-      const el = document.querySelector('[data-testid="slot-index-status"]')
-      return { state: el?.getAttribute('data-index-state') ?? null }
-    })
+    // 状态刷新是异步的：markKnowledgeChanged() 之后状态栏要再走一次 IPC 读
+    // .folder/ 才会变。这里等到它真的变，而不是点完立刻读 —— 否则会偶发读到
+    // 上一帧的 'missing'，让这条检查变成靠运气的 flake。
+    const indexState = await until(
+      () =>
+        page.evaluate(() => {
+          const el = document.querySelector('[data-testid="slot-index-status"]')
+          return { state: el?.getAttribute('data-index-state') ?? null }
+        }),
+      (value) => value.state === 'built',
+      8000,
+    )
     const plainIndexFile = fs.existsSync(path.join(fixtures.plain, '.folder', 'index.json'))
     // 按钮以前只做扫描（事件 + 投影），点完状态栏仍如实说"未建索引"。
     // 现在它也建倒排索引，所以断言翻转：点完必须有真实的 .folder/index.json，
     // 且状态变成 built。
     check(
       '「建索引」真的产出 .folder/index.json，状态随之变成已建索引',
-      plainIndexFile === true && stillMissing.state === 'built',
-      JSON.stringify({ plainIndexFile, ...stillMissing }),
+      plainIndexFile === true && indexState.state === 'built',
+      JSON.stringify({ plainIndexFile, ...indexState }),
     )
   
 
