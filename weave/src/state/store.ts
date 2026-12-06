@@ -37,6 +37,7 @@ import {
 } from './staging'
 import { statEntry } from '../core/fs-bridge'
 import { defaultPermissions, type PermissionGroup, type PermissionState } from '../core/permissions'
+import { GRANTS_STORAGE_KEY, GRANTS_VERSION, activeGrants, loadGrantsFromStorage, makeGrantId, sanitizeGrants, type Grant } from '../core/grants'
 import type { AssistantMode } from '../core/assistant-providers'
 import { DEFAULT_ASSISTANT } from '../core/assistant-providers'
 import type { ActionResult } from '../core/actions'
@@ -71,8 +72,24 @@ export interface PendingConfirm {
   reason: string
   group: string
   args: Record<string, unknown>
-  resolve: (approved: boolean) => void
+  /** 这次动作作用在哪个路径上，用来决定目录级授权是否覆盖它。 */
+  path?: string
+  /** 这个分组能不能给"一直允许"（iles / submit 不能）。 */
+  allowAlwaysAllow?: boolean
+  resolve: (decision: ConfirmDecision) => void
 }
+
+/**
+ * 确认卡的结果。
+ *
+ * 从布尔值升级成决策对象：用户除了"这次行不行"，还可以选择"这个文件夹 30 分钟"
+ * 或"这个文件夹一直"。后两种会落成一条 grant，之后同一范围内的动作不再弹卡 ——
+ * 这是 AI 能连续干活的前提。
+ */
+export type ConfirmDecision =
+  | { allow: false }
+  | { allow: true; scope: 'once' }
+  | { allow: true; scope: 'folder'; folder: string; minutes: number | null }
 
 /** Which engine an unrecognised address-bar query goes to. */
 export type SearchEngine = 'bing' | 'google' | 'baidu' | 'custom'
@@ -145,6 +162,8 @@ export interface AppState {
   commandPaletteOpen: boolean
   settingsOpen: boolean
   permissions: PermissionState
+  /** 按范围授权。见 core/grants.ts。 */
+  grants: Grant[]
   /** Where an unrecognised address-bar query goes. */
   searchEngine: SearchEngine
   searchEngineUrl: string
@@ -232,6 +251,7 @@ function initialState(): AppState {
     commandPaletteOpen: false,
     settingsOpen: false,
     permissions: defaultPermissions(),
+    grants: loadGrantsFromStorage(),
     searchEngine: 'bing',
     searchEngineUrl: '',
     searches: {},
@@ -641,6 +661,53 @@ class Store {
     })
   }
 
+  /**
+   * 新增一条授权。
+   *
+   * 授权是用户主动给的，所以这里不做二次确认；调用方（确认卡）已经把范围
+   * 写清楚给用户看过了。
+   */
+  addGrant(input: Omit<Grant, 'id' | 'createdAt'>): Grant {
+    const grant: Grant = { ...input, id: makeGrantId(), createdAt: Date.now() }
+    this.set({ grants: [...activeGrants(this.state.grants, Date.now()), grant] })
+    this.persistGrants()
+    return grant
+  }
+
+  revokeGrant(id: string): void {
+    this.set({ grants: this.state.grants.filter((grant) => grant.id !== id) })
+    this.persistGrants()
+  }
+
+  clearGrants(): void {
+    this.set({ grants: [] })
+    this.persistGrants()
+  }
+
+  private persistGrants(): void {
+    try {
+      localStorage.setItem(
+        GRANTS_STORAGE_KEY,
+        JSON.stringify({ version: GRANTS_VERSION, data: { grants: this.state.grants } }),
+      )
+    } catch {
+      // localStorage 满或被禁用时降级为内存态：授权在当前会话仍然生效。
+    }
+  }
+
+  /** 启动时恢复授权。过期项直接丢掉，坏数据整体丢弃。 */
+  restoreGrants(): void {
+    try {
+      const raw = localStorage.getItem(GRANTS_STORAGE_KEY)
+      if (!raw) return
+      const parsed = JSON.parse(raw)
+      if (parsed?.version !== GRANTS_VERSION) return
+      this.set({ grants: activeGrants(sanitizeGrants(parsed?.data?.grants), Date.now()) })
+    } catch {
+      // 一份坏掉的授权表比没有更危险，直接不用。
+    }
+  }
+
   /** Change one permission group. The action gate reads this immediately. */
   setPermission(group: PermissionGroup, value: boolean): void {
     this.set({ permissions: { ...this.state.permissions, [group]: value } })
@@ -684,31 +751,44 @@ class Store {
   }
 
   /**
-   * Ask the user to approve one action. Resolves false when a new prompt
-   * replaces the old one, so a stale handler can never run.
+   * Ask the user to approve one action.
+   *
+   * Returns a decision, not a boolean: besides "this once", the card can grant a
+   * folder-scoped window. That grant is what lets the assistant do a series of
+   * operations without a prompt per file — the point of the whole model.
    */
-  requestConfirm(request: Omit<PendingConfirm, 'id' | 'resolve'>): Promise<boolean> {
+  requestConfirm(request: Omit<PendingConfirm, 'id' | 'resolve'>): Promise<ConfirmDecision> {
     return new Promise((resolve) => {
       const previous = this.state.pendingConfirm
-      if (previous) previous.resolve(false)
+      if (previous) previous.resolve({ allow: false })
 
       const id = `c${Date.now()}`
       this.set({
         pendingConfirm: {
           ...request,
           id,
-          resolve: (approved: boolean) => {
+          resolve: (decision: ConfirmDecision) => {
             const current = this.state.pendingConfirm
             if (current?.id === id) this.set({ pendingConfirm: null })
-            resolve(approved)
+            if (decision.allow && decision.scope === 'folder') {
+              this.addGrant({
+                group: request.group as PermissionGroup,
+                scope: 'folder',
+                folder: decision.folder,
+                expiresAt:
+                  decision.minutes === null ? null : Date.now() + decision.minutes * 60_000,
+                note: request.title,
+              })
+            }
+            resolve(decision)
           },
         },
       })
     })
   }
 
-  resolveConfirm(approved: boolean): void {
-    this.state.pendingConfirm?.resolve(approved)
+  resolveConfirm(decision: ConfirmDecision): void {
+    this.state.pendingConfirm?.resolve(decision)
   }
 
   showToast(text: string, kind: 'info' | 'warn' = 'info'): void {

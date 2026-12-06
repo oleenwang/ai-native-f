@@ -1,4 +1,4 @@
-import { useStoreSnapshot, store } from '../state/store'
+import { useStoreSnapshot, store, type ConfirmDecision } from '../state/store'
 import { groupSpec } from '../core/permissions'
 import type { PermissionGroup } from '../core/types'
 
@@ -15,6 +15,8 @@ export default function ConfirmDialog() {
   if (!pending) return null
 
   const group = groupSpec(pending.group as PermissionGroup)
+  // 只有拿到具体路径才给"这个文件夹"的选项：不知道作用在哪就不要假装知道。
+  const folder = pending.path
 
   return (
     <div className="palette__scrim" onMouseDown={() => store.resolveConfirm(false)}>
@@ -47,13 +49,56 @@ export default function ConfirmDialog() {
           </div>
         </div>
 
-        <div className="confirm__actions">
-          <button className="iconbtn" onClick={() => store.resolveConfirm(false)}>
+        {/*
+          三档授权。只有中间那档是新增的，但它是关键：没有它，AI 做十步操作就要
+          弹十次卡，用户会闭眼点同意 —— 那是更差的安全性。
+          iles / submit 这类不可逆的分组不给「一直允许」。
+        */}
+        <div className="confirm__actions confirm__actions--stack">
+          <button
+            className="iconbtn"
+            onClick={() => store.resolveConfirm({ allow: false })}
+          >
             取消
           </button>
-          <button className="iconbtn iconbtn--accent" onClick={() => store.resolveConfirm(true)}>
-            允许这次
+          <button
+            className="iconbtn iconbtn--accent"
+            onClick={() => store.resolveConfirm({ allow: true, scope: 'once' })}
+          >
+            只这一次
           </button>
+          {folder && (
+            <button
+              className="iconbtn"
+              onClick={() =>
+                store.resolveConfirm({
+                  allow: true,
+                  scope: 'folder',
+                  folder,
+                  minutes: 30,
+                })
+              }
+              title={`这个目录：${folder}`}
+            >
+              这个文件夹 · 30 分钟
+            </button>
+          )}
+          {folder && pending.allowAlwaysAllow && (
+            <button
+              className="iconbtn"
+              onClick={() =>
+                store.resolveConfirm({
+                  allow: true,
+                  scope: 'folder',
+                  folder,
+                  minutes: null,
+                })
+              }
+              title={`这个目录：${folder}`}
+            >
+              这个文件夹 · 一直
+            </button>
+          )}
         </div>
       </div>
     </div>

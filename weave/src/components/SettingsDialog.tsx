@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { store, useStoreSnapshot } from '../state/store'
-import { GROUPS, type PermissionGroup } from '../core/permissions'
+import { GROUPS, groupSpec, type PermissionGroup } from '../core/permissions'
+import { describeGrant } from '../core/grants'
 import { SHORTCUTS, findConflicts } from '../core/shortcuts'
 import { isElectron } from '../core/fs-bridge'
 import { mcpConfigSnippet, providerFor } from '../core/assistant-providers'
@@ -148,6 +149,50 @@ function PermissionsTab() {
           />
         </label>
       ))}
+
+      {/*
+        授权列表。有了它，上面那些开关就不用为了"让 AI 干活"而全部打开 ——
+        用户可以只给某个文件夹、某个分组、一段时间，然后随时撤销。
+      */}
+      <div className="settings__sectionhead">
+        <span className="settings__label">临时授权</span>
+        <span className="settings__hint">
+          {state.grants.length > 0
+            ? `${state.grants.length} 条生效中`
+            : '还没有。确认卡上选「这个文件夹 · 30 分钟」就会在这里出现一条。'}
+        </span>
+      </div>
+      {state.grants.length === 0 && (
+        <div className="settings__hint" style={{ marginBottom: 8 }}>
+          没有授权时，AI 每做一个需要确认的动作都会弹卡。给一次范围授权后，
+          它在那个范围内就能连续干活 —— 不用逐个文件点同意。
+        </div>
+      )}
+      {state.grants.map((grant) => (
+        <div key={grant.id} className="settings__grant">
+          <div style={{ minWidth: 0 }}>
+            <div className="settings__label">
+              {groupSpec(grant.group).label}
+              <span className="settings__badge" style={{ marginLeft: 6 }}>
+                {grant.scope === 'global' ? '全局' : '目录'}
+              </span>
+            </div>
+            <div className="settings__hint" style={{ wordBreak: 'break-all' }}>
+              {grant.folder ?? '任何位置'} · {describeGrant(grant)}
+            </div>
+          </div>
+          <button className="iconbtn" onClick={() => store.revokeGrant(grant.id)}>
+            撤销
+          </button>
+        </div>
+      ))}
+      {state.grants.length > 0 && (
+        <div className="settings__choices" style={{ marginTop: 8 }}>
+          <button className="iconbtn" onClick={() => store.clearGrants()}>
+            全部撤销
+          </button>
+        </div>
+      )}
     </>
   )
 }

@@ -11,6 +11,7 @@
  */
 
 import type { PermissionGroup, Risk } from './types'
+import { grantMatches, type Grant } from './grants'
 
 export const RISK_GROUP: Record<Risk, PermissionGroup> = {
   read: 'view',
@@ -144,7 +145,7 @@ export type PermissionOutcome =
 export function checkPermission(
   risk: Risk,
   permissions: PermissionState,
-  context: { domain?: string; approvedDomains?: string[] } = {},
+  context: { domain?: string; approvedDomains?: string[]; path?: string; grants?: readonly Grant[] } = {},
 ): PermissionOutcome {
   const group = groupOf(risk)
 
@@ -172,6 +173,14 @@ export function checkPermission(
       }
     }
     return { kind: 'allow' }
+  }
+
+  // 授权先于组开关：用户给过「这个文件夹 30 分钟」之后，就不该再逐次弹卡。
+  // 这才是 AI-Native 的部分 —— 授权期内 AI 自由行动，风险由确认卡写明范围
+  // 和审计日志兜住。
+  const now = Date.now()
+  for (const grant of context.grants ?? []) {
+    if (grantMatches(grant, group, context.path, now)) return { kind: 'allow' }
   }
 
   if (permissions[group]) return { kind: 'allow' }

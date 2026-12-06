@@ -1572,3 +1572,32 @@ webview.assistant__embed {
   outline: none;
   border-color: var(--wg-accent);
 }
+/* ---- 设置页：临时授权列表 ---------------------------------------------- */
+
+.settings__sectionhead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 16px 0 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--wg-border);
+}
+
+.settings__grant {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--wg-border);
+  border-radius: 6px;
+  background: var(--wg-bg-raised);
+}
+
+.confirm__actions--stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}

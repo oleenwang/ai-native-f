@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { store, useStoreSnapshot } from './state/store'
 import { createActions, ActionRegistry, type ActionResult } from './core/actions'
-import { checkPermission, defaultPermissions, type PermissionState } from './core/permissions'
+import { checkPermission, defaultPermissions, groupSpec as groupSpecOf, type PermissionState } from './core/permissions'
+import type { Grant } from './core/grants'
 import { resolveLocation, joinPath, basename } from './core/location'
 import { matchShortcut } from './core/shortcuts'
 import TitleBar from './components/TitleBar'
@@ -41,9 +42,16 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
 
   // Permission gate. The prototype shows the prompt inline as a toast; the
   // product renders a real confirmation card.
+  //
+  // `path` matters: a folder-scoped grant is only honoured when the gate knows
+  // which directory the action touches. Without it every action would fall back
+  // to asking, and the grant would look broken.
+  const actionPath = actionTargetPath(id, args, store.getSnapshot())
   const outcome = checkPermission(def.risk, usePermissionsRef.current, {
     domain: typeof args.url === 'string' ? safeHost(args.url) : undefined,
     approvedDomains: useApprovedDomainsRef.current,
+    path: actionPath,
+    grants: useGrantsRef.current,
   })
 
   if (outcome.kind === 'refuse') {
@@ -52,14 +60,17 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
   }
 
   if (outcome.kind === 'ask') {
-    const approved = await store.requestConfirm({
+    const groupSpec = groupSpecOf(outcome.group)
+    const decision = await store.requestConfirm({
       actionId: id,
       title: def.title,
       reason: outcome.reason,
       group: outcome.group,
       args,
+      path: actionPath,
+      allowAlwaysAllow: groupSpec.allowAlwaysAllow,
     })
-    if (!approved) {
+    if (!decision.allow) {
       store.showToast('已取消', 'info')
       return { ok: false, message: 'user denied' }
     }
@@ -278,6 +289,26 @@ function dirOf(path: string): string {
   return index > 0 ? path.slice(0, index) : path
 }
 
+
+/**
+ * 一个动作作用在哪个路径上。
+ *
+ * 授权按目录生效，所以闸门必须知道目标路径；拿不到就返回 undefined，闸门会
+ * 退回逐次确认（宁可多问一次，也不要越权）。
+ */
+function actionTargetPath(
+  id: string,
+  args: Record<string, unknown>,
+  state: { panes: { id: string; kind: string; location: { kind: string; path?: string } }[]; activePaneId: string },
+): string | undefined {
+  for (const key of ['path', 'target', 'folder', 'to', 'from', 'location']) {
+    const value = args[key]
+    if (typeof value === 'string' && value.trim()) return value
+  }
+  const active = state.panes.find((pane) => pane.id === state.activePaneId)
+  if (active?.location?.kind === 'file' && active.location.path) return active.location.path
+  return undefined
+}
 function safeHost(url: string): string {
   try {
     return new URL(url).hostname
@@ -328,6 +359,7 @@ export default function App() {
 
   usePermissionsRef.current = permissions
   useApprovedDomainsRef.current = approvedDomains
+  useGrantsRef.current = state.grants
   useRegistryRef.current = registry
 
   useEffect(() => {
@@ -537,4 +569,5 @@ export default function App() {
 // Refs keep the action closure stable while still reading current state.
 const usePermissionsRef = { current: defaultPermissions() } as { current: PermissionState }
 const useApprovedDomainsRef = { current: [] as string[] } as { current: string[] }
+const useGrantsRef = { current: [] as readonly Grant[] } as { current: readonly Grant[] }
 const useRegistryRef = { current: null as ActionRegistry | null }
