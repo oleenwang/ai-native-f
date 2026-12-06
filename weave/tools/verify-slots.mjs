@@ -36,6 +36,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { removeDirWithRetry } from './test-utils.mjs'
 import { startServer } from './static-server.mjs'
+import { userDataPath } from './suite-env.mjs'
 
 const require = createRequire(import.meta.url)
 const pluginHost = require('../electron/plugin-host.cjs')
@@ -411,7 +412,7 @@ async function main() {
   verifyPluginHost()
   verifySources()
 
-  const userData = path.join(outDir, '.slots-userdata')
+  const userData = userDataPath(outDir, '.slots-userdata')
   removeDirWithRetry(userData)
   fs.mkdirSync(userData, { recursive: true })
 

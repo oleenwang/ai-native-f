@@ -12,13 +12,14 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { removeDirWithRetry } from './test-utils.mjs'
+import { userDataPath } from './suite-env.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const weaveRoot = path.resolve(here, '..')
 const electronExe = path.join(weaveRoot, 'node_modules', 'electron', 'dist', 'electron.exe')
 const mainEntry = path.join(weaveRoot, 'electron', 'main.cjs')
 const mcpEntry = path.join(weaveRoot, 'weave-mcp.cjs')
-const userData = path.join(here, '.mcp-userdata')
+const userData = userDataPath(here, '.mcp-userdata')
 const outDir = path.join(weaveRoot, 'shots')
 
 fs.mkdirSync(outDir, { recursive: true })

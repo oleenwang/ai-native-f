@@ -23,6 +23,7 @@ import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { removeDirWithRetry } from './test-utils.mjs'
+import { userDataPath } from './suite-env.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const weaveRoot = path.resolve(here, '..')
@@ -244,7 +245,7 @@ async function main() {
 
   // Under shots/ so a leftover directory can never become an untracked file;
   // shots/ is build output and already ignored.
-  const userData = path.join(outDir, '.thumbnails-userdata')
+  const userData = userDataPath(outDir, '.thumbnails-userdata')
   removeDirWithRetry(userData)
   fs.mkdirSync(userData, { recursive: true })
 

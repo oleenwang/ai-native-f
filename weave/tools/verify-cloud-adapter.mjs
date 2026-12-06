@@ -34,6 +34,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { removeDirWithRetry } from './test-utils.mjs'
+import { userDataPath } from './suite-env.mjs'
 
 const require = createRequire(import.meta.url)
 // 纯函数直接单测：cloud-adapter 顶层只依赖纯 Node 模块（browser-driver 是懒加载的），
@@ -48,7 +49,7 @@ const mainEntry = path.join(weaveRoot, 'electron', 'main.cjs')
 const mcpEntry = path.join(weaveRoot, 'weave-mcp.cjs')
 // userData 放系统临时目录：不进仓库、不会让 git status 变脏。适配器目录用
 // WEAVE_ADAPTERS_DIR 指到临时目录，验收绝不会碰用户真实的 <Documents>/Weave/adapters。
-const userData = path.join(os.tmpdir(), 'weave-cloud-adapter-userdata')
+const userData = userDataPath(os.tmpdir(), 'weave-cloud-adapter-userdata')
 const outDir = path.join(weaveRoot, 'shots')
 
 const CHUNK_LIMIT = 1200

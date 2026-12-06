@@ -11,6 +11,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { removeDirWithRetry } from './test-utils.mjs'
+import { userDataPath } from './suite-env.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const weaveRoot = path.resolve(here, '..')
@@ -78,7 +79,7 @@ async function main() {
     throw new Error(`dist missing. Run: node node_modules/vite/bin/vite.js build`)
   }
 
-  const userData = path.join(here, '.electron-userdata')
+  const userData = userDataPath(here, '.electron-userdata')
   removeDirWithRetry(userData)
 
   // Install the example plugins the way a user would.

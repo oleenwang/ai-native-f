@@ -21,6 +21,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { removeDirWithRetry } from './test-utils.mjs'
+import { userDataPath } from './suite-env.mjs'
 
 const require = createRequire(import.meta.url)
 // 只借用常量，不调用它的写入逻辑：脚本自己绝不碰知识层的实现，避免"用被检查的
@@ -33,7 +34,7 @@ const electronExe = path.join(weaveRoot, 'node_modules', 'electron', 'dist', 'el
 const mainEntry = path.join(weaveRoot, 'electron', 'main.cjs')
 const mcpEntry = path.join(weaveRoot, 'weave-mcp.cjs')
 // userData 放系统临时目录：不进仓库、不会让 git status 变脏，也就不会挡住推送。
-const userData = path.join(os.tmpdir(), 'weave-mcp-knowledge-userdata')
+const userData = userDataPath(os.tmpdir(), 'weave-mcp-knowledge-userdata')
 const outDir = path.join(weaveRoot, 'shots')
 
 const ZERO_HASH = '0'.repeat(64)

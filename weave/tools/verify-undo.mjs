@@ -20,6 +20,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { pickPort, userDataPath } from './suite-env.mjs'
 
 const require = createRequire(import.meta.url)
 const { configure, record, list, undo, MAX_ENTRIES } = require('../electron/undo-log.cjs')
@@ -355,7 +356,7 @@ function probeCdp(port) {
 }
 
 async function runUi() {
-  const userData = path.join(root, '.userdata')
+  const userData = userDataPath(root, '.userdata')
   resetDir(userData)
   const uiRoot = resetDir(path.join(root, 'ui-folder'))
   const uiOther = resetDir(path.join(root, 'ui-other'))
@@ -365,7 +366,7 @@ async function runUi() {
     check('UI 段：Electron 可执行文件存在', false, electronExe)
     return
   }
-  const port = 9487
+  const port = pickPort(9487)
   const env = { ...process.env, WEAVE_SHOW: '1', WEAVE_USERDATA: userData }
   delete env.ELECTRON_RUN_AS_NODE
 

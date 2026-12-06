@@ -1,21 +1,36 @@
 // 全套回归运行器。
 //
-// 存在理由：套件之间会互相污染。每个 verify 脚本都会启动 Electron、占用固定
-// 端口、往 tools/.xxx-userdata 写状态；上一个没退干净，下一个就可能在
-// "weave_get_context 超时"这类地方失败——而代码其实没问题。
-// 用 PowerShell 循环跑时就踩过这个坑：单独跑 21/21，批量跑失败。
+// 设计约束（都是踩过的坑）：
 //
-// 所以这个脚本在每个套件之前做三件事：杀残留进程、清理该套件自己的 userData、
-// 给它一个独立端口前缀。失败一次就重试一次（仍失败才算真失败）。
+// 1. **不能按镜像名杀进程。** 原来的实现每个套件前 `taskkill /F /IM electron.exe`
+//    + `/IM chrome.exe`，于是两个 regress 同时跑会互相杀，甚至把用户自己开着的
+//    Chrome 一起杀掉。现在只杀**自己 spawn 出来的那个进程树**（/PID + /T）。
+//
+// 2. **不能删 tools 下所有点目录。** 那会把别的实例正在用的 userData、以及
+//    开发者自己的调试目录一起删掉。现在每个套件拿到 `WEAVE_RUN_ID`，userData
+//    带后缀（见 tools/suite-env.mjs），清场只删本次 run 的目录。
+//
+// 3. **不能抢固定端口。** 现在每个套件从系统要一个空闲端口，通过
+//    `WEAVE_ELECTRON_PORT` 传进去。
+//
+// 结果：同一台机器上可以同时跑多个 regress，互不干扰。
+//
+// 用法：
+//   node tools/regress.mjs              跑全部
+//   node tools/regress.mjs --only=撤销   只跑名字匹配的套件
 
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { freePort } from './suite-env.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const weaveRoot = path.resolve(here, '..')
 const nodeExe = process.execPath
+
+/** 本次运行的唯一 id：隔离 userData、区分日志。 */
+const RUN_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 
 const SUITES = [
   { name: '浏览器原型', file: 'check.mjs', ui: false },
@@ -44,63 +59,53 @@ const SUITES = [
   { name: '打包', file: 'verify-package.mjs', ui: true },
 ]
 
+const onlyArg = process.argv.find((arg) => arg.startsWith('--only='))
+const only = onlyArg ? onlyArg.slice('--only='.length) : ''
+// 既认中文套件名，也认文件名 —— 后者方便从脚本里用 ASCII 指定。
+const selected = only
+  ? SUITES.filter((suite) => suite.name.includes(only) || suite.file.includes(only))
+  : SUITES
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** 杀掉一个进程树（只杀我们自己起的那个）。 */
+function killTree(pid) {
+  if (!pid) return
+  try {
+    execFileSync('taskkill', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore' })
+  } catch {
+    /* 已经退出，正常 */
+  }
+}
+
 /**
- * 等到确实没有残留进程为止（不只是发一条 taskkill）。
+ * 删掉本次 run 的 userData。
  *
- * 只发 taskkill 是不够的：命令返回时进程往往还在退出过程中，它仍占着端口与
- * userData；下一个套件立刻启动就会撞上"看不到刚写的文件""端口被占"这类
- * 假失败。所以这里轮询到计数归零或超时。
+ * 只碰带 RUN_ID 后缀的目录 —— 别的实例的、以及开发者自己的调试目录都不动。
  */
-async function waitForNoStrays(timeoutMs = 8000) {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    let alive = 0
-    for (const image of ['electron.exe', 'chrome.exe', 'Weave.exe']) {
-      try {
-        const out = execFileSync('tasklist', ['/FI', `IMAGENAME eq ${image}`, '/NH'], {
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'ignore'],
-        })
-        if (out.includes(image)) alive += 1
-      } catch {
-        /* tasklist 缺失时放弃计数，直接按超时离开 */
-        alive = 0
-        break
-      }
-    }
-    if (alive === 0) return
-    await sleep(250)
-  }
-}
-
-function killStrays() {
-  for (const image of ['electron.exe', 'chrome.exe', 'Weave.exe']) {
+function cleanOwnUserData() {
+  const bases = [here, path.join(weaveRoot, 'shots')]
+  for (const base of bases) {
+    let entries = []
     try {
-      execFileSync('taskkill', ['/F', '/IM', image, '/T'], { stdio: 'ignore' })
+      entries = fs.readdirSync(base, { withFileTypes: true })
     } catch {
-      /* 没有该进程时 taskkill 返回非零，正常 */
+      continue
     }
-  }
-}
-
-/** 清理可能被上一个套件占用的 userData 目录。 */
-function cleanUserData() {
-  const dirs = fs
-    .readdirSync(here, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name.startsWith('.'))
-    .map((entry) => path.join(here, entry.name))
-  for (const dir of dirs) {
-    for (let attempt = 0; attempt < 10; attempt += 1) {
-      try {
-        fs.rmSync(dir, { recursive: true, force: true })
-        break
-      } catch {
-        // 同步等待：这里不值得为退避引入异步状态机
-        const until = Date.now() + 300
-        while (Date.now() < until) {
-          /* spin */
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      if (!entry.name.startsWith('.')) continue
+      if (!entry.name.includes(RUN_ID)) continue
+      const target = path.join(base, entry.name)
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        try {
+          fs.rmSync(target, { recursive: true, force: true })
+          break
+        } catch {
+          const until = Date.now() + 300
+          while (Date.now() < until) {
+            /* spin */
+          }
         }
       }
     }
@@ -108,15 +113,15 @@ function cleanUserData() {
 }
 
 /** 跑一个套件，返回 { pass, total, output }。 */
-function runSuite(suite, attempt) {
+function runSuite(suite, port) {
   return new Promise((resolve) => {
     const child = spawn(nodeExe, [path.join(here, suite.file)], {
       cwd: weaveRoot,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
-        // 每个套件给一组独立端口，避免和上一次的 TIME_WAIT 撞车
-        WEAVE_ELECTRON_PORT: String(9500 + attempt * 13 + Math.floor(Math.random() * 11)),
+        WEAVE_RUN_ID: RUN_ID,
+        WEAVE_ELECTRON_PORT: String(port),
       },
     })
     let output = ''
@@ -127,12 +132,13 @@ function runSuite(suite, attempt) {
       output += chunk
     })
     child.on('close', () => {
+      // 子进程退出后，把它可能残留的 Electron 子树清掉（只针对这一棵树）。
+      killTree(child.pid)
       const match = output.match(/(\d+)\/(\d+)[^\n]*checks passed/)
       if (match) {
         resolve({ pass: Number(match[1]), total: Number(match[2]), output })
         return
       }
-      // 中文汇总（"26/26 通过"）也认
       const cn = output.match(/(\d+)\/(\d+)\s*通过/)
       if (cn) {
         resolve({ pass: Number(cn[1]), total: Number(cn[2]), output })
@@ -147,32 +153,36 @@ const results = []
 let totalPass = 0
 let totalAll = 0
 
-for (const [index, suite] of SUITES.entries()) {
-  process.stdout.write(`${String(index + 1).padStart(2, '0')} ${suite.name} … `)
-  killStrays()
-  await waitForNoStrays()
-  cleanUserData()
-  await sleep(suite.ui ? 800 : 150)
+console.log(`run ${RUN_ID} · ${selected.length} 个套件\n`)
 
-  let result = await runSuite(suite, index)
+for (const [index, suite] of selected.entries()) {
+  process.stdout.write(`${String(index + 1).padStart(2, '0')} ${suite.name} … `)
+  cleanOwnUserData()
+  if (suite.ui) await sleep(300)
+
+  const port = await freePort()
+  let result = await runSuite(suite, port)
   let retried = false
-  for (let attempt = 0; attempt < 2 && (result.pass !== result.total || result.total === 0); attempt += 1) {
-    // 一次重试：把"环境噪声"和"真回归"分开
+  if (result.pass !== result.total || result.total === 0) {
     retried = true
     process.stdout.write('(重试) ')
-    killStrays()
-    await waitForNoStrays()
-    cleanUserData()
-    await sleep(1500)
-    result = await runSuite(suite, index + 100)
+    cleanOwnUserData()
+    await sleep(800)
+    result = await runSuite(suite, await freePort())
   }
 
   totalPass += result.pass
   totalAll += result.total
   const ok = result.total > 0 && result.pass === result.total
-  console.log(ok ? `${result.pass}/${result.total}${retried ? ' (重试后)' : ''}` : `失败 ${result.pass}/${result.total}`)
+  console.log(
+    ok
+      ? `${result.pass}/${result.total}${retried ? ' (重试后)' : ''}`
+      : `失败 ${result.pass}/${result.total}`,
+  )
   results.push({ ...suite, ...result, ok, retried })
 }
+
+cleanOwnUserData()
 
 console.log('')
 for (const item of results) {
@@ -183,7 +193,9 @@ for (const item of results) {
 }
 
 const failed = results.filter((item) => !item.ok)
-console.log(`\n${totalPass} / ${totalAll} 项通过，${results.length - failed.length}/${results.length} 个套件全绿`)
+console.log(
+  `\n${totalPass} / ${totalAll} 项通过，${results.length - failed.length}/${results.length} 个套件全绿`,
+)
 if (failed.length) {
   console.log(`失败套件: ${failed.map((item) => item.name).join(', ')}`)
   process.exit(1)

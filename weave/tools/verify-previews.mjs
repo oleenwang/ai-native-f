@@ -27,6 +27,7 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { removeDirWithRetry } from './test-utils.mjs'
+import { userDataPath } from './suite-env.mjs'
 
 const require = createRequire(import.meta.url)
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -528,7 +529,7 @@ async function checkApp(fixtureDir) {
     throw new Error('dist missing. Run: node node_modules/vite/bin/vite.js build')
   }
 
-  const userData = path.join(outDir, '.previews-userdata')
+  const userData = userDataPath(outDir, '.previews-userdata')
   removeDirWithRetry(userData)
   fs.mkdirSync(userData, { recursive: true })
 

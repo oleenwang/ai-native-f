@@ -15,6 +15,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { removeDirWithRetry } from './test-utils.mjs'
+import { userDataPath } from './suite-env.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const weaveRoot = path.resolve(here, '..')
@@ -92,7 +93,7 @@ async function main() {
 
   // Under shots/ so a leftover directory can never become an untracked file;
   // shots/ is build artifacts and already ignored.
-  const userData = path.join(outDir, '.locationbar-userdata')
+  const userData = userDataPath(outDir, '.locationbar-userdata')
   removeDirWithRetry(userData)
   fs.mkdirSync(userData, { recursive: true })
 

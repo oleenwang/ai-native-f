@@ -165,13 +165,33 @@ export function FilePane({ pane }: { pane: PaneState }) {
    * 立刻清卡的话卡片会闪一下就没，里面的按钮永远点不到。
    * 所以离开时先挂一个宽限定时器，指针进卡片就取消它。 */
   const hoverCloseTimer = useRef<number | null>(null)
+  /** 卡片的 DOM，用来判断指针是不是其实落在卡片上。 */
+  const hoverCardRef = useRef<HTMLDivElement | null>(null)
   const cancelCloseHover = () => {
     if (hoverCloseTimer.current !== null) {
       window.clearTimeout(hoverCloseTimer.current)
       hoverCloseTimer.current = null
     }
   }
-  const scheduleCloseHover = () => {
+  /**
+   * 离开行时延迟关闭；但**指针落在卡片上就不关**。
+   *
+   * 卡片是绝对定位的浮层，某些行位置下它会盖住光标所在的那一行。这时行会收到
+   * mouseleave，如果照常关闭，卡片消失 → 光标又落回行上 → 再打开，来回闪。
+   * 判断指针坐标是否在卡片矩形内，比调整定位更可靠 —— 它把"盖住了"这种
+   * 情况直接当成"用户正在读卡片"。
+   */
+  const scheduleCloseHover = (event?: { clientX: number; clientY: number }) => {
+    const card = hoverCardRef.current
+    if (event && card) {
+      const rect = card.getBoundingClientRect()
+      const inside =
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom
+      if (inside) return
+    }
     cancelCloseHover()
     hoverCloseTimer.current = window.setTimeout(() => {
       hoverCloseTimer.current = null
@@ -403,7 +423,7 @@ export function FilePane({ pane }: { pane: PaneState }) {
                   setHover({ name, path: entryPath, x, y })
                 }, 550)
               }}
-              onMouseLeave={scheduleCloseHover}
+              onMouseLeave={(event) => scheduleCloseHover({ clientX: event.clientX, clientY: event.clientY })}
               title={entry.path}
             >
               <span className="filerow__icon">{iconFor(entry.name, entry.type)}</span>
@@ -440,12 +460,13 @@ export function FilePane({ pane }: { pane: PaneState }) {
       {hover && (
         <div
           className="hovercard"
+          ref={hoverCardRef}
           style={{
             left: Math.min(hover.x, window.innerWidth - 440),
             top: Math.min(hover.y, window.innerHeight - 340),
           }}
           onMouseEnter={cancelCloseHover}
-          onMouseLeave={scheduleCloseHover}
+          onMouseLeave={(event) => scheduleCloseHover({ clientX: event.clientX, clientY: event.clientY })}
         >
           <div className="hovercard__head">
             <span className="hovercard__title">{hover.name}</span>

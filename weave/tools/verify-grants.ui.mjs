@@ -8,8 +8,10 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { chromium } from 'playwright-core'
+import { pickPort, userDataPath } from './suite-env.mjs'
+import { removeDirWithRetry } from './test-utils.mjs'
 
-const PORT = 9411
+const PORT = pickPort(9411)
 
 function probe() {
   return new Promise((resolve, reject) => {
@@ -28,8 +30,8 @@ function probe() {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export async function run({ check, weaveRoot }) {
-  const userData = path.join(weaveRoot, 'tools', '.grants-userdata')
-  fs.rmSync(userData, { recursive: true, force: true })
+  const userData = userDataPath(path.join(weaveRoot, 'tools'), '.grants-userdata')
+  removeDirWithRetry(userData)
   fs.mkdirSync(userData, { recursive: true })
 
   const electronExe = path.join(weaveRoot, 'node_modules', 'electron', 'dist', 'electron.exe')
@@ -172,6 +174,6 @@ export async function run({ check, weaveRoot }) {
     if (browser) await browser.close().catch(() => {})
     child.kill()
     await sleep(800)
-    fs.rmSync(userData, { recursive: true, force: true })
+    removeDirWithRetry(userData)
   }
 }
