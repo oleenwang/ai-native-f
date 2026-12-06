@@ -10,11 +10,20 @@ import NavTree from './components/NavTree'
 import PaneGrid from './components/PaneGrid'
 import AssistantPanel from './components/AssistantPanel'
 import StatusBar from './components/StatusBar'
+import { lazy, Suspense } from 'react'
+
+/* 首屏用不到的面板改成懒加载。
+ *
+ * 设置、重命名、活动、对比这四个只在用户主动打开时才出现，却一直被编进启动
+ * 包里 —— 合计约 86KB 源码，压缩后是启动时要解析和执行的代码。
+ * 拆出去之后启动包更小、首屏更快，代价只是第一次打开时多一次本地模块加载
+ * （Electron 里是从磁盘读已打包的 chunk，几毫秒）。 */
+const SettingsDialog = lazy(() => import('./components/SettingsDialog'))
+const RenameDialog = lazy(() => import('./components/RenameDialog'))
+const ActivityPanel = lazy(() => import('./components/ActivityPanel'))
+const ComparePanel = lazy(() => import('./components/ComparePanel'))
 import CommandPalette from './components/CommandPalette'
-import SettingsDialog from './components/SettingsDialog'
-import RenameDialog from './components/RenameDialog'
-import ComparePanel, { openCompare } from './components/ComparePanel'
-import ActivityPanel from './components/ActivityPanel'
+import { openCompare } from './components/ComparePanel'
 import ContextMenu from './components/ContextMenu'
 import ConfirmDialog from './components/ConfirmDialog'
 import { MockAssistantProvider } from './mock/assistant'
@@ -610,16 +619,16 @@ export default function App() {
       />
 
       {state.commandPaletteOpen && <CommandPalette />}
-      <SettingsDialog />
+      <Suspense fallback={null}><SettingsDialog /></Suspense>
 
-      {state.renameDialogOpen && <RenameDialog onClose={() => store.setRenameDialog(false)} />}
+      {state.renameDialogOpen && (<Suspense fallback={null}><RenameDialog onClose={() => store.setRenameDialog(false)} /></Suspense>)}
 
       {/* Directory comparison + text diff: a floating panel, not a pane, so the
           two compared panes stay visible underneath it. */}
-      <ComparePanel />
+      <Suspense fallback={null}><ComparePanel /></Suspense>
 
       {/* 活动：撤销 + AI 审计。浮层，不占窗格；入口在状态栏「活动」。 */}
-      {state.activityOpen && <ActivityPanel />}
+      {state.activityOpen && (<Suspense fallback={null}><ActivityPanel /></Suspense>)}
 
       <ContextMenu />
 
