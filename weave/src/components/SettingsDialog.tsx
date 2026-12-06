@@ -3,6 +3,7 @@ import { store, useStoreSnapshot } from '../state/store'
 import { GROUPS, type PermissionGroup } from '../core/permissions'
 import { SHORTCUTS, findConflicts } from '../core/shortcuts'
 import { isElectron } from '../core/fs-bridge'
+import { mcpConfigSnippet, providerFor } from '../core/assistant-providers'
 import SlotHost from './SlotHost'
 import { currentFolder, type WeaveSlotProps } from '../core/slot-providers'
 
@@ -18,7 +19,7 @@ import { currentFolder, type WeaveSlotProps } from '../core/slot-providers'
  */
 export default function SettingsDialog() {
   const state = useStoreSnapshot()
-  const [tab, setTab] = useState<'appearance' | 'permissions' | 'shortcuts' | 'network' | 'about'>('appearance')
+  const [tab, setTab] = useState<'ai' | 'appearance' | 'permissions' | 'shortcuts' | 'network' | 'about'>('ai')
 
   if (!state.settingsOpen) return null
 
@@ -43,6 +44,7 @@ export default function SettingsDialog() {
         <nav className="settings__tabs" role="tablist">
           {(
             [
+              ['ai', 'AI 助手'],
               ['appearance', '外观'],
               ['permissions', '权限'],
               ['shortcuts', '快捷键'],
@@ -63,6 +65,7 @@ export default function SettingsDialog() {
         </nav>
 
         <div className="settings__body">
+          {tab === 'ai' && <AiTab />}
           {tab === 'appearance' && <AppearanceTab />}
           {tab === 'permissions' && <PermissionsTab />}
           {tab === 'shortcuts' && <ShortcutsTab />}
@@ -361,6 +364,159 @@ function AboutTab() {
       {state === 'error' && (
         <div className="settings__warn" role="alert">
           {result?.error ?? '检查失败：网络不可用或没有配置访问令牌。'}
+        </div>
+      )}
+    </>
+  )
+}
+
+/**
+ * AI 助手设置。
+ *
+ * 这个页签是补上的：provider 选择器原本只存在于助手面板内部的「设置」标签里，
+ * 而面板文案写的是"到「设置」里换"，用户按字面去找应用设置（齿轮）会扑空 ——
+ * 那里当时没有任何 AI 项。现在按"你想怎么用 AI"来问，而不是按实现术语。
+ */
+function AiTab() {
+  const state = useStoreSnapshot()
+  const [mcp, setMcp] = useState<{ scriptPath: string; enabled: boolean; port: number | null; runner?: { command: string; env: Record<string, string> } } | null>(null)
+  const [url, setUrl] = useState(state.assistantUrl ?? '')
+  const [copied, setCopied] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!isElectron()) return
+    void window.weave?.mcp?.config?.().then((value) => setMcp(value ?? null))
+  }, [])
+
+  const snippet = useMemo(
+    () =>
+      mcp
+        ? mcpConfigSnippet(mcp.scriptPath, {
+            command: mcp.runner?.command,
+            env: mcp.runner?.env,
+          })
+        : '',
+    [mcp],
+  )
+
+  const copySnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(snippet)
+      setCopied(true)
+      setNotice('已复制，粘到客户端的 MCP 配置里，然后重启那个客户端。')
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setNotice('复制失败，请手动选中下面这段。')
+    }
+  }
+
+  const choose = (mode: 'embed' | 'external' | 'mock' | 'null') => {
+    if (mode === 'embed') {
+      store.setAssistantProvider('embed', url || state.assistantUrl)
+      return
+    }
+    store.setAssistantProvider(mode)
+    setNotice(null)
+  }
+
+  return (
+    <>
+      <div className="settings__row">
+        <div>
+          <div className="settings__label">现在用的是</div>
+          <div className="settings__hint">在下面选一个。选错随时可以改回来，不会丢东西。</div>
+        </div>
+        <div className="settings__choices">
+          <span className="settings__badge">{providerFor(state.assistantMode).label}</span>
+        </div>
+      </div>
+
+      {/* ---- 推荐：外部客户端 ---- */}
+      <div className={`settings__card${state.assistantMode === 'external' ? ' settings__card--on' : ''}`}>
+        <div className="settings__cardhead">
+          <span className="settings__cardtitle">用你自己的 AI（推荐）</span>
+          <span className="settings__tag">MCP</span>
+        </div>
+        <p className="settings__cardbody">
+          你已经在用的 AI 客户端 —— DSH、Claude Desktop、Cursor、Cline 等等 —— 都能直接操作 Weave
+          里你正在看的文件和网页。Weave 自带一个 MCP 服务，配置一次就行，不用改任何代码。
+        </p>
+        <ol className="settings__steps">
+          <li>复制下面这段配置。</li>
+          <li>粘到你那个 AI 客户端的 MCP 配置里（一个 JSON 文件）。</li>
+          <li>重启那个客户端。之后它就能调用 <code>weave_*</code> 开头的工具。</li>
+        </ol>
+        <pre className="settings__code">{snippet || '（读取 Weave 的 MCP 配置…）'}</pre>
+        <div className="settings__cardactions">
+          <button className="iconbtn iconbtn--accent" onClick={() => void copySnippet()} disabled={!snippet}>
+            {copied ? '已复制' : '复制配置'}
+          </button>
+          <button
+            className={`iconbtn${state.assistantMode === 'external' ? '' : ' iconbtn--accent'}`}
+            onClick={() => choose('external')}
+          >
+            {state.assistantMode === 'external' ? '当前就是这个' : '用这个'}
+          </button>
+        </div>
+        <div className="settings__hint">
+          {mcp?.runner?.command
+            ? '配置里用的是 Weave 自己的可执行文件（以 Node 模式运行），所以不需要另外安装 Node.js。'
+            : '配置里默认写 node，需要机器上装过 Node.js 并在 PATH 里。'}
+        </div>
+      </div>
+
+      {/* ---- 内嵌 ---- */}
+      <div className={`settings__card${state.assistantMode === 'embed' ? ' settings__card--on' : ''}`}>
+        <div className="settings__cardhead">
+          <span className="settings__cardtitle">把 AI 网页嵌进右侧面板</span>
+        </div>
+        <p className="settings__cardbody">
+          如果那个助手有网页版，可以直接嵌进来，不用切窗口。填它的地址。
+        </p>
+        <div className="settings__inline">
+          <input
+            className="settings__input"
+            value={url}
+            placeholder="https://…（助手网页地址）"
+            onChange={(event) => setUrl(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') choose('embed')
+            }}
+          />
+          <button className="iconbtn iconbtn--accent" onClick={() => choose('embed')}>
+            {state.assistantMode === 'embed' ? '更新地址' : '用这个'}
+          </button>
+        </div>
+        <div className="settings__hint">
+          嵌进来的网页默认拿不到 Weave 的能力（跨域限制）。要让它操作文件，还是走上面的 MCP。
+        </div>
+      </div>
+
+      {/* ---- 演示 / 关闭 ---- */}
+      <div className="settings__row">
+        <div>
+          <div className="settings__label">先看看长什么样 / 不要助手</div>
+          <div className="settings__hint">
+            演示模式用假数据展示面板形态，不接任何 AI、不执行任何操作。
+          </div>
+        </div>
+        <div className="settings__choices">
+          <button
+            className={`iconbtn${state.assistantMode === 'mock' ? '' : ' iconbtn--accent'}`}
+            onClick={() => choose('mock')}
+          >
+            {state.assistantMode === 'mock' ? '当前是演示' : '演示模式'}
+          </button>
+          <button className="iconbtn" onClick={() => choose('null')}>
+            {state.assistantMode === 'null' ? '当前已关闭' : '关掉助手'}
+          </button>
+        </div>
+      </div>
+
+      {notice && (
+        <div className="settings__hint" role="status">
+          {notice}
         </div>
       )}
     </>

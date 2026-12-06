@@ -88,17 +88,22 @@ export function isValidAssistantUrl(url: string): boolean {
  * Deliberately generic: it is the same JSON for every vendor, which is what
  * "not bound to DSH" means in practice.
  */
-export function mcpConfigSnippet(scriptPath: string): string {
-  return JSON.stringify(
-    {
-      mcpServers: {
-        weave: {
-          command: 'node',
-          args: [scriptPath],
-        },
-      },
-    },
-    null,
-    2,
-  )
+export interface McpSnippetOptions {
+  /** 可执行文件；默认 'node'。打包版会传 Weave.exe（配 ELECTRON_RUN_AS_NODE）。 */
+  command?: string
+  env?: Record<string, string>
+}
+
+/**
+ * 生成 MCP 客户端要粘的配置。
+ *
+ * 默认写 'node' 是错的默认值：很多 Windows 机器 PATH 里没有 node，粘过去会报
+ * "找不到命令"，而用户看不到原因。调用方应传 Weave 自己的可执行文件 +
+ * ELECTRON_RUN_AS_NODE，那样零前置条件。
+ */
+export function mcpConfigSnippet(scriptPath: string, options: McpSnippetOptions = {}): string {
+  const command = options.command ?? 'node'
+  const server: Record<string, unknown> = { command, args: [scriptPath] }
+  if (options.env && Object.keys(options.env).length > 0) server.env = options.env
+  return JSON.stringify({ mcpServers: { weave: server } }, null, 2)
 }

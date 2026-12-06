@@ -153,7 +153,7 @@ export default function AssistantPanel({
               <div className="hint">
                 助手已关闭。这是一个纯文件管理器 + 浏览器。
                 <br />
-                需要时到「设置」里换回其他模式。
+                需要时到「设置 → AI 助手」换回其他模式。
               </div>
             </div>
           )}
@@ -213,7 +213,7 @@ function EmbeddedAssistant({ url }: { url: string }) {
         <div className="hint">
           还没有填写助手地址。
           <br />
-          到「设置」里选一个 provider，填入它的 Web 地址即可 —— DSH、WorkBuddy、Qoder 或任何提供网页界面的助手。
+          到「设置 → AI 助手」里选一种用法：用你自己的 AI 客户端（MCP），或把 AI 网页嵌进这个面板。
         </div>
       </div>
     )
@@ -532,7 +532,7 @@ function MockAssistant({ onOpenArtifact }: { onOpenArtifact: (path: string) => v
           <div className="hint">
             演示模式：工具卡片与产物都是模拟的。
             <br />
-            要接真实 AI，到「设置」里换成「内嵌」或「外部客户端」。
+            要接真实 AI，打开「设置 → AI 助手」选一种用法 —— 复制一段配置就能接上。
           </div>
         )}
         {state.messages.map((message) => (

@@ -29,6 +29,16 @@ const previewExtra = require('./preview-extra.cjs')
 const { applySecurity } = require('./security.cjs')
 
 const isDev = process.env.WEAVE_DEV === '1'
+
+/* Pin the app name before anything reads userData.
+ *
+ * Unpackaged, Electron derives the name from the `electron` package rather than
+ * ours, so the dev build wrote its state to `%APPDATA%\Electron` while the
+ * packaged build used `%APPDATA%\Weave`. The MCP forwarder only looks for the
+ * descriptor under the product name, so a client connecting to a dev build found
+ * a stale `mcp.json` from some earlier session and failed with ECONNREFUSED —
+ * a confusing failure with no visible cause. One name, one folder. */
+app.setName('Weave')
 const devUrl = process.env.WEAVE_DEV_URL || 'http://127.0.0.1:5183/'
 const showWindow = process.env.WEAVE_SHOW !== '0'
 
@@ -222,6 +232,20 @@ app.whenReady().then(() => {
     scriptPath: path.join(__dirname, '..', 'weave-mcp.cjs'),
     enabled: Boolean(mcpBridgeHandle),
     port: mcpBridgeHandle?.port ?? null,
+    /* How an external client should launch the forwarder.
+     *
+     * `node` is the obvious answer and the wrong default here: plenty of Windows
+     * machines have no node on PATH (this one did not), so the pasted config
+     * would fail with "command not found" for a reason the user cannot see.
+     * Weave's own executable is an Electron binary, and Electron can run a plain
+     * script when ELECTRON_RUN_AS_NODE is set — so this needs zero prerequisites. */
+    runner: {
+      command: app.getPath('exe'),
+      env: { ELECTRON_RUN_AS_NODE: '1' },
+      note: '用 Weave 自带的 Electron 当 Node 跑，不需要另外装 Node.js',
+    },
+    // Kept for anyone who prefers a system node.
+    nodeAlternative: { command: 'node', args: [] },
   }))
 
   // Plugins live beside the app's data so they survive updates and are easy to

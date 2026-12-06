@@ -1467,3 +1467,108 @@ webview.assistant__embed {
   color: var(--wg-text-faint);
   border-bottom: 1px dashed var(--wg-border);
 }
+/* ---- 设置页：AI 助手卡片 ------------------------------------------------
+   这个页签要回答的是"你想怎么用 AI"，所以用卡片 + 编号步骤，而不是
+   一行行开关。用户之前就是在这里卡住的：设置里根本没有入口。 */
+
+.settings__card {
+  border: 1px solid var(--wg-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  background: var(--wg-bg-raised);
+}
+
+.settings__card--on {
+  border-color: var(--wg-accent);
+  box-shadow: inset 3px 0 0 var(--wg-accent);
+}
+
+.settings__cardhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.settings__cardtitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wg-text);
+}
+
+.settings__tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--wg-border);
+  color: var(--wg-text-muted);
+}
+
+.settings__cardbody {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--wg-text-muted);
+}
+
+.settings__steps {
+  margin: 0 0 10px;
+  padding-left: 20px;
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--wg-text-muted);
+}
+
+.settings__steps code {
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--wg-bg-sunken);
+  color: var(--wg-text);
+}
+
+.settings__code {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--wg-bg-sunken);
+  border: 1px solid var(--wg-border);
+  font-family: var(--wg-font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--wg-text);
+  white-space: pre;
+  overflow: auto;
+  max-height: 180px;
+}
+
+.settings__cardactions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.settings__inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.settings__input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--wg-border);
+  background: var(--wg-bg-sunken);
+  color: var(--wg-text);
+  font-size: 12px;
+}
+
+.settings__input:focus {
+  outline: none;
+  border-color: var(--wg-accent);
+}
