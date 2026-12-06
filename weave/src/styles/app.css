@@ -1663,3 +1663,34 @@ webview.assistant__embed {
   height: 22px;
   padding: 0 10px;
 }
+/* 日志预览（插件扩展点示例）。 */
+.preview__log {
+  font-family: var(--wg-font-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.preview__logline {
+  display: flex;
+  gap: 10px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.preview__logline-no {
+  flex-shrink: 0;
+  width: 32px;
+  text-align: right;
+  color: var(--wg-text-faint);
+  user-select: none;
+}
+
+.preview__logline--warn {
+  color: var(--wg-warn);
+}
+
+.preview__logline--error {
+  color: var(--wg-danger);
+}

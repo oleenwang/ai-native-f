@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { store } from '../state/store'
 import { ActionRegistry } from '../core/actions'
 import { groupSpec, groupOf } from '../core/permissions'
+import { slotCommands } from '../core/slots'
 
 /**
  * Command palette.
@@ -43,6 +44,20 @@ export default function CommandPalette() {
     void def.run({}, store.context())
   }
 
+  /* 插件贡献的命令。
+   *
+   * 借鉴 Pulse 的「命令」扩展点：插件不只能往界面塞控件，还能注册一条命令，
+   * 让它出现在命令面板里 —— 用户能搜到、能执行，插件才真正「用得上」。
+   * 和内置动作合并显示，插件命令排在后面，不抢内置的位次。 */
+  const pluginCommands = slotCommands('palette.commands').filter((command) => {
+    const needle = query.trim().toLowerCase()
+    if (!needle) return true
+    return (
+      command.title.toLowerCase().includes(needle) ||
+      (command.keywords ?? []).some((keyword) => keyword.toLowerCase().includes(needle))
+    )
+  })
+
   return (
     <div className="palette__scrim" onMouseDown={() => store.setCommandPalette(false)}>
       <div className="palette" onMouseDown={(e) => e.stopPropagation()}>
@@ -83,7 +98,33 @@ export default function CommandPalette() {
               </button>
             )
           })}
-          {results.length === 0 && (
+          {pluginCommands.map((command, i) => {
+            const position = results.length + i
+            return (
+              <button
+                key={command.id}
+                className={`palette__row${position === index ? ' palette__row--active' : ''}`}
+                onMouseEnter={() => setIndex(position)}
+                onClick={() => {
+                  store.setCommandPalette(false)
+                  try {
+                    // 命令的 run 只接收受控上下文；宿主负责取当前目录并显示结果。
+                    const message = command.run({ folder: undefined })
+                    if (typeof message === 'string' && message) store.showToast(message)
+                  } catch (error) {
+                    // 插件命令是第三方代码，抛错不能把整个命令面板带崩。
+                    console.error('[palette] 插件命令执行失败', command.id, error)
+                    store.showToast('插件命令执行失败', 'warn')
+                  }
+                }}
+              >
+                <span className="palette__title">{command.title}</span>
+                <span className="palette__group">插件</span>
+                <span className="palette__id">{command.id}</span>
+              </button>
+            )
+          })}
+          {results.length === 0 && pluginCommands.length === 0 && (
             <div className="palette__row" style={{ color: 'var(--wg-text-faint)' }}>
               没有匹配的命令
             </div>

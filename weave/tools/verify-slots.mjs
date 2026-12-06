@@ -61,6 +61,9 @@ const SLOT_NAMES = [
   'assistant.tabs',
   'settings.sections',
   'detailbar.sections',
+  // 借鉴 Pulse 插件 SDK 补的两个扩展点：预览接管与命令注册。
+  'preview.override',
+  'palette.commands',
 ]
 const NOTES_CONTRIBUTION = 'notes-panel:slots/notes.js'
 
@@ -485,7 +488,7 @@ async function main() {
       names: window.__weaveSlots?.names ?? [],
     }))
     check(
-      'Slot 清单：7 个第一版 slot 名',
+      'Slot 清单：9 个 slot 名（含预览与命令两个插件扩展点）',
       api.present &&
         api.names.length === SLOT_NAMES.length &&
         SLOT_NAMES.every((name) => api.names.includes(name)),
@@ -812,9 +815,9 @@ async function main() {
       8000,
     )
     check(
-      'detailbar.sections 挂在悬停预览卡底部，且卡片仍是 pointer-events: none（纯展示）',
+      'detailbar.sections 挂在悬停预览卡底部（卡片可交互，能点「打开」）',
       hoverSection.hosts === 1 &&
-        hoverSection.pointerEvents === 'none' &&
+        hoverSection.pointerEvents === 'auto' &&
         (hoverSection.text ?? '').includes('加入暂存区'),
       JSON.stringify(hoverSection),
     )
@@ -1009,12 +1012,17 @@ async function main() {
       JSON.stringify(assistantGone),
     )
 
-    // --- all seven, in one place -----------------------------------------
-    const missingSlots = SLOT_NAMES.filter((name) => !seen.has(name))
+    // --- all the always-mounted slots, in one place ----------------------
+    // preview.override 与 palette.commands 是按需挂载的（只有预览 .log 或打开
+    // 命令面板时才存在），所以不在这条断言里；它们下面单独验。
+    const HOSTED = SLOT_NAMES.filter(
+      (name) => name !== 'preview.override' && name !== 'palette.commands',
+    )
+    const missingSlots = HOSTED.filter((name) => !seen.has(name))
     check(
-      '7 个 Slot 名都在真实宿主里出现过，且每个宿主的贡献数 > 0',
+      '7 个常驻 Slot 都在真实宿主里出现过，且每个宿主的贡献数 > 0',
       missingSlots.length === 0,
-      `${seen.size}/7 · ` +
+      `${seen.size}/${HOSTED.length} · ` +
         [...seen.entries()].map(([name, row]) => `${name}=${row.count}`).join(' ') +
         (missingSlots.length ? ` · missing: ${missingSlots.join(',')}` : ''),
     )

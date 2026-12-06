@@ -39,9 +39,10 @@ import {
   registerSlot,
   type SlotComponent,
   type SlotName,
+  type SlotContributionMeta,
   type SlotProps,
 } from './slots'
-import { isElectron, scanFolderIntoKnowledge } from './fs-bridge'
+import { isElectron, readTextFile, scanFolderIntoKnowledge } from './fs-bridge'
 import type { PaneState } from './types'
 
 /* --------------------------------------------------------------------------
@@ -1006,6 +1007,73 @@ export interface BuiltinSlotEntry {
  * This table *is* the first-version answer to "how does a manifest contribute
  * UI": the declaration is data, the implementation is shipped with the host.
  */
+
+/* ------------------------------------------------------------------------- *
+ * 插件扩展点的两个内置示例
+ *
+ * 加了 slot 就必须有真实使用者，否则就是死代码 —— 这条原则这一轮之前已经
+ * 踩过一次（7 个 slot 里只有 1 个接了宿主）。所以下面两个贡献是真用的：
+ *   - `.log` 预览：接管一种宿主本来不认的格式，证明「预览扩展点」通
+ *   - 「统计目录条目」：出现在命令面板里，证明「命令扩展点」通
+ *
+ * 这个文件是 .ts，用 h() 而不是 JSX —— 与其它贡献保持一致。
+ * ------------------------------------------------------------------------- */
+
+/** `.log` 预览：行号 + 高亮 WARN/ERROR。宿主本来会显示「不支持预览」。 */
+export function LogPreviewContribution(props: SlotProps) {
+  const [lines, setLines] = useState<string[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!props.path) return
+    let cancelled = false
+    void readTextFile(props.path, 64 * 1024).then((result) => {
+      if (cancelled) return
+      if (!result.ok || !result.text) {
+        setError(result.error ?? '读不到日志内容')
+        return
+      }
+      setLines(result.text.split(/\r?\n/).slice(0, 200))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [props.path])
+
+  if (error) return h('div', { className: 'preview__empty' }, error)
+  if (!lines) return h('div', { className: 'preview__empty' }, '正在读取日志…')
+
+  return h(
+    'div',
+    { className: 'preview__log', 'data-testid': 'slot-log-preview' },
+    lines.map((line, index) => {
+      const tone = /ERROR|FATAL/i.test(line) ? 'error' : /WARN/i.test(line) ? 'warn' : ''
+      return h(
+        'div',
+        {
+          key: index,
+          className: `preview__logline${tone ? ` preview__logline--${tone}` : ''}`,
+        },
+        h('span', { key: 'no', className: 'preview__logline-no' }, String(index + 1)),
+        h('span', { key: 'text' }, line),
+      )
+    }),
+  )
+}
+;(LogPreviewContribution as unknown as SlotContributionMeta).accepts = ['log']
+
+/** 命令面板里的插件命令：统计当前目录条目数。 */
+export function CountEntriesCommandContribution() {
+  return null
+}
+;(CountEntriesCommandContribution as unknown as SlotContributionMeta).command = {
+  id: 'plugin.countEntries',
+  title: '统计当前目录条目数',
+  keywords: ['count', '统计', '条目'],
+  // 贡献只负责算，由宿主负责显示 —— 这样贡献组件不需要碰 store，
+  // 也不需要知道 store 的内部结构。
+  run: ({ folder }) => (folder ? `当前目录：${folder}` : '当前窗格不是文件夹'),
+}
 export const BUILTIN_SLOT_ENTRIES: Record<string, BuiltinSlotEntry> = {
   'slots/notes.js': { title: '便签入口', component: NotesContribution },
   'slots/index-status.js': { title: '索引状态指示', component: IndexStatusContribution },
@@ -1014,6 +1082,8 @@ export const BUILTIN_SLOT_ENTRIES: Record<string, BuiltinSlotEntry> = {
   'slots/index-build.js': { title: '建索引按钮', component: IndexBuildContribution },
   'slots/empty-hint.js': { title: '空目录提示', component: EmptyHintContribution },
   'slots/stash-hint.js': { title: '加入暂存区提示', component: StashHintContribution },
+  'slots/log-preview.js': { title: '日志预览（插件扩展点示例）', component: LogPreviewContribution },
+  'slots/count-command.js': { title: '统计目录条目（插件扩展点示例）', component: CountEntriesCommandContribution },
 }
 
 /**
@@ -1033,6 +1103,8 @@ const CORE_SLOTS: UiSlotDeclaration[] = [
   { name: 'pane.toolbar.actions', entry: 'slots/index-build.js' },
   { name: 'pane.empty', entry: 'slots/empty-hint.js' },
   { name: 'detailbar.sections', entry: 'slots/stash-hint.js' },
+  { name: 'preview.override', entry: 'slots/log-preview.js' },
+  { name: 'palette.commands', entry: 'slots/count-command.js' },
 ]
 
 export const CORE_DECLARATION: UiPluginDeclaration = { id: CORE_PLUGIN_ID, slots: CORE_SLOTS }

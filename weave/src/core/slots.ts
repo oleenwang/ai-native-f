@@ -46,6 +46,10 @@ export type SlotName = (typeof SLOT_NAMES)[number]
 export interface SlotProps {
   /** The pane this host belongs to, when the slot is per-pane. */
   paneId?: string
+  /** preview.override 用：正在预览的文件名、路径与扩展名。 */
+  fileName?: string
+  path?: string
+  ext?: string
   /** The host is narrow (sidebar rail), so the contribution may drop its label. */
   compact?: boolean
   /**
@@ -220,4 +224,48 @@ declare global {
 
 if (typeof window !== 'undefined') {
   window.__weaveSlots = debugApi
+}
+
+/**
+ * 贡献可以挂在组件上的静态元数据。
+ *
+ * 为什么放在组件上而不是注册参数里：注册表已经验收过（`registerSlot(name, id,
+ * component)`），加参数会动到契约；而静态属性是纯增量，老贡献不受影响。
+ *
+ * - `accepts`：这个贡献接管哪些扩展名（`preview.override` 用）。
+ * - `command`：往命令面板加一条命令（`palette.commands` 用）。
+ */
+export interface SlotContributionMeta {
+  accepts?: string[]
+  /** un 返回一句话由宿主显示 —— 贡献组件不碰 store，宿主负责反馈。 */
+  command?: {
+    id: string
+    title: string
+    keywords?: string[]
+    run: (context: { folder?: string }) => string | void
+  }
+}
+
+function metaOf(contribution: SlotContribution): SlotContributionMeta {
+  return (contribution.component as unknown as SlotContributionMeta) ?? {}
+}
+
+/** 有没有贡献声明要接管这个扩展名。 */
+export function slotAccepts(name: SlotName, extension: string): boolean {
+  const ext = extension.replace(/^\./, '').toLowerCase()
+  return getSlotSnapshot(name).some((contribution) =>
+    (metaOf(contribution).accepts ?? []).some((item) => item.replace(/^\./, '').toLowerCase() === ext),
+  )
+}
+
+/** 命令面板要额外列出的命令。 */
+export function slotCommands(name: SlotName): {
+  id: string
+  title: string
+  keywords?: string[]
+  run: (context: { folder?: string }) => string | void
+}[] {
+  return getSlotSnapshot(name)
+    .map((contribution) => metaOf(contribution).command)
+    .filter((command): command is NonNullable<typeof command> => Boolean(command))
 }

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { readMockFile, urlFromShortcut, type MockFileContent } from '../mock/content'
 import { isElectron, readImageDataUrl, readTextFile } from '../core/fs-bridge'
 import MediaPreview from './previews/MediaPreview'
+import SlotHost from './SlotHost'
+import { slotAccepts } from '../core/slots'
 import { mediaKindFor, type MediaKind } from './previews/media-kinds'
 
 /**
@@ -97,6 +99,22 @@ export default function FilePreview({ name, path, onOpenWeb, compact = false }: 
   }, [mediaKind, name, path, useDisk])
 
   const mockContent = useMemo(() => readMockFile(name), [name])
+
+  /* 插件接管预览。
+   *
+   * 借鉴 Pulse 的「预览增强包」：插件声明 accepts（比如 7z/epub/ipynb），
+   * 宿主发现有贡献认领这个扩展名，就把预览交给它，而不是落到"不支持预览"。
+   * 这是插件能真正扩展能力、而不只是往界面角落塞东西的关键。 */
+  const extension = (name.includes('.') ? name.split('.').pop() ?? '' : '').toLowerCase()
+  const pluginHandles = Boolean(extension) && slotAccepts('preview.override', extension)
+  if (pluginHandles) {
+    return (
+      <SlotHost
+        name="preview.override"
+        slotProps={{ fileName: name, path, ext: extension, compact }}
+      />
+    )
+  }
 
   if (useDisk) {
     if (mediaKind && path) {
