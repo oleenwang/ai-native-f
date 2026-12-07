@@ -10,6 +10,7 @@ import type { FileEntry } from '../../core/types'
 import {
   EmptyState,
   FileGlyph,
+  GitDotFor,
   formatSize,
   glyphColor,
   type EntryViewProps,
@@ -68,7 +69,7 @@ const NAME_STYLE: CSSProperties = {
  * （每栏一个 entries 数组），届时再按列渲染。
  */
 export default function ListView(props: EntryViewProps) {
-  const { entries, selected, onSelect, onOpen, onContextMenu } = props
+  const { entries, selected, onSelect, onOpen, onContextMenu, gitIndex } = props
   const selectedSet = useMemo(() => new Set(selected), [selected])
   const [hovered, setHovered] = useState<string | null>(null)
 
@@ -135,6 +136,8 @@ export default function ListView(props: EntryViewProps) {
         <span style={{ color: glyphColor(entry), display: 'inline-flex' }}>
           <FileGlyph entry={entry} size={13} />
         </span>
+        {/* Git 色标放在文件名之前：一眼扫一列，和 `git status` 的输出顺序一致。 */}
+        <GitDotFor index={gitIndex} path={entry.path} />
         <span style={NAME_STYLE}>{entry.name}</span>
         <span
           style={{

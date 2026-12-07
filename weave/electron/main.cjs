@@ -27,6 +27,9 @@ const indexService = require('./index-service.cjs')
 const aiProviders = require('./ai-providers.cjs')
 const auditLog = require('./audit-log.cjs')
 const undoLog = require('./undo-log.cjs')
+const jobs = require('./jobs.cjs')
+const contentHash = require('./content-hash.cjs')
+const gitStatus = require('./git-status.cjs')
 const compareService = require('./compare.cjs')
 const thumbnailService = require('./thumbnail.cjs')
 const previewExtra = require('./preview-extra.cjs')
@@ -193,17 +196,74 @@ const MIME_BY_EXT = {
   '.bmp': 'image/bmp',
   '.svg': 'image/svg+xml',
   '.avif': 'image/avif',
+  // 视频/音频也走这个协议（P2-2）。MIME 不对时 <video> 直接拒播，所以这几个
+  // 不是"顺手加的"：没有它们，拖动进度条时的 206 就没有意义。
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.mkv': 'video/x-matroska',
+  '.ogv': 'video/ogg',
+  '.ogg': 'audio/ogg',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.flac': 'audio/flac',
+}
+
+/**
+ * 解析单段 `Range: bytes=…`。
+ *
+ * 返回值有三种：
+ *   { kind: 'range', start, end }   → 206 + Content-Range
+ *   { kind: 'unsatisfiable' }        → 416 + `Content-Range: bytes * / <size>`
+ *   { kind: 'ignore' }               → 按 RFC 7233 忽略 Range，仍回 200 整份
+ *
+ * 为什么"语法不对就忽略"而不是 416：416 是**合法但取不到**（起点超过文件长度）。
+ * 语法错误按规范必须当成没带 Range —— 浏览器发 `bytes=0-` 这类探测时，回 416
+ * 会让它以为整个文件不可读。
+ *
+ * 多段 Range（`bytes=0-99,200-299`）这里不实现，直接忽略回 200：单段就够视频拖动
+ * 用了，而 multipart/byteranges 的响应格式没有任何一方在这条链路上需要。
+ *
+ * @param {string | null} header
+ * @param {number} size
+ */
+function parseByteRange(header, size) {
+  const text = String(header ?? '').trim()
+  if (!text) return { kind: 'none' }
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(text)
+  if (!match) return { kind: 'ignore' }
+  const [, rawStart, rawEnd] = match
+  if (!rawStart && !rawEnd) return { kind: 'ignore' }
+
+  if (!rawStart) {
+    // 后缀范围 `bytes=-N`：最后 N 个字节。Chromium 读 WebM 的 Cues 时会用这种。
+    const suffix = Number(rawEnd)
+    if (!Number.isFinite(suffix)) return { kind: 'ignore' }
+    if (suffix <= 0) return { kind: 'unsatisfiable' }
+    if (size === 0) return { kind: 'unsatisfiable' }
+    return { kind: 'range', start: Math.max(0, size - suffix), end: size - 1 }
+  }
+
+  const start = Number(rawStart)
+  const end = rawEnd ? Number(rawEnd) : size - 1
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return { kind: 'ignore' }
+  if (end < start) return { kind: 'ignore' }
+  if (start >= size) return { kind: 'unsatisfiable' }
+  return { kind: 'range', start, end: Math.min(end, size - 1) }
 }
 
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'weave-file',
-    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
+    // corsEnabled 是给 fetch() 用的：光有 supportFetchAPI，跨源的 fetch 还是会被挡。
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
   },
   {
     // 缩略图没有源文件可指（主进程生成的），所以单独一个 scheme。
     scheme: 'weave-thumb',
-    privileges: { standard: true, secure: true, supportFetchAPI: true },
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
   },
 ])
 
@@ -244,19 +304,113 @@ app.whenReady().then(() => {
     }
   })
 
+  /* weave-file://local/<urlencoded 绝对路径> → 直接流式返回文件。
+   *
+   * 只允许 allowlist 内的路径（fsService.resolveSafe 是同一套规则），
+   * 所以这个协议不比现有 IPC 更宽松 —— 它只是换了一条更快的传输通道。
+   *
+   * Range 支持（P2-2）：`Range: bytes=start-end` → 206 + `Content-Range`，
+   * 越界 → 416。视频预览的 <video> 直接指向这个地址，拖动进度条时 Chromium
+   * 只取需要的那一段，而不是把整段视频重下一遍。图片预览也走同一条路，只是
+   * 图片通常一次性取完，Range 在这里不会额外做什么。
+   *
+   * 日志：WEAVE_RANGE_LOG=1 时把每次请求（含 Range 头与状态码）打到 stdout。
+   * 验收脚本靠它证明"拖动进度条确实触发了新的分段请求"，平时不输出。 */
   protocol.handle('weave-file', async (request) => {
     try {
       const url = new URL(request.url)
       const target = decodeURIComponent(url.pathname.replace(/^\//, ''))
       const safe = fsService.resolveSafe(target)
       if (!safe.ok) return new Response('forbidden', { status: 403 })
-      // 用流而不是 net.fetch(file:)：后者在自定义协议里拿不到内容。
-      // 流式返回意味着大图不会被整份读进内存再复制一次。
+
+      // 目录、被独占的文件：如实 404，而不是让 Chromium 等一个永远不来的 body。
+      let stat
+      try {
+        stat = fs.statSync(safe.path)
+      } catch {
+        return new Response('not found', { status: 404 })
+      }
+      if (!stat.isFile()) return new Response('not a file', { status: 404 })
+
+      const size = stat.size
+      const mime = MIME_BY_EXT[path.extname(safe.path).toLowerCase()] ?? 'application/octet-stream'
+      const rangeHeader = request.headers.get('range')
+      const parsed = parseByteRange(rangeHeader, size)
+
+      const logRequest = (status, detail) => {
+        if (process.env.WEAVE_RANGE_LOG !== '1') return
+        console.log(
+          `WEAVE_FILE_REQ ${JSON.stringify({
+            path: safe.path,
+            range: rangeHeader ?? null,
+            status,
+            size,
+            start: detail?.start ?? null,
+            end: detail?.end ?? null,
+          })}`,
+        )
+      }
+
+      if (parsed.kind === 'unsatisfiable') {
+        logRequest(416)
+        return new Response('range not satisfiable', {
+          status: 416,
+          headers: {
+            'content-range': `bytes */${size}`,
+            'accept-ranges': 'bytes',
+            'content-type': 'text/plain; charset=utf-8',
+          },
+        })
+      }
+
+      if (parsed.kind === 'range') {
+        logRequest(206, parsed)
+        const stream = fs.createReadStream(safe.path, { start: parsed.start, end: parsed.end })
+        return new Response(Readable.toWeb(stream), {
+          status: 206,
+          headers: {
+            'content-type': mime,
+            'content-length': String(parsed.end - parsed.start + 1),
+            'content-range': `bytes ${parsed.start}-${parsed.end}/${size}`,
+            'accept-ranges': 'bytes',
+            'cache-control': 'no-cache',
+          // fetch() 是 cors 模式，没有这个头会直接 Failed to fetch（<img> 不受影响）。
+          // 协议只服务 allowlist 内的路径，通配来源不会放宽可达范围。
+          'access-control-allow-origin': '*',
+          'access-control-expose-headers': 'content-range, content-length, accept-ranges',
+          },
+        })
+      }
+
+      // 没有 Range（或语法不可解析）：整份 200。仍然声明 accept-ranges，让
+      // Chromium 知道下一次可以只取一段。
+      logRequest(200)
+      if (request.method === 'HEAD') {
+        return new Response(null, {
+          status: 200,
+          headers: {
+            'content-type': mime,
+            'content-length': String(size),
+            'accept-ranges': 'bytes',
+            'cache-control': 'no-cache',
+          // fetch() 是 cors 模式，没有这个头会直接 Failed to fetch（<img> 不受影响）。
+          // 协议只服务 allowlist 内的路径，通配来源不会放宽可达范围。
+          'access-control-allow-origin': '*',
+          'access-control-expose-headers': 'content-range, content-length, accept-ranges',
+          },
+        })
+      }
       const stream = fs.createReadStream(safe.path)
       return new Response(Readable.toWeb(stream), {
         headers: {
-          'content-type': MIME_BY_EXT[path.extname(safe.path).toLowerCase()] ?? 'application/octet-stream',
+          'content-type': mime,
+          'content-length': String(size),
+          'accept-ranges': 'bytes',
           'cache-control': 'no-cache',
+          // fetch() 是 cors 模式，没有这个头会直接 Failed to fetch（<img> 不受影响）。
+          // 协议只服务 allowlist 内的路径，通配来源不会放宽可达范围。
+          'access-control-allow-origin': '*',
+          'access-control-expose-headers': 'content-range, content-length, accept-ranges',
         },
       })
     } catch {
@@ -362,6 +516,25 @@ app.whenReady().then(() => {
    * 审计是只读的：谁在何时对哪个目标做了什么、结果如何。看不到的审计等于没有
    * 审计，所以把 audit-log.cjs 的读取也放出来给渲染层。 */
   undoLog.configure(path.join(app.getPath('userData'), 'undo'))
+  /* 耐久任务日志同样是全局一份：一次批量操作可以横跨多个目录，按目录存只会让
+   * 切目录时丢失进度。configure 会顺带做崩溃恢复 —— 上次退出时还在 running 的
+   * 任务会被标成 interrupted（理由：重启之后没有任何执行方还在为它干活）。
+   * 任务的读写与状态机全在 jobs.cjs（纯 Node，可脱离桌面壳单测）。 */
+  jobs.configure(path.join(app.getPath('userData'), 'jobs'))
+  ipcMain.handle('weave:jobs:list', (_e, limit) => {
+    try {
+      return { ok: true, jobs: jobs.listJobs(limit) }
+    } catch (error) {
+      return { ok: false, jobs: [], error: String(error?.message ?? error) }
+    }
+  })
+  ipcMain.handle('weave:jobs:cancel', (_e, id) => {
+    try {
+      return jobs.cancelJob(String(id ?? ''))
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) }
+    }
+  })
   ipcMain.handle('weave:undo:record', (_e, folder, entry) => {
     const safe = fsService.resolveSafe(folder)
     if (!safe.ok) return { ok: false, error: safe.reason }
@@ -472,6 +645,53 @@ app.whenReady().then(() => {
   ipcMain.handle('weave:fs:undoDepth', () => fsService.undoDepth())
   ipcMain.handle('weave:fs:readBinary', (_e, target, max) => fsService.readBinary(target, max))
 
+  /* 内容标识与重复检测：只读。
+   *
+   * 算法是 Node 内置的 SHA-256（不是真 BLAKE3，原因见 content-hash.cjs 顶部：
+   * 不引第三方依赖，而重复检测不需要抗攻击的哈希）。两个入口都在 content-hash
+   * 内部再过一遍 allowlist —— 渲染层能浏览到哪里，哈希就只能算到哪里。 */
+  ipcMain.handle('weave:hash:file', (_e, target) => contentHash.hashFile(target))
+  ipcMain.handle('weave:hash:duplicates', (_e, request) =>
+    contentHash.findDuplicates(request?.folder, {
+      maxFiles: request?.maxFiles,
+      maxDepth: request?.maxDepth,
+    }),
+  )
+
+  /* Git 状态（P2-3）：只读。
+   *
+   * 路径先过 fs-service 的 allowlist —— 能浏览到哪里，才能问哪里的 Git 状态。
+   * 结果形状里 `isRepo` / `gitAvailable` 是**分开的**两个事实：不是仓库（isRepo:false）
+   * 和 找不到 git（gitAvailable:false）对用户是两件事，界面上必须分别如实说明，
+   * 不能都显示成"没有改动"。异常在这里折成值，不让 invoke 抛出去。 */
+  ipcMain.handle('weave:git:status', async (_e, target) => {
+    const safe = fsService.resolveSafe(target)
+    if (!safe.ok) {
+      return {
+        ok: false,
+        folder: safe.path,
+        isRepo: false,
+        gitAvailable: true,
+        entries: [],
+        error: safe.reason,
+        message: safe.reason,
+      }
+    }
+    try {
+      return await gitStatus.statusFor(safe.path)
+    } catch (error) {
+      return {
+        ok: false,
+        folder: safe.path,
+        isRepo: false,
+        gitAvailable: true,
+        entries: [],
+        error: String(error?.message ?? error),
+        message: `读不到 Git 状态：${String(error?.message ?? error)}`,
+      }
+    }
+  })
+
   // Thumbnails and image metadata for the wall / icon / content views. The
   // renderer asks per entry, so both handlers are cheap on a cache hit; both
   // re-check the allowlist inside the thumbnail service.
@@ -560,20 +780,76 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('weave:ingest:watchState', (_e, request) => ingest.watchStatus(request?.path))
 
-  /* Inverted index.
+  /* 倒排索引：状态栏的「建索引」走这里。
    *
-   * The scan above writes the event log and the projection; the index is a
-   * separate artifact (.folder/index.json) and only the MCP tools could build
-   * it until now. The toolbar's "建索引" button needs the same path, otherwise
-   * it writes events and the status bar honestly keeps saying "未建索引". */
-  ipcMain.handle('weave:index:build', (_e, request) => {
+   * 扫描（上面的 ingest）写事件日志与投影；索引是另一份产物（.folder/index.json）。
+   * 这条通道原来只有 MCP 工具能走，工具栏的「建索引」按钮必须走同一条路径，否则
+   * 它只写事件、状态栏诚实地一直显示「未建索引」。
+   *
+   * 建索引是真实的长操作，所以接上耐久任务：开始前落一条任务，成功/失败都落成
+   * 终态，界面（JobPanel）轮询 jobs 就能看到「在做什么、结果如何」，重启后也能
+   * 看到上次是完成还是中断。
+   *
+   * 诚实的边界：index-service 的 buildIndex 是同步的，而且不在本次改动的写作用域
+   * 内。因此取消只能在**开始前**生效；构建期间到达的取消请求不会被采纳（索引已经
+   * 写盘，硬中断会留下半份索引），任务结果里会如实说明这一点，而不是假装取消了。 */
+  ipcMain.handle('weave:index:build', async (_e, request) => {
     const safe = fsService.resolveSafe(request?.path)
     if (!safe.ok) return { ok: false, error: safe.reason }
+
+    // 任务日志写失败不能反过来把「建索引」判成失败：它只是记录，不是前置条件。
+    let jobId = null
+    try {
+      jobId = jobs.createJob({
+        kind: 'index',
+        title: `建立索引 · ${path.basename(safe.path) || safe.path}`,
+        total: 0,
+        meta: { folder: safe.path },
+      })
+      jobs.updateJob(jobId, { phase: '读取事件日志并构建倒排索引', detail: safe.path })
+    } catch {
+      jobId = null
+    }
+
+    if (jobId && jobs.isCancelled(jobId)) {
+      try {
+        jobs.markCancelled(jobId, '已取消：索引未开始构建')
+      } catch {
+        /* 记录失败不影响取消本身 */
+      }
+      return { ok: false, cancelled: true, error: '已取消（索引未开始构建）' }
+    }
+
     try {
       const result = indexService.buildIndex(safe.path)
-      return { ok: true, ...result }
+      if (jobId) {
+        try {
+          if (jobs.isCancelled(jobId)) {
+            // 取消请求在同步构建期间到达：索引已经写完，不能假装没发生。
+            jobs.finishJob(jobId, {
+              ok: true,
+              message: '索引已建成（取消请求在构建期间到达，未能中断；索引已写盘）',
+            })
+          } else {
+            jobs.finishJob(jobId, {
+              ok: true,
+              message: `索引完成：${Number(result.docCount) || 0} 篇文档 / ${Number(result.termCount) || 0} 个 term`,
+            })
+          }
+        } catch {
+          /* 任务日志写不进去时，索引本身仍然是成功的 */
+        }
+      }
+      return { ok: true, jobId, ...result }
     } catch (error) {
-      return { ok: false, error: error.message }
+      if (jobId) {
+        try {
+          jobs.failJob(jobId, error)
+        } catch {
+          /* 同上 */
+        }
+      }
+      return { ok: false, jobId, error: error.message }
     }
   })
   ipcMain.handle('weave:index:status', (_e, request) => {

@@ -76,6 +76,27 @@ contextBridge.exposeInMainWorld('weave', {
   },
 
   /**
+   * 耐久任务：建索引、批量重命名、大文件复制的进度与结果。
+   *
+   * list 是只读快照（新的在前）；cancel 只设置取消标记，由执行方在安全点停下 ——
+   * 渲染层没有权限、也不应该强杀一个正在写盘的操作。
+   */
+  jobs: {
+    list: (limit) => ipcRenderer.invoke('weave:jobs:list', limit),
+    cancel: (id) => ipcRenderer.invoke('weave:jobs:cancel', id),
+  },
+
+  /**
+   * 内容标识与重复检测：只读。
+   *
+   * 哈希是 SHA-256（Node 内置，不引第三方依赖）；所有路径在主进程过 allowlist。
+   */
+  hash: {
+    file: (path) => ipcRenderer.invoke('weave:hash:file', path),
+    duplicates: (request) => ipcRenderer.invoke('weave:hash:duplicates', request),
+  },
+
+  /**
    * 本地摄入：把一个文件夹扫进自带的知识库（事件日志 + 投影），并开关轮询。
    * 轮询刻意不用 fs.watch：网络盘与 OneDrive 的 watcher 会漏事件或静默失效。
    */
@@ -89,6 +110,16 @@ contextBridge.exposeInMainWorld('weave', {
     scan: (request) => ipcRenderer.invoke('weave:ingest:scan', request),
     watch: (request) => ipcRenderer.invoke('weave:ingest:watch', request),
     watchState: (request) => ipcRenderer.invoke('weave:ingest:watchState', request),
+  },
+
+  /**
+   * Git 状态：文件夹 → 分支 + 每个文件的改动状态（M/A/D/?/冲突）。
+   *
+   * 只读。主进程先过 allowlist 再跑 git；不是仓库 / 找不到 git 也会结构化返回，
+   * 界面据此如实说明（显示「不是 Git 仓库」），而不是显示成「没有改动」。
+   */
+  git: {
+    status: (folder) => ipcRenderer.invoke('weave:git:status', folder),
   },
 
   /**

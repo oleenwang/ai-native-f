@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { store, useStoreSnapshot } from '../state/store'
 import { createUrlShortcut, moveEntry } from '../mock/fs'
-import { isElectron, listDirectory } from '../core/fs-bridge'
+import { isElectron, listDirectory, gitStatusIndex, useGitStatus } from '../core/fs-bridge'
 import { registerWebview, webviewBack, webviewForward } from '../core/webview-bridge'
 import FileList from './FileList'
 import { prefetchPreview } from './FilePreview'
 import { basename, pathSegments, urlSegments, toUrl } from '../core/location'
 import FilePreview from './FilePreview'
+import { GitDotFor } from './views/IconView'
 import { LocationBar as LocationBarRow } from './LocationBar'
 import SlotHost from './SlotHost'
 import type { FileEntry, PaneState } from '../core/types'
@@ -96,6 +97,15 @@ export function FilePane({ pane }: { pane: PaneState }) {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [mocked, setMocked] = useState(false)
+
+  /* Git 状态：当前目录的分支与逐文件色标（P2-3）。
+   *
+   * 挂在 fsRevision 上：文件操作之后 revision 变，色标跟着重查 —— 否则刚改过的
+   * 文件还会带着旧状态停两秒。不是仓库 / 找不到 git 时索引为 null，行上不画任何
+   * 色标；顶栏负责把"不是 Git 仓库"这句话说给用户。
+   */
+  const gitStatus = useGitStatus(path, state.fsRevision)
+  const gitIndex = useMemo(() => gitStatusIndex(gitStatus), [gitStatus])
 
   useEffect(() => {
     let cancelled = false
@@ -439,6 +449,7 @@ export function FilePane({ pane }: { pane: PaneState }) {
               title={entry.path}
             >
               <span className="filerow__icon">{iconFor(entry.name, entry.type)}</span>
+              <GitDotFor index={gitIndex} path={entry.path} />
               <span className="filerow__name">{entry.name}</span>
               {tagsForEntry(entry.path)
                 .slice(0, 3)

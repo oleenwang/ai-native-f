@@ -1,0 +1,29 @@
+{
+  "$comment": "Weave 扩展 registry 索引示例。字段说明见 docs/p2-and-journey.md 的 P2-1；打包用 tools/pack-extension.mjs，安装时 Weave 会校验 contentHash 与包内实际内容是否一致，不符就拒绝。本文件只是分发侧的索引，Weave 不依赖它也能粘贴单个包地址安装。",
+  "format": "weave-ext-registry",
+  "version": 1,
+  "updatedAt": "2026-12-07T00:00:00.000Z",
+  "extensions": [
+    {
+      "id": "weave-demo",
+      "name": "Weave 示例扩展",
+      "version": "0.1.0",
+      "description": "脚手架生成的最小扩展：只声明 MCP 接入，不含代码。用来验证打包 → 分发 → 安装整条链路。",
+      "url": "https://raw.githubusercontent.com/oleenwang/ai-native-f/main/weave/examples/extensions/weave-demo-0.1.0.weave-ext.json",
+      "local": "examples/extensions/weave-demo-0.1.0.weave-ext.json",
+      "pack": "examples/extensions/weave-demo",
+      "contentHash": "3aed285df4a05769d24ce276c1a96e0e008f2fab2678812515926818d120da25",
+      "bytes": 3152,
+      "tags": ["示例", "MCP"]
+    },
+    {
+      "id": "ai-cursor",
+      "name": "Cursor",
+      "version": "1.0.0",
+      "description": "内置 provider 的单文件形式（旧格式，没有 payload / contentHash，仍可直接粘贴 URL 安装）。",
+      "url": "https://raw.githubusercontent.com/oleenwang/ai-native-f/main/weave/examples/ai-providers/ai-cursor.json",
+      "local": "examples/ai-providers/ai-cursor.json",
+      "tags": ["内置"]
+    }
+  ]
+}

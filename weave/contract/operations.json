@@ -1,0 +1,1754 @@
+{
+  "$comment": "Weave 操作契约的唯一事实源。改这里，再运行 node tools/gen-contract.mjs（--check 用于 CI 校验）。",
+  "version": 1,
+  "operations": [
+    {
+      "id": "nav.go",
+      "title": "转到",
+      "risk": "read",
+      "keywords": [
+        "go",
+        "navigate",
+        "open",
+        "跳转"
+      ],
+      "surfaces": [
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "目标路径或网址"
+          }
+        },
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "nav.back",
+      "title": "后退",
+      "risk": "view",
+      "keywords": [
+        "back",
+        "后退"
+      ],
+      "surfaces": [
+        "menu",
+        "toolbar",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "nav.forward",
+      "title": "前进",
+      "risk": "view",
+      "keywords": [
+        "forward",
+        "前进"
+      ],
+      "surfaces": [
+        "menu",
+        "toolbar",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "tab.new",
+      "title": "新建标签页",
+      "risk": "view",
+      "keywords": [
+        "tab",
+        "new",
+        "标签页",
+        "新建"
+      ],
+      "surfaces": [
+        "menu",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "tab.close",
+      "title": "关闭标签页",
+      "risk": "view",
+      "keywords": [
+        "tab",
+        "close",
+        "标签页",
+        "关闭"
+      ],
+      "surfaces": [
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "string",
+            "description": "标签页 id，缺省为当前标签页"
+          }
+        },
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "tab.next",
+      "title": "下一个标签页",
+      "risk": "view",
+      "keywords": [
+        "tab",
+        "next",
+        "标签页"
+      ],
+      "surfaces": [
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "pane.split",
+      "title": "分栏",
+      "risk": "view",
+      "keywords": [
+        "split",
+        "分栏",
+        "pane"
+      ],
+      "surfaces": [
+        "menu",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "pane.close",
+      "title": "关闭窗格",
+      "risk": "view",
+      "keywords": [
+        "close",
+        "关闭"
+      ],
+      "surfaces": [
+        "context",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "paneId": {
+            "type": "string",
+            "description": "窗格 id，缺省为活动窗格"
+          }
+        },
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "pane.focus",
+      "title": "聚焦窗格",
+      "risk": "view",
+      "keywords": [
+        "focus",
+        "聚焦"
+      ],
+      "surfaces": [
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "paneId": {
+            "type": "string",
+            "description": "窗格 id"
+          }
+        },
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "pane.compare",
+      "title": "对比两个窗格的目录",
+      "risk": "read",
+      "keywords": [
+        "compare",
+        "diff",
+        "对比",
+        "差异",
+        "目录对比"
+      ],
+      "surfaces": [
+        "menu",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "left": {
+            "type": "string",
+            "description": "左侧目录的绝对路径"
+          },
+          "right": {
+            "type": "string",
+            "description": "右侧目录的绝对路径"
+          }
+        },
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "file.open",
+      "title": "在窗格中打开",
+      "risk": "view",
+      "keywords": [
+        "open",
+        "打开",
+        "file"
+      ],
+      "surfaces": [
+        "context",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "要打开的绝对路径"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "file.openWeb",
+      "title": "在窗格中打开网站",
+      "risk": "view",
+      "keywords": [
+        "website",
+        "url",
+        "网站",
+        "网页"
+      ],
+      "surfaces": [
+        "context",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "网站快捷方式（.url）的绝对路径"
+          },
+          "url": {
+            "type": "string",
+            "description": "直接给网址"
+          }
+        },
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "web.open",
+      "title": "打开网站",
+      "risk": "view",
+      "keywords": [
+        "web",
+        "site",
+        "网站",
+        "url"
+      ],
+      "surfaces": [
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "http(s) 地址"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "web.fill",
+      "title": "填写网页表单",
+      "risk": "view",
+      "keywords": [
+        "fill",
+        "form",
+        "填写",
+        "表单"
+      ],
+      "surfaces": [
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "[{ selector? | index?, value }]"
+          },
+          "paneId": {
+            "type": "string",
+            "description": "网站窗格 id"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "web.submit",
+      "title": "提交网页表单",
+      "risk": "submit",
+      "keywords": [
+        "submit",
+        "form",
+        "提交",
+        "表单",
+        "支付"
+      ],
+      "surfaces": [
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string",
+            "description": "提交控件选择器"
+          },
+          "index": {
+            "type": "number",
+            "description": "快照序号"
+          },
+          "paneId": {
+            "type": "string",
+            "description": "网站窗格 id"
+          }
+        },
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "app.settings",
+      "title": "打开设置",
+      "risk": "view",
+      "keywords": [
+        "settings",
+        "设置",
+        "偏好",
+        "快捷键"
+      ],
+      "surfaces": [
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "app.activity",
+      "title": "打开活动面板（撤销 / AI 审计）",
+      "risk": "view",
+      "keywords": [
+        "activity",
+        "活动",
+        "审计",
+        "audit",
+        "撤销",
+        "undo",
+        "历史"
+      ],
+      "surfaces": [
+        "menu",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "web.reload",
+      "title": "刷新网页",
+      "risk": "view",
+      "keywords": [
+        "reload",
+        "refresh",
+        "刷新"
+      ],
+      "surfaces": [
+        "menu",
+        "toolbar",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "bookmark.add",
+      "title": "添加到快速访问",
+      "risk": "organize",
+      "keywords": [
+        "bookmark",
+        "favorite",
+        "收藏",
+        "快速访问"
+      ],
+      "surfaces": [
+        "menu",
+        "context",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "edit.undo",
+      "title": "撤销",
+      "risk": "organize",
+      "keywords": [
+        "undo",
+        "撤销",
+        "回退",
+        "撤销上一步",
+        "ctrl+z"
+      ],
+      "surfaces": [
+        "menu",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "file.newFolder",
+      "title": "新建文件夹",
+      "risk": "create",
+      "keywords": [
+        "new folder",
+        "mkdir",
+        "新建文件夹"
+      ],
+      "surfaces": [
+        "menu",
+        "context",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "在哪个目录里新建（绝对路径）"
+          },
+          "name": {
+            "type": "string",
+            "description": "新文件夹名称"
+          }
+        },
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "file.rename",
+      "title": "批量重命名",
+      "risk": "move",
+      "keywords": [
+        "rename",
+        "重命名"
+      ],
+      "surfaces": [
+        "context",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "要重命名的项的绝对路径"
+          },
+          "name": {
+            "type": "string",
+            "description": "新名称"
+          }
+        },
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "file.move",
+      "title": "移动到",
+      "risk": "move",
+      "keywords": [
+        "move",
+        "移动"
+      ],
+      "surfaces": [
+        "context",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "要移动的项的绝对路径"
+          },
+          "dest": {
+            "type": "string",
+            "description": "目标目录的绝对路径"
+          }
+        },
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "file.delete",
+      "title": "移到回收站",
+      "risk": "delete",
+      "keywords": [
+        "delete",
+        "删除",
+        "回收站"
+      ],
+      "surfaces": [
+        "context",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "要移到回收站的项的绝对路径，缺省为当前选中项"
+          }
+        },
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "assistant.toggle",
+      "title": "显示/隐藏助手面板",
+      "risk": "view",
+      "keywords": [
+        "assistant",
+        "dsh",
+        "ai",
+        "助手"
+      ],
+      "surfaces": [
+        "menu",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "assistant.dock",
+      "title": "改变助手面板停靠位置",
+      "risk": "organize",
+      "keywords": [
+        "dock",
+        "停靠",
+        "panel"
+      ],
+      "surfaces": [
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "dock": {
+            "type": "string",
+            "enum": [
+              "bottom",
+              "left",
+              "right",
+              "float"
+            ],
+            "description": "停靠位置"
+          }
+        },
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "assistant.send",
+      "title": "向 DSH 发送消息",
+      "risk": "view",
+      "keywords": [
+        "send",
+        "发送",
+        "ask",
+        "chat"
+      ],
+      "surfaces": [
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "发给助手的话"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "op": {
+        "kind": "action"
+      }
+    },
+    {
+      "id": "weave_get_context",
+      "title": "当前 Weave 界面状态：标签页、各窗格位置与类型、活动窗格、选中项、打开的网",
+      "risk": "read",
+      "keywords": [
+        "get",
+        "context"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "description": "当前 Weave 界面状态：标签页、各窗格位置与类型、活动窗格、选中项、打开的网页。",
+      "op": {
+        "kind": "mcp",
+        "domain": "state",
+        "readOnly": true,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_list_dir",
+      "title": "列出一个目录的直接子项",
+      "risk": "read",
+      "keywords": [
+        "list",
+        "dir"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "绝对路径"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "description": "列出一个目录的直接子项。路径必须落在 Weave 允许浏览的根目录内。",
+      "op": {
+        "kind": "mcp",
+        "domain": "files",
+        "readOnly": true,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_read_file",
+      "title": "读取一个 UTF-8 文本文件的内容（有大小上限）",
+      "risk": "read",
+      "keywords": [
+        "read",
+        "file"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "绝对路径"
+          },
+          "limit": {
+            "type": "number",
+            "description": "最多返回字节数，默认 200000"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "description": "读取一个 UTF-8 文本文件的内容（有大小上限）。",
+      "op": {
+        "kind": "mcp",
+        "domain": "files",
+        "readOnly": true,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_folder_init",
+      "title": "为一个文件夹建立自带的本地知识库（在该文件夹内写 .folder/：事件日志、s",
+      "risk": "create",
+      "keywords": [
+        "folder",
+        "init"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "文件夹的绝对路径"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "description": "为一个文件夹建立自带的本地知识库（在该文件夹内写 .folder/：事件日志、schema 版本、投影缓存）。这是文件夹自带的索引，不依赖任何 AI 产品：建完以后任何 MCP 客户端都能读它，卸载 Weave 也不会丢。路径必须是绝对路径且落在允许浏览的根目录内。",
+      "op": {
+        "kind": "mcp",
+        "domain": "knowledge",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_folder_status",
+      "title": "查询一个文件夹自带知识库的状态：是否已建库、schema 版本、日志头 seq、",
+      "risk": "read",
+      "keywords": [
+        "folder",
+        "status"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "文件夹的绝对路径"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "description": "查询一个文件夹自带知识库的状态：是否已建库、schema 版本、日志头 seq、Merkle 根、各类事件计数。这是文件夹自带的索引，不依赖任何 AI 产品。数据全部现场从事件日志重算，不是读缓存。未建库时返回 initialized:false 和提示，不报错。",
+      "op": {
+        "kind": "mcp",
+        "domain": "knowledge",
+        "readOnly": true,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_folder_record",
+      "title": "往文件夹自带的知识库追加一条事件（如 file.created / file.u",
+      "risk": "create",
+      "keywords": [
+        "folder",
+        "record"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "文件夹的绝对路径"
+          },
+          "type": {
+            "type": "string",
+            "description": "事件类型，例如 file.created"
+          },
+          "payload": {
+            "type": "object",
+            "description": "事件内容对象，原样进哈希；file.* 事件常用 { path, size, mtime }",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "path",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "description": "往文件夹自带的知识库追加一条事件（如 file.created / file.updated / file.deleted / file.moved，或你自己的业务事件类型）。这是文件夹自带的索引，不依赖任何 AI 产品。事件进哈希链，事后可校验有没有被改过。目录未建库时会自动建库。",
+      "op": {
+        "kind": "mcp",
+        "domain": "knowledge",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_folder_search",
+      "title": "在文件夹自带的知识库里按路径子串检索（大小写不敏感）",
+      "risk": "read",
+      "keywords": [
+        "folder",
+        "search"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "文件夹的绝对路径"
+          },
+          "query": {
+            "type": "string",
+            "description": "检索词（匹配文件路径子串）"
+          },
+          "includeDeleted": {
+            "type": "boolean",
+            "description": "是否包含已删除项的 tombstone，默认 false"
+          }
+        },
+        "required": [
+          "path",
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "description": "在文件夹自带的知识库里按路径子串检索（大小写不敏感）。这是文件夹自带的索引，不依赖任何 AI 产品，也不联网。默认过滤已删除项（tombstone），includeDeleted:true 可以看到历史。检索读的是投影缓存，缓存只由\"通过链校验的重建\"写出；要确认历史没被改过，用 weave_folder_verify。未建库时返回空结果和提示，不报错。",
+      "op": {
+        "kind": "mcp",
+        "domain": "knowledge",
+        "readOnly": true,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_folder_verify",
+      "title": "校验文件夹知识库的事件哈希链：返回 ok、事件数、日志头 seq 与 Merkl",
+      "risk": "read",
+      "keywords": [
+        "folder",
+        "verify"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "文件夹的绝对路径"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "description": "校验文件夹知识库的事件哈希链：返回 ok、事件数、日志头 seq 与 Merkle 根；断裂时给出 brokenAt（第几条）与 reason（unparsable / shape / seq / payloadHash / prevHash）。这是文件夹自带的索引，不依赖任何 AI 产品：纯本地算法，不需要密钥、不联网，用来发现历史被人改过或被截断。",
+      "op": {
+        "kind": "mcp",
+        "domain": "knowledge",
+        "readOnly": true,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_folder_scan",
+      "title": "扫描文件夹，把磁盘上新增 / 修改 / 消失的文件差异写进该文件夹自带的知识库（",
+      "risk": "create",
+      "keywords": [
+        "folder",
+        "scan"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "文件夹的绝对路径"
+          },
+          "maxEntries": {
+            "type": "number",
+            "description": "单次扫描的条目上限，默认 20000"
+          },
+          "extractText": {
+            "type": "boolean",
+            "description": "可选：同时抽取文本正文写 file.content 事件（每文件最多 8KB，跳过 1MB 以上与二进制文件），默认 false。全文索引需要它"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "description": "扫描文件夹，把磁盘上新增 / 修改 / 消失的文件差异写进该文件夹自带的知识库（事件日志 + 可检索投影），返回 created / updated / deleted / unchanged 计数。这是文件夹自带的索引，不依赖任何 AI 产品。幂等：没有变化时不写任何事件；删除只记 tombstone，不物理删文件。",
+      "op": {
+        "kind": "mcp",
+        "domain": "knowledge",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_folder_watch",
+      "title": "打开或关闭一个文件夹的轮询监视：默认每 5 秒比对一次文件 size + mti",
+      "risk": "system",
+      "keywords": [
+        "folder",
+        "watch"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "文件夹的绝对路径"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "true 打开、false 关闭，默认 true"
+          },
+          "intervalMs": {
+            "type": "number",
+            "description": "轮询间隔毫秒数，默认 5000"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "description": "打开或关闭一个文件夹的轮询监视：默认每 5 秒比对一次文件 size + mtime，有变化就自动扫描一次。这是文件夹自带的索引，不依赖任何 AI 产品。刻意不用 fs.watch —— 网络盘与 OneDrive 的 watcher 会漏事件甚至静默失效，定时比对慢几秒但不会骗人。",
+      "op": {
+        "kind": "mcp",
+        "domain": "knowledge",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_adapters_list",
+      "title": "列出云文档适配器（规则包）：id、名称、match 通配符、抽取方式与来源",
+      "risk": "read",
+      "keywords": [
+        "adapters",
+        "list"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "description": "列出云文档适配器（规则包）：id、名称、match 通配符、抽取方式与来源。规则包是 JSON 文件：内置在 examples/adapters，用户可在 <Documents>/Weave/adapters 用同名 id 覆盖内置；改规则不用重启应用。",
+      "op": {
+        "kind": "mcp",
+        "domain": "cloud",
+        "readOnly": true,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_ingest_url",
+      "title": "把一个网页文档摄入到文件夹自带的知识库：导航到 url → 人机验证检测 → 按",
+      "risk": "create",
+      "keywords": [
+        "ingest",
+        "url"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "知识库文件夹的绝对路径"
+          },
+          "url": {
+            "type": "string",
+            "description": "网页文档的 http(s) 地址"
+          },
+          "adapterId": {
+            "type": "string",
+            "description": "可选，强制使用某个适配器 id"
+          },
+          "settleMs": {
+            "type": "number",
+            "description": "导航后等待渲染的毫秒数（默认用规则包的 settleMs）"
+          }
+        },
+        "required": [
+          "path",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "description": "把一个网页文档摄入到文件夹自带的知识库：导航到 url → 人机验证检测 → 按适配器抽取正文 → 切成 ≤1200 字符的 chunk → 写 doc.ingested 事件。检测到人机验证或登录墙时返回 needs-human，绝不尝试绕过；正文内容哈希未变时幂等返回 unchanged:true，不写新事件；抽不到正文时返回 empty-extract 并说明。",
+      "op": {
+        "kind": "mcp",
+        "domain": "cloud",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_folder_docs",
+      "title": "列出一个文件夹已经摄入的云文档：每个 URL 的标题、适配器、chunk 数、版",
+      "risk": "read",
+      "keywords": [
+        "folder",
+        "docs"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "文件夹的绝对路径"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "description": "列出一个文件夹已经摄入的云文档：每个 URL 的标题、适配器、chunk 数、版本与最后更新时间。数据从事件日志里的 doc.ingested 事件现场折叠，不是另存一份索引；未建库时返回空列表和提示，不报错。",
+      "op": {
+        "kind": "mcp",
+        "domain": "cloud",
+        "readOnly": true,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_index_build",
+      "title": "为文件夹建全文倒排索引（.folder/index.json）：把事件日志里的 ",
+      "risk": "create",
+      "keywords": [
+        "index",
+        "build"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "文件夹的绝对路径"
+          },
+          "extractText": {
+            "type": "boolean",
+            "description": "可选：建索引前先扫描并抽取正文（每文件最多 8KB、跳过 1MB 以上与二进制文件），默认 false"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "description": "为文件夹建全文倒排索引（.folder/index.json）：把事件日志里的 file.content 正文与 doc.ingested 文档 chunk 折成「term → 文档」的倒排表，返回 docCount / termCount。中文按二元组切分，不分词也能召回（搜「城市」能命中含「城市夜景」的文档）；英文按整词 + 二元组双路。这是文件夹自带的索引，不依赖任何 AI 产品、不联网；索引只是派生物，删掉即可重建，事件日志始终是唯一权威。只折水位线之前的事件；没抽过正文时索引会是空的（用 weave_folder_scan 的 extractText:true 或 weave_ingest_url 先产出正文）。",
+      "op": {
+        "kind": "mcp",
+        "domain": "index",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_index_search",
+      "title": "在文件夹的全文倒排索引里按内容检索（不是按路径），返回命中文档的 path/ur",
+      "risk": "read",
+      "keywords": [
+        "index",
+        "search"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "文件夹的绝对路径"
+          },
+          "query": {
+            "type": "string",
+            "description": "检索词（中文/英文，可混排）"
+          },
+          "limit": {
+            "type": "number",
+            "description": "最多返回条数，默认 20"
+          }
+        },
+        "required": [
+          "path",
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "description": "在文件夹的全文倒排索引里按内容检索（不是按路径），返回命中文档的 path/url、score 与命中位置前后各 60 字符的 snippet。中文用二元组召回（搜「城市」能命中含「城市夜景」的文档，与拼音匹配是两件事）；英文按整词与二元组双路召回。索引不存在时会先建，落后于事件日志时会先增量补齐。这是文件夹自带的索引，不依赖任何 AI 产品，也不联网。",
+      "op": {
+        "kind": "mcp",
+        "domain": "index",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_browser_open",
+      "title": "在 Weave 的网站窗格里打开一个网址（可指定窗格；不指定则用活动窗格）",
+      "risk": "view",
+      "keywords": [
+        "browser",
+        "open"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "http(s) 地址"
+          },
+          "paneId": {
+            "type": "string",
+            "description": "可选，目标窗格 id"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "description": "在 Weave 的网站窗格里打开一个网址（可指定窗格；不指定则用活动窗格）。受域名策略约束。",
+      "op": {
+        "kind": "mcp",
+        "domain": "browser",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_browser_snapshot",
+      "title": "读取当前网页的语义快照：标题、正文摘要与带序号的可见可交互元素",
+      "risk": "read",
+      "keywords": [
+        "browser",
+        "snapshot"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "paneId": {
+            "type": "string",
+            "description": "可选，窗格 id"
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "读取当前网页的语义快照：标题、正文摘要与带序号的可见可交互元素。比原始 DOM 小两个数量级。",
+      "op": {
+        "kind": "mcp",
+        "domain": "browser",
+        "readOnly": true,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_browser_extract",
+      "title": "按 CSS 选择器从当前网页抽取重复元素为结构化记录",
+      "risk": "read",
+      "keywords": [
+        "browser",
+        "extract"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "description": "每条记录的根选择器"
+          },
+          "fields": {
+            "type": "object",
+            "description": "字段名 -> { selector?, attr? }",
+            "additionalProperties": true
+          },
+          "limit": {
+            "type": "number"
+          },
+          "paneId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "root",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "description": "按 CSS 选择器从当前网页抽取重复元素为结构化记录。",
+      "op": {
+        "kind": "mcp",
+        "domain": "browser",
+        "readOnly": true,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_browser_table",
+      "title": "把当前网页上的表格抽成表头与行",
+      "risk": "read",
+      "keywords": [
+        "browser",
+        "table"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string",
+            "description": "可选，表格选择器"
+          },
+          "paneId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "把当前网页上的表格抽成表头与行。不指定选择器时挑行数最多的表。",
+      "op": {
+        "kind": "mcp",
+        "domain": "browser",
+        "readOnly": true,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_browser_save",
+      "title": "把当前网页（html 或 text）保存成工作区文件，落在 <Documents",
+      "risk": "create",
+      "keywords": [
+        "browser",
+        "save"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "html",
+              "text"
+            ],
+            "description": "默认 text"
+          },
+          "name": {
+            "type": "string",
+            "description": "文件名前缀"
+          },
+          "paneId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "把当前网页（html 或 text）保存成工作区文件，落在 <Documents>/Weave/data/<host>/ 下。",
+      "op": {
+        "kind": "mcp",
+        "domain": "browser",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_run_action",
+      "title": "按 id 执行 Weave 动作表里的动作",
+      "risk": "system",
+      "keywords": [
+        "run",
+        "action"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "动作 id，例如 pane.split"
+          },
+          "args": {
+            "type": "object",
+            "description": "动作参数",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "description": "按 id 执行 Weave 动作表里的动作。AI 与用户点击走同一张表，因此能力完全一致。高风险动作需要用户确认。",
+      "op": {
+        "kind": "mcp",
+        "domain": "actions",
+        "readOnly": false,
+        "needsConfirmation": true
+      }
+    },
+    {
+      "id": "weave_reveal",
+      "title": "在 Weave 里定位一个文件：打开它所在的目录并选中它",
+      "risk": "view",
+      "keywords": [
+        "reveal"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "文件或目录的绝对路径"
+          },
+          "select": {
+            "type": "boolean",
+            "description": "是否同时选中，默认 true"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "description": "在 Weave 里定位一个文件：打开它所在的目录并选中它。用于把 AI 产出的结果交还给用户。",
+      "op": {
+        "kind": "mcp",
+        "domain": "actions",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_policy",
+      "title": "读取 Weave 当前的权限与域名策略，让调用方知道哪些操作被允许",
+      "risk": "read",
+      "keywords": [
+        "policy"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "description": "读取 Weave 当前的权限与域名策略，让调用方知道哪些操作被允许。",
+      "op": {
+        "kind": "mcp",
+        "domain": "actions",
+        "readOnly": true,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_rules_list",
+      "title": "列出已保存的抓取规则",
+      "risk": "read",
+      "keywords": [
+        "rules",
+        "list"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "description": "列出已保存的抓取规则。规则是用户可见的 JSON 文件，可读、可改、可 diff。",
+      "op": {
+        "kind": "mcp",
+        "domain": "rules",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_rules_save",
+      "title": "保存一条抓取规则",
+      "risk": "create",
+      "keywords": [
+        "rules",
+        "save"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "object",
+            "description": "{ id, name, url, extract: {kind:\"table\"} | {kind:\"records\", root, fields}, output: {format:\"csv\"|\"jsonl\", name} }",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "additionalProperties": false
+      },
+      "description": "保存一条抓取规则。规则文件化是关键：站点改版时改 JSON 而不是改代码，AI 能读能改，用户能 diff。",
+      "op": {
+        "kind": "mcp",
+        "domain": "rules",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_rules_run",
+      "title": "执行一条抓取规则：导航 → 抽取 → 序列化 → 落盘 → 写审计日志",
+      "risk": "create",
+      "keywords": [
+        "rules",
+        "run"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "规则 id"
+          },
+          "paneId": {
+            "type": "string",
+            "description": "可选，指定网站窗格"
+          },
+          "settleMs": {
+            "type": "number",
+            "description": "导航后等待毫秒数，默认 1500"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "description": "执行一条抓取规则：导航 → 抽取 → 序列化 → 落盘 → 写审计日志。",
+      "op": {
+        "kind": "mcp",
+        "domain": "rules",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_fill_form",
+      "title": "批量填写当前网页的表单字段",
+      "risk": "view",
+      "keywords": [
+        "fill",
+        "form"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "description": "[{ selector? | index?, value }]",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "paneId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "description": "批量填写当前网页的表单字段。用快照里的序号或 CSS 选择器定位。不会提交。",
+      "op": {
+        "kind": "mcp",
+        "domain": "browser",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_submit_form",
+      "title": "提交当前网页的表单",
+      "risk": "submit",
+      "keywords": [
+        "submit",
+        "form"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string",
+            "description": "可选，提交控件选择器"
+          },
+          "index": {
+            "type": "number",
+            "description": "可选，快照序号"
+          },
+          "paneId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "提交当前网页的表单。属于高风险动作，会在 Weave 里弹出确认卡，由用户决定；AI 无法绕过。",
+      "op": {
+        "kind": "mcp",
+        "domain": "browser",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    },
+    {
+      "id": "weave_audit_recent",
+      "title": "读取最近的审计记录：谁在何时对哪个目标做了什么、结果如何",
+      "risk": "read",
+      "keywords": [
+        "audit",
+        "recent"
+      ],
+      "surfaces": [
+        "mcp"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "number",
+            "description": "默认 20"
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "读取最近的审计记录：谁在何时对哪个目标做了什么、结果如何。",
+      "op": {
+        "kind": "mcp",
+        "domain": "audit",
+        "readOnly": false,
+        "needsConfirmation": false
+      }
+    }
+  ]
+}

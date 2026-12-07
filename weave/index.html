@@ -10,6 +10,12 @@
 
       frame-src allows the website panes; a webview guest is a separate
       document and is not governed by this policy.
+
+      weave-file: is our own privileged protocol (see electron/main.cjs). It is
+      allowed for img (image previews), media (the video preview, P2-2) and
+      connect-src (fetching a byte range for the player and for acceptance
+      checks). The protocol handler re-checks every path against the browse
+      allowlist, so this widens the transport, not the reachable files.
     -->
     <meta
       http-equiv="Content-Security-Policy"
@@ -18,8 +24,9 @@
         script-src 'self';
         style-src 'self' 'unsafe-inline';
         img-src 'self' data: https: weave-file: weave-thumb:;
+        media-src 'self' weave-file:;
         font-src 'self' data:;
-        connect-src 'self' https: ws: wss:;
+        connect-src 'self' https: ws: wss: weave-file:;
         frame-src https: http:;
         object-src 'none';
         base-uri 'self';

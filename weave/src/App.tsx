@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { store, useStoreSnapshot } from './state/store'
-import { createActions, ActionRegistry, type ActionResult } from './core/actions'
+import { createActions, ActionRegistry, type ActionResult, type ActionPreview } from './core/actions'
+import { divergenceOf } from './core/contract'
 import { checkPermission, defaultPermissions, groupSpec as groupSpecOf, type PermissionState } from './core/permissions'
 import type { Grant } from './core/grants'
 import { resolveLocation, joinPath, basename } from './core/location'
@@ -23,6 +24,7 @@ const RenameDialog = lazy(() => import('./components/RenameDialog'))
 const ActivityPanel = lazy(() => import('./components/ActivityPanel'))
 const ComparePanel = lazy(() => import('./components/ComparePanel'))
 import CommandPalette from './components/CommandPalette'
+import JobPanel from './components/JobPanel'
 import { openCompare } from './components/ComparePanel'
 import ContextMenu from './components/ContextMenu'
 import ConfirmDialog from './components/ConfirmDialog'
@@ -65,6 +67,23 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
   // which directory the action touches. Without it every action would fall back
   // to asking, and the grant would look broken.
   const actionPath = actionTargetPath(id, args, store.getSnapshot())
+
+  // 预演：在向用户要授权之前算好，确认卡展示的就是这份快照，执行后拿同一份比对偏差。
+  // 硬约束：preview 只读目录/索引，不做任何写操作（见 docs/ops-preview.md）。
+  let preview: ActionPreview | undefined
+  if (def.preview) {
+    try {
+      preview = await def.preview(args, ctx)
+    } catch (error) {
+      // 预演自己挂了也要如实说：不能装作"没问题"，更不能因此放行。
+      preview = {
+        changes: [],
+        warnings: [],
+        unavailable: `预演失败：${(error as Error)?.message ?? String(error)}`,
+      }
+    }
+  }
+
   const outcome = checkPermission(def.risk, usePermissionsRef.current, {
     domain: typeof args.url === 'string' ? safeHost(args.url) : undefined,
     approvedDomains: useApprovedDomainsRef.current,
@@ -87,6 +106,7 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
       args,
       path: actionPath,
       allowAlwaysAllow: groupSpec.allowAlwaysAllow,
+      ...(preview ? { preview } : {}),
     })
     if (!decision.allow) {
       store.showToast('已取消', 'info')
@@ -94,7 +114,21 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
     }
   }
 
-  switch (id) {
+  // 执行前重新校验一次：信任的是磁盘上的结果，不是预演时的快照。
+  // 放在授权之后是刻意的：授权问的是"这个分组能不能做"，校验问的是"这组参数能不能做"，
+  // 先让用户决定是否授权，再告诉他参数有问题，与原有交互顺序一致。
+  if (def.validate) {
+    const validation = def.validate(args, store.context())
+    if (!validation.enabled) {
+      const why = validation.why ?? '这次操作不能执行'
+      store.showToast(why, 'warn')
+      return { ok: false, message: why }
+    }
+    if (validation.normalized) args = validation.normalized
+  }
+
+  const result = await (async (): Promise<ActionResult> => {
+    switch (id) {
     case 'nav.go': {
       const location = resolveLocation(String(args.location ?? ''))
       if (location.kind === 'web') store.openWeb(location.url)
@@ -234,8 +268,13 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
     }
     case 'file.newFolder': {
       const pane = store.activePane()
-      const dir = pane.files?.path ?? MOCK_ROOT
-      const name = window.prompt('新建文件夹名称', '新建文件夹')
+      // 参数优先（助手 / MCP 直接给目录和名字），没有参数才走原来的输入框。
+      const dir =
+        typeof args.dir === 'string' && args.dir ? args.dir : (pane.files?.path ?? MOCK_ROOT)
+      const name =
+        typeof args.name === 'string' && args.name
+          ? args.name
+          : window.prompt('新建文件夹名称', '新建文件夹')
       if (!name) return { ok: false, message: 'user cancelled' }
       // 记录由动作层写：这里知道"建在哪个目录"，桥接层只知道结果。
       const result = await createFolder(dir, name, { record: false })
@@ -253,7 +292,12 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
       } else {
         store.showToast(result.error ?? '新建失败', 'warn')
       }
-      return { ok: result.ok, message: result.error }
+      return {
+        ok: result.ok,
+        message: result.error,
+        // 实际发生了什么：交给 applyAction 和预演比对（ActionResult.divergence）。
+        data: result.ok && result.path ? { changes: [{ kind: 'create', path: result.path }] } : undefined,
+      }
     }
     case 'file.rename': {
       // 正常路径是打开批量重命名对话框，真正的改名逐项发生在 RenameDialog 里，
@@ -273,7 +317,14 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
         } else {
           store.showToast(result.error ?? '重命名失败', 'warn')
         }
-        return { ok: result.ok, message: result.error }
+        return {
+          ok: result.ok,
+          message: result.error,
+          data:
+            result.ok && result.from && result.to
+              ? { changes: [{ kind: 'rename', from: result.from, to: result.to }] }
+              : undefined,
+        }
       }
       store.setRenameDialog(true)
       return { ok: true }
@@ -281,9 +332,17 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
     case 'file.move': {
       const pane = store.activePane()
       const from = pane.files?.path ?? ''
-      const dest = window.prompt('移动到哪个目录？（输入完整路径）', from)
+      // 参数优先：助手 / MCP 会直接给 paths + dest；界面上则用当前选中项 + 输入框。
+      const paths =
+        Array.isArray(args.paths) && args.paths.length
+          ? args.paths.map((item) => String(item))
+          : store.context().selectedPaths
+      const dest =
+        typeof args.dest === 'string' && args.dest
+          ? args.dest
+          : window.prompt('移动到哪个目录？（输入完整路径）', from)
       if (!dest) return { ok: false, message: 'user cancelled' }
-      const result = await moveEntries(store.context().selectedPaths, dest, { record: false })
+      const result = await moveEntries(paths, dest, { record: false })
       if (result.ok) {
         // 一个文件一条记录：撤销的粒度是"这个文件回到原位"。
         for (const item of result.moved ?? []) {
@@ -299,10 +358,20 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
       } else {
         store.showToast(result.error ?? '移动失败', 'warn')
       }
-      return { ok: result.ok, message: result.error }
+      return {
+        ok: result.ok,
+        message: result.error,
+        // 半途失败时 moved 里是"真的动过的那些"：偏差应该只报这部分，而不是笼统失败。
+        data: {
+          changes: (result.moved ?? []).map((item) => ({ kind: 'move', from: item.from, to: item.to })),
+        },
+      }
     }
     case 'file.delete': {
-      const targets = store.context().selectedPaths
+      const targets =
+        Array.isArray(args.paths) && args.paths.length
+          ? args.paths.map((item) => String(item))
+          : store.context().selectedPaths
       if (!targets.length) {
         store.showToast('先选中要删除的项', 'warn')
         return { ok: false, message: 'no selection' }
@@ -324,7 +393,13 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
       } else {
         store.showToast(result.error ?? '删除失败', 'warn')
       }
-      return { ok: result.ok, message: result.error }
+      return {
+        ok: result.ok,
+        message: result.error,
+        data: {
+          changes: (result.trashed ?? []).map((path) => ({ kind: 'delete', path })),
+        },
+      }
     }
     case 'edit.undo': {
       // 撤销最近一条可逆记录（读当前文件夹的 .folder/undo.log）。
@@ -346,7 +421,15 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
       return { ok: true }
     default:
       return { ok: true }
+    }
+  })()
+
+  // 执行后把实际结果和用户看到的预演比一遍：有偏差就如实报告（偏差不等于失败）。
+  const divergence = divergenceOf(preview, result)
+  if (divergence.length) {
+    store.showToast(`结果和预览不一致：${divergence[0]}`, 'warn')
   }
+  return divergence.length ? { ...result, divergence } : result
 }
 
 function dirOf(path: string): string {
@@ -369,6 +452,11 @@ function actionTargetPath(
   for (const key of ['path', 'target', 'folder', 'to', 'from', 'location']) {
     const value = args[key]
     if (typeof value === 'string' && value.trim()) return value
+  }
+  // 移动/删除走的是 paths 数组：授权应该作用在这些项所在的目录上。
+  if (Array.isArray(args.paths)) {
+    const first = args.paths.find((item): item is string => typeof item === 'string' && Boolean(item))
+    if (first) return dirOf(first)
   }
   const active = state.panes.find((pane) => pane.id === state.activePaneId)
   if (active?.location?.kind === 'file' && active.location.path) return active.location.path
@@ -457,6 +545,7 @@ export default function App() {
     const target = window as unknown as {
       __weaveRunAction?: (action: string, args: Record<string, unknown>) => Promise<unknown>
       __weaveGetContext?: () => unknown
+      __weavePreview?: (action: string, args: Record<string, unknown>) => Promise<unknown>
     }
 
     target.__weaveRunAction = async (action, args) => {
@@ -464,6 +553,28 @@ export default function App() {
         return await applyAction(action, args ?? {})
       } catch (error) {
         return { ok: false, message: String((error as Error)?.message ?? error) }
+      }
+    }
+
+    /**
+     * 只算预演、不执行、不授权。
+     *
+     * 给验收脚本（tools/verify-ops-preview.mjs）和以后的"先看结果再决定"入口用：
+     * 它和确认卡走同一个 validate + preview 实现，所以测的就是用户看到的那条路。
+     */
+    target.__weavePreview = async (action, args) => {
+      try {
+        const def = useRegistryRef.current?.get(action)
+        if (!def) return { ok: false, error: `未知动作：${action}` }
+        const input = args ?? {}
+        const validation = def.validate ? def.validate(input, store.context()) : { enabled: true }
+        const normalized = validation.normalized ?? input
+        const preview = def.preview
+          ? await def.preview(normalized, store.context())
+          : { changes: [], warnings: [], unavailable: '这个动作没有预演。' }
+        return { ok: true, validation, args: normalized, preview }
+      } catch (error) {
+        return { ok: false, error: String((error as Error)?.message ?? error) }
       }
     }
 
@@ -506,6 +617,7 @@ export default function App() {
     return () => {
       delete target.__weaveRunAction
       delete target.__weaveGetContext
+      delete target.__weavePreview
       delete (target as { __weaveReveal?: unknown }).__weaveReveal
     }
   }, [])
@@ -629,6 +741,8 @@ export default function App() {
 
       {/* 活动：撤销 + AI 审计。浮层，不占窗格；入口在状态栏「活动」。 */}
       {state.activityOpen && (<Suspense fallback={null}><ActivityPanel /></Suspense>)}
+      {/* 耐久任务的角落面板：自己轮询、空队列不渲染，不需要 store 状态 */}
+      <JobPanel />
 
       <ContextMenu />
 

@@ -1,0 +1,14 @@
+{
+  "id": "weave-demo",
+  "name": "Weave 示例扩展",
+  "version": "0.1.0",
+  "description": "由 Weave 脚手架生成的 weave-demo 扩展（MCP 接入声明）",
+  "ai": {
+    "format": "json-mcpServers",
+    "paths": [
+      "~/.cursor/mcp.json"
+    ],
+    "note": "把 Weave 的 MCP 服务器写进这个工具的 mcpServers（脚手架默认指向 Cursor）",
+    "restart": "重启对应的 AI 工具后生效"
+  }
+}

@@ -8,9 +8,12 @@
  * Two design decisions worth stating:
  *
  *   1. Nothing here ever produces a local URL for the page to load. No `src`,
- *      no `file://`, no `<video>`/`<iframe>`. The only way to open the file is
- *      the button, which asks the main process to hand it to the OS. That is why
- *      the cards can exist at all under the document CSP.
+ *      no `file://`. The only way to open a file in another application is the
+ *      button, which asks the main process to hand it to the OS. The one
+ *      exception is the video card (P2-2): it plays through Weave's own
+ *      `weave-file://` protocol so that seeking fetches byte ranges instead of
+ *      re-downloading the file. That protocol re-checks the browse allowlist on
+ *      every request, and a `file://` URL still never appears.
  *   2. A failed parse is not a blank pane. The card keeps the header (format and
  *      size from `stat`), shows the reason, and keeps the open button — the file
  *      may well open fine in its own application even when our reader cannot
@@ -201,6 +204,11 @@ export interface PreviewCardProps {
   hint?: string
   compact: boolean
   testId: string
+  /**
+   * Footer line. Defaults to the "not loaded in the page" rule; the video card
+   * overrides it because it *does* stream through `weave-file://` (P2-2).
+   */
+  note?: string
   children?: ReactNode
 }
 
@@ -215,6 +223,7 @@ export function PreviewCard({
   hint,
   compact,
   testId,
+  note,
   children,
 }: PreviewCardProps) {
   return (
@@ -290,7 +299,7 @@ export function PreviewCard({
       </div>
 
       <div style={{ fontSize: 10.5, lineHeight: 1.6, color: 'var(--wg-text-faint)' }}>
-        本地文件不会在页面内加载，只交给系统默认应用打开。
+        {note ?? '本地文件不会在页面内加载，只交给系统默认应用打开。'}
       </div>
     </div>
   )

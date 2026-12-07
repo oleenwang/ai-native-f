@@ -154,6 +154,82 @@ input {
   border-radius: 3px;
 }
 
+/* ---------- Git 状态（P2-3） ---------- *
+ *
+ * 文件列表每行一个色标，顶栏一个分支胶囊。颜色沿用 Git 的惯例（改黄、增绿、
+ * 删红、未跟踪灰、冲突红），并且全部走 --wg-* token —— 浅色主题下自动变深。
+ * 色标只是提示，状态文字（title / aria-label）才是无障碍与自动化读的那一份。
+ */
+
+.git-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.git-dot--M {
+  background: var(--wg-warn);
+}
+.git-dot--A {
+  background: var(--wg-ok);
+}
+.git-dot--D {
+  background: var(--wg-danger);
+}
+.git-dot--U {
+  background: var(--wg-danger);
+  box-shadow: 0 0 0 1.5px var(--wg-danger);
+}
+.git-dot--R,
+.git-dot--C,
+.git-dot--T {
+  background: var(--wg-accent);
+}
+/* 未跟踪：类名里不用 `?`（CSS 选择器要转义，容易写错），用 Q 代替。 */
+.git-dot--Q {
+  background: var(--wg-text-faint);
+}
+
+.titlebar__git {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  max-width: 320px;
+  padding: 2px 9px;
+  border: 1px solid var(--wg-border);
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--wg-text-muted);
+  user-select: none;
+}
+
+.titlebar__git-branch {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--wg-text);
+  font-family: var(--wg-font-mono);
+  font-size: 11px;
+}
+
+.titlebar__git-count {
+  color: var(--wg-warn);
+  flex-shrink: 0;
+}
+
+.titlebar__git-clean {
+  color: var(--wg-ok);
+  flex-shrink: 0;
+}
+
+.titlebar__git-warn {
+  color: var(--wg-text-faint);
+  flex-shrink: 0;
+}
+
 .iconbtn {
   display: inline-flex;
   align-items: center;

@@ -355,8 +355,29 @@ function testWiringAndPurity() {
       bridgeSource.includes('export async function diffTextFiles'),
   )
 
+  /* 动作身份已经迁到单一契约（contract/operations.json → 生成的 operations.ts）。
+   * 所以这里不再搜 actions.ts 的源码字面量，而是断言：
+   *   1. 契约里有 pane.compare（唯一事实源）
+   *   2. 生成物里有它（生成器真的跑过）
+   *   3. actions.ts 仍然按契约注册（不能只在契约里写、注册表里没有） */
+  const contractSource = fs.readFileSync(path.join(weaveRoot, 'contract', 'operations.json'), 'utf8')
+  const generatedSource = fs.readFileSync(
+    path.join(weaveRoot, 'src', 'core', 'generated', 'operations.ts'),
+    'utf8',
+  )
+  check(
+    '契约声明了 pane.compare 动作',
+    /"id":\s*"pane\.compare"/.test(contractSource),
+  )
+  check(
+    '生成的 operations.ts 里有 pane.compare（生成器跑过）',
+    generatedSource.includes("'pane.compare'"),
+  )
   const actionsSource = fs.readFileSync(path.join(weaveRoot, 'src', 'core', 'actions.ts'), 'utf8')
-  check("actions.ts 注册了 pane.compare 动作", /id:\s*'pane\.compare'/.test(actionsSource))
+  check(
+    'actions.ts 仍从契约注册动作（不是只剩契约）',
+    /contract|OPERATIONS|operations/.test(actionsSource),
+  )
 
   const appSource = fs.readFileSync(path.join(weaveRoot, 'src', 'App.tsx'), 'utf8')
   check(

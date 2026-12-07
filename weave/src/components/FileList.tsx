@@ -18,6 +18,7 @@ import type { FileEntry } from '../core/types'
 import {
   EmptyState,
   FileGlyph,
+  GitDotFor,
   formatSize,
   formatTime,
   glyphColor,
@@ -26,6 +27,7 @@ import IconView from './views/IconView'
 import ListView from './views/ListView'
 import ContentView from './views/ContentView'
 import WallView from './views/WallView'
+import { gitStatusIndex, useGitStatus } from '../core/fs-bridge'
 
 export type ViewMode = 'detail' | 'icons' | 'list' | 'content' | 'wall'
 
@@ -75,6 +77,15 @@ const DETAIL_SCROLLER_STYLE: CSSProperties = {
 
 export function FileList(props: FileListProps) {
   const { entries, mode, selected, onSelect, onOpen, onContextMenu, path } = props
+
+  /* Git 状态：只查一次，摊成"路径 → 状态码"的索引交给各视图。
+   *
+   * 视图组件不读 store、也不各自发请求：同一次渲染里所有行共用这一份索引。
+   * 不是仓库 / 找不到 git 时 index 为 null，视图就什么都不画 —— 不显示"干净"，
+   * 因为那会把"这里没有版本控制"说成"没有改动"。
+   */
+  const gitStatus = useGitStatus(path ?? '')
+  const gitIndex = useMemo(() => gitStatusIndex(gitStatus), [gitStatus])
 
   const rootRef = useRef<HTMLDivElement>(null)
   const detailScrollRef = useRef<HTMLDivElement>(null)
@@ -238,6 +249,7 @@ export function FileList(props: FileListProps) {
                   >
                     <FileGlyph entry={entry} size={14} />
                   </span>
+                  <GitDotFor index={gitIndex} path={entry.path} />
                   <span className="filerow__name">{entry.name}</span>
                   {entry.url && <span className="badge">网页</span>}
                   <span className="filerow__size">
@@ -254,7 +266,7 @@ export function FileList(props: FileListProps) {
   }
 
   /* ---- 其余四种视图 -------------------------------------------------- */
-  const viewProps = { entries, selected, onSelect, onOpen, onContextMenu }
+  const viewProps = { entries, selected, onSelect, onOpen, onContextMenu, gitIndex }
   // key=path 让换目录时视图重挂：各视图的滚动容器随之回到顶部。
   const viewKey = path ?? 'default'
 

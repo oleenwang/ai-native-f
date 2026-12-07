@@ -10,6 +10,7 @@
 
 import type { FileEntry } from './types'
 import { listDirectory as mockList, MOCK_ROOT } from '../mock/fs'
+import { useEffect, useState } from 'react'
 
 interface WeaveFsBridge {
   roots(): Promise<string[]>
@@ -75,6 +76,10 @@ declare global {
       fs: WeaveFsBridge
       preview?: WeavePreviewBridge
       ingest?: WeaveIngestBridge
+      /** Git 状态：只读；不是仓库 / 找不到 git 也会结构化返回，不抛。 */
+      git?: {
+        status(folder: string): Promise<GitStatusResult>
+      }
       compare?: WeaveCompareBridge
       browser?: {
         registerPane(paneId: string, guestId: number): Promise<{ ok: boolean; error?: string }>
@@ -169,9 +174,34 @@ declare global {
         recent(limit?: number): Promise<{ ok: boolean; entries: AuditEntry[] }>
       }
 
+      /**
+       * 耐久任务：建索引、批量重命名、大文件复制的进度与结果。
+       *
+       * 任务日志是全局一份、落盘的：界面切换目录/刷新窗口之后仍能看到；重启后
+       * 上次没跑完的任务会被标记为 interrupted，而不是假装还在跑。
+       */
+      jobs?: {
+        list(limit?: number): Promise<JobListResult>
+        cancel(id: string): Promise<JobCancelResult>
+      }
+
+      /**
+       * 内容标识与重复检测：只读。
+       *
+       * 算法是 SHA-256（Node 内置，不引第三方依赖）；路径由主进程再过一遍
+       * allowlist —— 渲染层能浏览到哪里，哈希就只能算到哪里。
+       */
+      hash?: {
+        file(path: string): Promise<HashFileResult>
+        duplicates(request: {
+          folder: string
+          maxFiles?: number
+          maxDepth?: number
+        }): Promise<DuplicateScanResult>
+      }
+
       /** AI provider 插件：列表、安装、卸载、从插件源安装。 */
-      ai?: {
-        list(): Promise<
+      ai?: {        list(): Promise<
           {
             id: string
             name: string
@@ -317,6 +347,96 @@ export interface AuditEntry {
   meta?: Record<string, unknown>
   pid?: number
   raw?: string
+}
+
+/* ---------------------------------------------------------------------------
+ * 耐久任务的类型
+ *
+ * 与 electron/jobs.cjs 的记录形状一一对应。status 共五种：一个进行态 + 四个终态：
+ *   running     正在跑（执行方还活着）
+ *   done        成功结束
+ *   failed      失败结束（error 里有可读原因）
+ *   cancelled   执行方确认已停下（不是「请求了取消」就算数）
+ *   interrupted 重启时发现上次没跑完（进程崩溃/被关掉）
+ *
+ * total 为 0 表示「总量未知」，界面必须显示不确定进度，不能假装 0/0 已完成。
+ * ------------------------------------------------------------------------- */
+
+export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted'
+
+export interface JobEntry {
+  id: string
+  seq: number
+  kind: string
+  title: string
+  status: JobStatus
+  total: number
+  done: number
+  /** 当前阶段，例如「读取事件日志并构建倒排索引」。 */
+  phase: string
+  detail: string
+  meta: Record<string, unknown>
+  /** 已发出取消请求（执行方还没确认停下）。 */
+  cancelRequested: boolean
+  message: string
+  error: string
+  createdAt: string
+  updatedAt: string
+  finishedAt: string | null
+}
+
+export interface JobListResult {
+  ok: boolean
+  jobs: JobEntry[]
+  error?: string
+}
+
+export interface JobCancelResult {
+  ok: boolean
+  job?: JobEntry
+  error?: string
+  /** 成功时的一句说明：「等待执行方在安全点停下」。 */
+  note?: string
+}
+
+/* ---------------------------------------------------------------------------
+ * 内容标识的类型（electron/content-hash.cjs）
+ *
+ * hash 是 SHA-256 的 64 位十六进制。algorithm 一并返回：将来换算法时，旧结果
+ * 不会被误当成新算法的结果。
+ * ------------------------------------------------------------------------- */
+
+export interface HashFileResult {
+  ok: boolean
+  hash?: string
+  size?: number
+  algorithm?: string
+  path?: string
+  error?: string
+}
+
+export interface DuplicateGroup {
+  size: number
+  hash: string
+  paths: string[]
+}
+
+export interface DuplicateScanResult {
+  ok: boolean
+  folder?: string
+  algorithm?: string
+  scanned?: number
+  hashed?: number
+  hashErrors?: number
+  groups?: DuplicateGroup[]
+  duplicateGroups?: number
+  duplicateFiles?: number
+  reclaimableBytes?: number
+  /** 命中文件数/深度上限时为 true：此时结果不是完整扫描。 */
+  truncated?: boolean
+  truncatedReason?: string
+  unreadable?: number
+  error?: string
 }
 
 /** 写操作的自动记录开关。 */
@@ -1043,4 +1163,307 @@ export function weaveFileUrl(filePath: string): string {
 export function thumbUrl(filePath: string, modified: number, maxSize: number): string {
   const normalized = filePath.replace(/\\/g, '/')
   return `weave-thumb://local/${encodeURIComponent(normalized)}?w=${maxSize}&v=${Math.trunc(modified)}`
+}
+
+/* ---------------------------------------------------------------------------
+ * 耐久任务与内容标识
+ *
+ * 这两组都只是转发：主进程负责状态机与路径校验（jobs.cjs / content-hash.cjs，
+ * 都是纯 Node、可脱离桌面壳单测）。浏览器原型没有真实任务队列和真实文件，所以
+ * 明确回答「不可用」，不返回占位数据。
+ * ------------------------------------------------------------------------- */
+
+/** 列出最近的任务（新的在前）。读不到时返回空表，让面板显示诚实的空态。 */
+export async function listJobs(limit = 50): Promise<JobEntry[]> {
+  if (!isElectron() || !window.weave?.jobs) return []
+  try {
+    const result = await window.weave.jobs.list(limit)
+    return result?.ok && Array.isArray(result.jobs) ? result.jobs : []
+  } catch {
+    return []
+  }
+}
+
+/** 请求取消一个任务。只发请求；执行方在安全点停下后状态才会变成 cancelled。 */
+export async function cancelJob(id: string): Promise<JobCancelResult> {
+  if (!isElectron() || !window.weave?.jobs) {
+    return { ok: false, error: '浏览器原型没有真实任务队列' }
+  }
+  try {
+    return await window.weave.jobs.cancel(id)
+  } catch (error) {
+    return { ok: false, error: String((error as Error)?.message ?? error) }
+  }
+}
+
+/** 算一个文件的内容标识（SHA-256，流式）。 */
+export async function hashFileContent(filePath: string): Promise<HashFileResult> {
+  if (!isElectron() || !window.weave?.hash) {
+    return { ok: false, error: '浏览器原型不读取真实文件' }
+  }
+  try {
+    return await window.weave.hash.file(filePath)
+  } catch (error) {
+    return { ok: false, error: String((error as Error)?.message ?? error) }
+  }
+}
+
+/** 扫描一个文件夹，找出内容真正相同的文件。 */
+export async function findDuplicateFiles(
+  folder: string,
+  options?: { maxFiles?: number; maxDepth?: number },
+): Promise<DuplicateScanResult> {
+  if (!isElectron() || !window.weave?.hash) {
+    return { ok: false, error: '浏览器原型不扫描真实目录' }
+  }
+  try {
+    return await window.weave.hash.duplicates({ folder, ...options })
+  } catch (error) {
+    return { ok: false, error: String((error as Error)?.message ?? error) }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Git 状态（P2-3）
+ *
+ * 判定与命令调用全在 electron/git-status.cjs（纯 Node，可脱离桌面壳单测）。
+ * 这一层只做三件事：类型、转发、以及一个"按文件夹的短缓存 + 请求合并"。
+ *
+ * 为什么要缓存/合并：文件列表和顶栏是两个组件，同一次目录切换会各自要一次状态；
+ * 直接转发就是每次切目录跑两遍 git。git status 在一次仓库里是几百毫秒级别的，
+ * 重复调用会让"切目录"变慢，而状态本身不需要实时到毫秒级。
+ *
+ * 两个事实必须分开：`isRepo`（这里是不是 Git 仓库）与 `gitAvailable`（这台机器上
+ * 有没有能跑的 git）。界面要分别说，不能都落成"没有改动"。
+ * ------------------------------------------------------------------------- */
+
+/** 单文件状态码：与 git-status.cjs 的 CODE_LABELS 一一对应。 */
+export type GitCode = 'M' | 'A' | 'D' | '?' | 'U' | 'R' | 'C' | 'T'
+
+export interface GitEntry {
+  /** 绝对路径，与 FileEntry.path 直接对齐。 */
+  path: string
+  /** 相对仓库根（`/` 分隔）。 */
+  relative: string
+  /** 相对当前文件夹（用于显示）。 */
+  relativeToFolder: string
+  code: GitCode
+  /** porcelain 的原始两位状态（` M` / `??` / `UU` …），排查用。 */
+  xy: string
+  /** 中文标签：修改 / 新增 / 删除 / 未跟踪 / 冲突 / 重命名 / 复制 / 类型变更。 */
+  label: string
+  /** 重命名/复制的原路径。 */
+  original?: string
+}
+
+export interface GitCounts {
+  total: number
+  modified: number
+  added: number
+  deleted: number
+  untracked: number
+  conflicted: number
+}
+
+export interface GitStatusResult {
+  ok: boolean
+  folder: string
+  isRepo: boolean
+  gitAvailable: boolean
+  gitExe?: string | null
+  gitVersion?: string | null
+  repoRoot?: string
+  branch?: string | null
+  /** HEAD 不在任何分支上（detached），branch 是短哈希。 */
+  detached?: boolean
+  entries: GitEntry[]
+  /** 当前文件夹子树里的改动计数（顶栏用）。 */
+  counts?: GitCounts
+  /** 整个仓库的改动计数。 */
+  repoCounts?: GitCounts
+  clean?: boolean
+  truncated?: boolean
+  /** 给人看的一句话；非仓库/无 git 时也必须有内容。 */
+  message?: string
+  error?: string
+  durationMs?: number
+}
+
+/** 状态码 → 设计 token。Git 的惯例色：改黄、增绿、删红、未跟踪灰、冲突红。 */
+export function gitCodeColor(code?: string | null): string {
+  switch (code) {
+    case 'M':
+      return 'var(--wg-warn)'
+    case 'A':
+      return 'var(--wg-ok)'
+    case 'D':
+      return 'var(--wg-danger)'
+    case 'U':
+      return 'var(--wg-danger)'
+    case 'R':
+    case 'C':
+    case 'T':
+      return 'var(--wg-accent)'
+    case '?':
+      return 'var(--wg-text-faint)'
+    default:
+      return 'var(--wg-text-faint)'
+  }
+}
+
+/** 状态码的中文标签（卡片/提示用）。 */
+export function gitCodeLabel(code?: string | null): string {
+  switch (code) {
+    case 'M':
+      return '修改'
+    case 'A':
+      return '新增'
+    case 'D':
+      return '删除'
+    case '?':
+      return '未跟踪'
+    case 'U':
+      return '冲突'
+    case 'R':
+      return '重命名'
+    case 'C':
+      return '复制'
+    case 'T':
+      return '类型变更'
+    default:
+      return ''
+  }
+}
+
+/**
+ * Git 状态索引：绝对路径 → 状态码。
+ *
+ * 键在 Windows 上转小写：`git rev-parse --show-toplevel` 返回的盘符大小写不一定和
+ * 用户打开的路径一致，用原样字符串做键会静默丢色标。
+ */
+export type GitStatusIndex = Record<string, GitCode>
+
+export function isWindowsRuntime(): boolean {
+  return window.weave?.runtime?.platform === 'win32'
+}
+
+export function gitStatusKey(filePath: string): string {
+  const normalized = filePath.replace(/[\\/]+/g, '/')
+  return isWindowsRuntime() ? normalized.toLowerCase() : normalized
+}
+
+/** 把一次查询结果摊成"每行查一下"的索引。 */
+export function gitStatusIndex(result: GitStatusResult | null | undefined): GitStatusIndex | null {
+  if (!result?.ok || !result.isRepo || !Array.isArray(result.entries)) return null
+  const index: GitStatusIndex = {}
+  for (const entry of result.entries) index[gitStatusKey(entry.path)] = entry.code
+  return index
+}
+
+/** 查索引里某个文件的状态码；没有改动/不在索引里返回 null。 */
+export function gitCodeFor(index: GitStatusIndex | null, filePath: string): GitCode | null {
+  if (!index) return null
+  return index[gitStatusKey(filePath)] ?? null
+}
+
+const GIT_STATUS_TTL_MS = 2000
+const gitStatusCache = new Map<string, { at: number; value: GitStatusResult }>()
+const gitStatusInFlight = new Map<string, Promise<GitStatusResult>>()
+
+const NO_GIT_ELECTRON = (folder: string): GitStatusResult => ({
+  ok: false,
+  folder,
+  isRepo: false,
+  gitAvailable: false,
+  entries: [],
+  message: '浏览器原型没有 Git 状态',
+})
+
+/**
+ * 查一个文件夹的 Git 状态。
+ *
+ * `maxAgeMs` 是缓存窗口：默认 2 秒内复用同一结果（目录切换时列表与顶栏各要一次，
+ * 不该跑两遍 git）。传 0 强制去问主进程（文件操作之后刷新用），但仍然会合并同一次
+ * 未完成的请求。
+ */
+export async function loadGitStatus(
+  folder: string,
+  options?: { maxAgeMs?: number },
+): Promise<GitStatusResult> {
+  if (!folder) {
+    return { ok: false, folder: '', isRepo: false, gitAvailable: false, entries: [], message: '没有打开的文件夹' }
+  }
+  if (!isElectron() || !window.weave?.git) return NO_GIT_ELECTRON(folder)
+
+  const maxAge = Number.isFinite(options?.maxAgeMs) ? Number(options?.maxAgeMs) : GIT_STATUS_TTL_MS
+  const cached = gitStatusCache.get(folder)
+  if (cached && Date.now() - cached.at <= maxAge) return cached.value
+
+  const pending = gitStatusInFlight.get(folder)
+  if (pending) return pending
+
+  const promise = window.weave.git
+    .status(folder)
+    .then((result) => {
+      // 主进程可能返回 undefined / 缺字段（IPC 中断时）：补齐成可渲染的形状，
+      // 而不是让组件里到处 ?.。
+      const value: GitStatusResult = {
+        ...result,
+        folder: result?.folder ?? folder,
+        isRepo: Boolean(result?.isRepo),
+        gitAvailable: Boolean(result?.gitAvailable),
+        entries: Array.isArray(result?.entries) ? result.entries : [],
+      }
+      gitStatusCache.set(folder, { at: Date.now(), value })
+      return value
+    })
+    .catch((error: unknown) => {
+      const value: GitStatusResult = {
+        ok: false,
+        folder,
+        isRepo: false,
+        gitAvailable: false,
+        entries: [],
+        error: String((error as Error)?.message ?? error),
+        message: `读不到 Git 状态：${String((error as Error)?.message ?? error)}`,
+      }
+      gitStatusCache.set(folder, { at: Date.now(), value })
+      return value
+    })
+    .finally(() => {
+      gitStatusInFlight.delete(folder)
+    })
+
+  gitStatusInFlight.set(folder, promise)
+  return promise
+}
+
+/**
+ * 组件用的 Git 状态 hook。
+ *
+ * `version` 传 store 的 fsRevision：文件操作之后 revision 变，状态跟着重查 ——
+ * 否则刚重命名的文件还会带着旧色标停 2 秒。
+ */
+export function useGitStatus(folder: string, version = 0): GitStatusResult | null {
+  const [status, setStatus] = useState<GitStatusResult | null>(() =>
+    folder ? (gitStatusCache.get(folder)?.value ?? null) : null,
+  )
+
+  useEffect(() => {
+    if (!folder) {
+      setStatus(null)
+      return
+    }
+    const cached = gitStatusCache.get(folder)?.value ?? null
+    if (cached) setStatus(cached)
+    let cancelled = false
+    void loadGitStatus(folder, { maxAgeMs: 5000 }).then((result) => {
+      if (!cancelled) setStatus(result)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [folder, version])
+
+  return status
 }

@@ -55,8 +55,14 @@ const SUITES = [
   { name: 'AI接入', file: 'verify-ai-providers.mjs', ui: false },
   { name: '授权', file: 'verify-grants.mjs', ui: true },
   { name: '撤销', file: 'verify-undo.mjs', ui: true },
+  { name: '操作预演', file: 'verify-ops-preview.mjs', ui: true },
+  { name: '任务', file: 'verify-jobs.mjs', ui: false },
+  { name: '内容哈希', file: 'verify-hash.mjs', ui: false },
   { name: '安装器', file: 'verify-installer.mjs', ui: false },
+  { name: '扩展市场', file: 'verify-p2-ext.mjs', ui: false },
+  { name: '范围与Git', file: 'verify-p2-range-git.mjs', ui: true },
   { name: '打包', file: 'verify-package.mjs', ui: true },
+  { name: '用户旅程', file: 'verify-user-journey.mjs', ui: true },
 ]
 
 const onlyArg = process.argv.find((arg) => arg.startsWith('--only='))

@@ -16,20 +16,65 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactElement, ReactNode } from 'react'
 import type { FileEntry } from '../../core/types'
-import { thumbUrl } from '../../core/fs-bridge'
+import {
+  gitCodeLabel,
+  gitCodeFor,
+  thumbUrl,
+  type GitCode,
+  type GitStatusIndex,
+} from '../../core/fs-bridge'
 import { VIRTUALIZE_ABOVE, revealItem, useVirtualGrid } from './useVirtualGrid'
 
 /* ------------------------------------------------------------------ *
  * 公共 props
  * ------------------------------------------------------------------ */
 
-/** 四个非详细视图共用的 props，由 FileList 原样透传。 */
+/**
+ * 四个非详细视图共用的 props，由 FileList 原样透传。
+ *
+ * `gitIndex` 是"绝对路径 → Git 状态码"的索引（null 表示这里不是 Git 仓库 / 没有
+ * git）。视图只负责画色标，判定与查询都在 core/fs-bridge 里，视图之间因此没有
+ * 依赖，也不需要自己去读 store。
+ */
 export interface EntryViewProps {
   entries: FileEntry[]
   selected: string[]
   onSelect(path: string, additive: boolean): void
   onOpen(path: string): void
   onContextMenu?(path: string, x: number, y: number): void
+  gitIndex?: GitStatusIndex | null
+}
+
+/**
+ * 一行的 Git 状态色标。
+ *
+ * 色标本身不是全部信息：`title` 与 `aria-label` 带上中文状态，鼠标悬停和读屏都
+ * 能拿到"修改/新增/未跟踪/冲突"。没有状态时什么都不渲染（不占位、不留空圆点）。
+ */
+export function GitDot({ code }: { code?: GitCode | null }) {
+  if (!code) return null
+  const modifier = code === '?' ? 'Q' : code
+  const label = gitCodeLabel(code)
+  return (
+    <span
+      className={`git-dot git-dot--${modifier}`}
+      data-testid="row-git"
+      data-git-status={code}
+      title={label ? `Git：${label}` : 'Git 状态'}
+      aria-label={label ? `Git ${label}` : 'Git 状态'}
+    />
+  )
+}
+
+/** 便捷版：给一个条目路径，查索引并画色标。 */
+export function GitDotFor({
+  index,
+  path,
+}: {
+  index?: GitStatusIndex | null
+  path: string
+}) {
+  return <GitDot code={gitCodeFor(index ?? null, path)} />
 }
 
 /* ------------------------------------------------------------------ *

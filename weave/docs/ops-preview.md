@@ -121,3 +121,25 @@ interface ActionResult {
 2. **覆盖警告**：目标有同名文件 → 卡片上出现 ⚠ 且说明会覆盖 → 取消不产生任何改动
 3. **AI 操作**：让助手提议一次批量移动 → 卡片显示的清单和最终结果一致
 4. **偏差**：预演后手工改一个目标文件 → 执行 → 界面报告"结果和预览不一致"
+
+## 实现说明（P0-1）
+
+- **实现位置**：`src/core/actions.ts` 里四个操作的 `validate`/`preview`；预演只调用
+  `core/fs-bridge.ts` 的 `listDirectory` / `statEntry`（只读 IPC），没有任何写路径。
+- **预演快照的传递**：`applyAction` 在请求授权**之前**算好 `preview`，作为
+  `PendingConfirm.preview` 交给确认卡；执行后拿**同一份快照**和实际 `data.changes`
+  比对，所以"用户看到的"和"被举报偏差的"永远是同一件事。`state/store.ts` 不需要改：
+  它把请求字段原样展开到 `pendingConfirm`，字段类型由 `src/core/contract.ts` 的模块扩展补上。
+- **validate 的时序**：授权闸门仍在 validate 之前（保持"先问你同不同意这个分组，再说
+  这组参数有没有问题"的既有交互，也避免 `file.delete {}` 这类无参调用不再弹卡）。
+  参数驱动的调用（助手 / MCP）在执行前一定重新校验；界面自己会弹输入框的动作
+  （移动的目标框、批量重命名对话框）在这层放行，交给原界面流程。
+- **覆盖语义**：现有的 `fs-service` 对同名目标是**拒绝**而不是静默覆盖。所以预演仍然给出
+  `overwrite` 变化（这是"目标已存在"的事实），但警告写的是"不会覆盖，执行会被拒绝"，
+  不谎称会覆盖。若以后后端改成真正的覆盖，只需改警告措辞与 `replacedSize` 语义。
+- **偏差的界面**：`ActionResult.divergence` 由 App 用 toast 如实显示（"结果和预览不一致：…"），
+  MCP 的 `weave_run_action` 也会把 `divergence` 原样带回给调用方。
+- **样式的边界**：`src/styles/app.css` 不在这次写作用域内，确认卡的新区块用行内样式 +
+  语义 class（`.confirm__changes` / `.confirm__change` / `.confirm__warnings` /
+  `.confirm__warning`），只差一份 CSS 就能和设计稿对齐。
+

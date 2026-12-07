@@ -1,0 +1,42 @@
+{
+  "format": "weave-ext",
+  "formatVersion": 1,
+  "id": "weave-demo",
+  "name": "Weave 示例扩展",
+  "version": "0.1.0",
+  "createdAt": "2026-12-07T00:45:17.613Z",
+  "hashAlgorithm": "sha256",
+  "contentHash": "3aed285df4a05769d24ce276c1a96e0e008f2fab2678812515926818d120da25",
+  "payload": {
+    "manifest": {
+      "id": "weave-demo",
+      "name": "Weave 示例扩展",
+      "version": "0.1.0",
+      "description": "由 Weave 脚手架生成的 weave-demo 扩展（MCP 接入声明）",
+      "ai": {
+        "format": "json-mcpServers",
+        "paths": [
+          "~/.cursor/mcp.json"
+        ],
+        "note": "把 Weave 的 MCP 服务器写进这个工具的 mcpServers（脚手架默认指向 Cursor）",
+        "restart": "重启对应的 AI 工具后生效"
+      }
+    },
+    "files": [
+      {
+        "path": "README.md",
+        "size": 1409,
+        "sha256": "5586661a49215413ab61eb7147297188d5b23ceede3603a9ab7b79778272c0c1",
+        "encoding": "utf8",
+        "content": "# Weave 示例扩展\n\n由 `node tools/create-extension.mjs weave-demo` 生成的最小 Weave 扩展。\n\n## 这是什么\n\n一份**声明**，不是一段代码：`extension.json` 的 `ai` 段说明\"装到哪里、\n按哪种格式写\"，Weave 负责真正把它接进对应的 AI 工具。改格式不用改 Weave。\n\n字段：\n\n| 字段 | 作用 |\n| --- | --- |\n| `id` | 扩展标识，同时是安装目录名（只能字母/数字/点/下划线/连字符） |\n| `name` / `version` / `description` | 展示与版本判断 |\n| `ai.format` | 写入格式：json-mcpServers / json-opencode / toml-codex / dsh-bundle |\n| `ai.paths` | 目标配置文件路径（支持 `~` 与 `%VAR%`），按顺序取第一个存在的 |\n| `ai.restart` | 装完要重启什么，给用户看的那句话 |\n\n## 打包\n\n```bash\nnode tools/pack-extension.mjs examples/extensions/weave-demo\n```\n\n产出 `examples/extensions/weave-demo-0.1.0.weave-ext.json`，内含内容 SHA-256。把它放到任何静态服务器 /\nraw URL 上即可分发。\n\n## 安装\n\nWeave → 设置 → AI → 插件市场 → 粘贴包地址。安装侧会先校验：包内声明的\nSHA-256 与实际内容不符就拒绝，不会写半份扩展。\n\n## 改什么\n\n- 换目标工具：改 `extension.json` 的 `ai.format` / `ai.paths`。\n- 加文件（图标、说明、脚本）：直接放进本目录，重新打包即可 —— 整目录都会进包。\n"
+      },
+      {
+        "path": "extension.json",
+        "size": 426,
+        "sha256": "c1f879056128c5214de58b6f391b261959450e7327725921d6a982ba8aa89c9d",
+        "encoding": "utf8",
+        "content": "{\n  \"id\": \"weave-demo\",\n  \"name\": \"Weave 示例扩展\",\n  \"version\": \"0.1.0\",\n  \"description\": \"由 Weave 脚手架生成的 weave-demo 扩展（MCP 接入声明）\",\n  \"ai\": {\n    \"format\": \"json-mcpServers\",\n    \"paths\": [\n      \"~/.cursor/mcp.json\"\n    ],\n    \"note\": \"把 Weave 的 MCP 服务器写进这个工具的 mcpServers（脚手架默认指向 Cursor）\",\n    \"restart\": \"重启对应的 AI 工具后生效\"\n  }\n}\n"
+      }
+    ]
+  }
+}
