@@ -369,13 +369,27 @@ function docEventsOf(folder) {
   return eventsOf(folder).filter((event) => event.type === 'doc.ingested')
 }
 
-/** 轮询到网页窗格真的可驱动（webview 挂载 + registerPane 完成）。 */
-async function waitForPane(client) {
-  const deadline = Date.now() + 20000
+/**
+ * 轮询到网页窗格真的可驱动（webview 挂载 + registerPane 完成）。
+ *
+ * 45 秒而不是 20 秒：webview 挂载 + guest 注册在整机负载高的时候会明显变慢，
+ * 而这条用例前面刚跑完十几个套件。曾出现过「单独跑 44/44、在回归里 23/44」
+ * 的差异，就是等待窗口太短。
+ *
+ * 中途会**重新发一次 web.open**：窗格可能已被前面的动作顶掉，只等不会自己回来。
+ */
+async function waitForPane(client, reopen) {
+  const deadline = Date.now() + 45000
   let last = null
+  let reopened = false
   while (Date.now() < deadline) {
     last = await call(client, 'weave_browser_snapshot', {})
-    if (!last.isError) return last
+    if (!last.isError && last.json?.ok !== false) return last
+    const waited = 45000 - (deadline - Date.now())
+    if (!reopened && waited > 12000 && typeof reopen === 'function') {
+      reopened = true
+      await reopen()
+    }
     await sleep(400)
   }
   return last
@@ -513,7 +527,9 @@ async function main() {
       opened.isError === false && opened.json?.ok === true,
       opened.raw.replace(/\s+/g, ' ').slice(0, 80),
     )
-    const snapshot = await waitForPane(client)
+    const snapshot = await waitForPane(client, () =>
+      call(client, 'weave_run_action', { action: 'web.open', args: { url: docUrl } }),
+    )
     check(
       '网页窗格已可驱动，并且加载的是 fixture 文档',
       Boolean(snapshot) &&
