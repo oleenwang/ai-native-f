@@ -1034,3 +1034,13 @@ export function weaveFileUrl(filePath: string): string {
   const normalized = filePath.replace(/\\/g, '/')
   return `weave-file://local/${encodeURIComponent(normalized)}`
 }
+/**
+ * 缩略图的协议地址。
+ *
+ * `v` 用 mtime：文件变了地址就变，Chromium 的缓存自动失效 —— 不需要再接一层
+ * 手动失效的 Map。主进程的 LRU 内部也按 (path, mtime, size) 命中。
+ */
+export function thumbUrl(filePath: string, modified: number, maxSize: number): string {
+  const normalized = filePath.replace(/\\/g, '/')
+  return `weave-thumb://local/${encodeURIComponent(normalized)}?w=${maxSize}&v=${Math.trunc(modified)}`
+}

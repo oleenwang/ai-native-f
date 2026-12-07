@@ -618,8 +618,33 @@ function buildSummary(info) {
   return parts.join(' · ')
 }
 
+
+/**
+ * 缩略图的原始字节（给自定义协议用）。
+ *
+ * IPC 那条路返回 dataUrl 字符串：base64 比原始字节大 33%，还要整份序列化过去。
+ * 协议只需要字节，所以这里把同一份缓存解出 Buffer —— 命中 LRU 时只是一次
+ * base64 decode（几微秒），比跨进程搬字符串便宜得多。
+ */
+async function thumbnailBuffer(target, maxSize = DEFAULT_SIZE) {
+  const result = await thumbnail(target, maxSize)
+  if (!result.ok || !result.dataUrl) {
+    return { ok: false, reason: result.reason, error: result.error }
+  }
+  const comma = result.dataUrl.indexOf(',')
+  const base64 = comma >= 0 ? result.dataUrl.slice(comma + 1) : ''
+  const mimeMatch = /^data:([^;,]+)/.exec(result.dataUrl)
+  return {
+    ok: true,
+    data: Buffer.from(base64, 'base64'),
+    mime: mimeMatch?.[1] ?? 'application/octet-stream',
+    width: result.width,
+    height: result.height,
+  }
+}
 module.exports = {
   thumbnail,
+  thumbnailBuffer,
   imageMetadata,
   isImagePath,
   cacheStats,

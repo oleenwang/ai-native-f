@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactElement, ReactNode } from 'react'
 import type { FileEntry } from '../../core/types'
-import { loadThumbnail } from '../../core/fs-bridge'
+import { thumbUrl } from '../../core/fs-bridge'
 import { VIRTUALIZE_ABOVE, revealItem, useVirtualGrid } from './useVirtualGrid'
 
 /* ------------------------------------------------------------------ *
@@ -415,17 +415,16 @@ export function Thumbnail({
     let stop: (() => void) | null = null
 
     const start = () => {
-      stop = enqueueRead(async () => {
-        const result = await loadThumbnail(entry.path, maxSize)
-        if (cancelled) return
-        if (result.ok && result.dataUrl) {
-          rememberThumb(key, result.dataUrl)
-          setDataUrl(result.dataUrl)
-        } else {
-          // 不是图片、太大或解码失败：保留占位块，别再问第二次。
-          thumbUnavailable.add(key)
-        }
-      })
+      // 缩略图现在是协议地址，同步就能算出来：不需要 IPC、不需要排队 ——
+      // Chromium 自己控制并发、解码和缓存。IntersectionObserver 仍然保留，
+      // 避免一次性给 5000 张照片发 5000 个请求。
+      //
+      // 失败（不是图片/太大/解码不了）由 <img> 的 onError 落到占位块。
+      void stop
+      if (cancelled) return
+      const url = thumbUrl(entry.path, entry.modified ?? 0, maxSize)
+      rememberThumb(key, url)
+      setDataUrl(url)
     }
 
     const host = hostRef.current
@@ -470,6 +469,12 @@ export function Thumbnail({
         <img
           src={dataUrl ?? undefined}
           alt=""
+          onError={() => {
+            // 主进程没有缩略图（不是图片 / 太大 / 解码失败）→ 退回占位块，
+            // 并且记住别再问第二次。
+            thumbUnavailable.add(thumbKey(entry, maxSize))
+            setDataUrl(null)
+          }}
           aria-hidden="true"
           draggable={false}
           style={{

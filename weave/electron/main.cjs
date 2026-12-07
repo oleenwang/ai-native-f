@@ -200,6 +200,11 @@ protocol.registerSchemesAsPrivileged([
     scheme: 'weave-file',
     privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
   },
+  {
+    // 缩略图没有源文件可指（主进程生成的），所以单独一个 scheme。
+    scheme: 'weave-thumb',
+    privileges: { standard: true, secure: true, supportFetchAPI: true },
+  },
 ])
 
 app.whenReady().then(() => {
@@ -212,6 +217,33 @@ app.whenReady().then(() => {
    * 所以这个协议不比现有 IPC 更宽松 —— 它只是换了一条更快的传输通道。
    * 用 net.fetch + pathToFileURL 而不是手写读流：Electron 会带上 Range 支持
    * 和正确的 MIME，Chromium 那边就能增量解码。 */
+  /* weave-thumb://local/<encoded path>?w=<尺寸> → 主进程生成的缩略图字节。
+   *
+   * 原来缩略图也走 dataUrl 过 IPC：照片墙 20 张图 = 20 次 base64 编码 + 20 次
+   * 大字符串序列化。现在只给 Chromium 一个地址，它自己请求、解码、缓存 ——
+   * 主线程和 IPC 完全不参与。 */
+  protocol.handle('weave-thumb', async (request) => {
+    try {
+      const url = new URL(request.url)
+      const target = decodeURIComponent(url.pathname.replace(/^\//, ''))
+      const size = Number.parseInt(url.searchParams.get('w') ?? '', 10)
+      const result = await thumbnailService.thumbnailBuffer(
+        target,
+        Number.isFinite(size) && size > 0 ? size : 192,
+      )
+      if (!result.ok || !result.data) {
+        // 让 <img> 走 onerror，而不是返回一张"成功但空白"的图 —— 界面要能
+        // 区分"没有缩略图"和"图是透明的"。
+        return new Response('no thumbnail', { status: 404 })
+      }
+      return new Response(result.data, {
+        headers: { 'content-type': result.mime, 'cache-control': 'no-cache' },
+      })
+    } catch {
+      return new Response('not found', { status: 404 })
+    }
+  })
+
   protocol.handle('weave-file', async (request) => {
     try {
       const url = new URL(request.url)

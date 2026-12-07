@@ -468,13 +468,14 @@ async function main() {
       }
     })
     check(
-      '照片墙渲染真实缩略图',
+      '照片墙渲染真实缩略图（协议流式，不是 base64 过 IPC）',
       readyCount >= 1 &&
         wallImage.count >= 1 &&
-        String(wallImage.src).startsWith('data:image/png;base64,') &&
+        String(wallImage.src).startsWith('weave-thumb://') &&
         wallImage.complete === true &&
-        wallImage.naturalWidth > 0,
-      `${wallImage.count} ready · ${wallImage.naturalWidth}×${wallImage.naturalHeight}px`,
+        wallImage.naturalWidth > 0 &&
+        wallImage.naturalHeight > 0,
+      `${wallImage.count} ready · ${wallImage.naturalWidth}×${wallImage.naturalHeight}px · ${String(wallImage.src).slice(0, 22)}`,
     )
     const binaryCard = await page.evaluate(() => {
       const cards = [...document.querySelectorAll('.pane__body [data-file-path]')]

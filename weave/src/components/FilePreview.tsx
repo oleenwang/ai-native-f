@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { readMockFile, urlFromShortcut, type MockFileContent } from '../mock/content'
 import { isElectron, readTextFile, weaveFileUrl } from '../core/fs-bridge'
+import { parseMarkdown, parseMarkdownAsync, type Block } from '../core/markdown-async'
 import MediaPreview from './previews/MediaPreview'
 import SlotHost from './SlotHost'
 import { slotAccepts } from '../core/slots'
@@ -249,7 +250,31 @@ function safeHost(url: string): string {
  * a general parser — the product will ship a real one.
  */
 function Markdown({ text, compact }: { text: string; compact: boolean }) {
-  const blocks = useMemo(() => parseMarkdown(text), [text])
+  /* 小文本同步解析（首帧就有内容），大文本交给 worker。
+   *
+   * 首帧用同步结果渲染，worker 回来后再替换成同一份结果 —— 对用户是"立刻
+   * 有内容、随后更准"，而不是先空白再出现。两份结果相同，所以不会闪。 */
+  const syncBlocks = useMemo(
+    () => (text.length <= 8 * 1024 ? parseMarkdown(text) : null),
+    [text],
+  )
+  const [asyncBlocks, setAsyncBlocks] = useState<Block[] | null>(null)
+
+  useEffect(() => {
+    if (syncBlocks) {
+      setAsyncBlocks(null)
+      return
+    }
+    let cancelled = false
+    void parseMarkdownAsync(text).then((value) => {
+      if (!cancelled) setAsyncBlocks(value)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [text, syncBlocks])
+
+  const blocks = syncBlocks ?? asyncBlocks ?? []
   return (
     <div className={`preview__md${compact ? ' preview__md--compact' : ''}`}>
       {blocks.map((block, index) => {
@@ -309,117 +334,6 @@ function Markdown({ text, compact }: { text: string; compact: boolean }) {
   )
 }
 
-type Block =
-  | { type: 'h1' | 'h2' | 'h3' | 'p' | 'quote'; inline: string }
-  | { type: 'hr' }
-  | { type: 'code'; text: string }
-  | { type: 'list'; items: string[] }
-  | { type: 'table'; head: string[]; rows: string[][] }
-
-function parseMarkdown(source: string): Block[] {
-  const lines = source.replace(/\r\n/g, '\n').split('\n')
-  const blocks: Block[] = []
-  let i = 0
-
-  while (i < lines.length) {
-    const line = lines[i]
-
-    if (!line.trim()) {
-      i++
-      continue
-    }
-
-    // Fenced code
-    if (line.trim().startsWith('```')) {
-      const body: string[] = []
-      i++
-      while (i < lines.length && !lines[i].trim().startsWith('```')) {
-        body.push(lines[i])
-        i++
-      }
-      i++ // closing fence
-      blocks.push({ type: 'code', text: body.join('\n') })
-      continue
-    }
-
-    // Headings
-    const heading = /^(#{1,3})\s+(.*)$/.exec(line)
-    if (heading) {
-      const level = heading[1].length
-      const type = level === 1 ? 'h1' : level === 2 ? 'h2' : 'h3'
-      blocks.push({ type, inline: heading[2] })
-      i++
-      continue
-    }
-
-    // Horizontal rule
-    if (/^(-{3,}|\*{3,})$/.test(line.trim())) {
-      blocks.push({ type: 'hr' })
-      i++
-      continue
-    }
-
-    // Blockquote
-    if (line.trim().startsWith('>')) {
-      const body: string[] = []
-      while (i < lines.length && lines[i].trim().startsWith('>')) {
-        body.push(lines[i].trim().replace(/^>\s?/, ''))
-        i++
-      }
-      blocks.push({ type: 'quote', inline: body.join(' ') })
-      continue
-    }
-
-    // Table: a header row followed by a separator row
-    if (line.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|/.test(lines[i + 1] ?? '')) {
-      const head = splitRow(line)
-      i += 2
-      const rows: string[][] = []
-      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
-        rows.push(splitRow(lines[i]))
-        i++
-      }
-      blocks.push({ type: 'table', head, rows })
-      continue
-    }
-
-    // Lists (unordered and checkbox items)
-    if (/^\s*([-*+]|\d+\.)\s+/.test(line)) {
-      const items: string[] = []
-      while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\s*([-*+]|\d+\.)\s+/, ''))
-        i++
-      }
-      blocks.push({ type: 'list', items })
-      continue
-    }
-
-    // Paragraph
-    const body: string[] = []
-    while (
-      i < lines.length &&
-      lines[i].trim() &&
-      !/^(#{1,3})\s/.test(lines[i]) &&
-      !lines[i].trim().startsWith('```') &&
-      !lines[i].trim().startsWith('>') &&
-      !/^\s*([-*+]|\d+\.)\s+/.test(lines[i])
-    ) {
-      body.push(lines[i])
-      i++
-    }
-    blocks.push({ type: 'p', inline: body.join(' ') })
-  }
-
-  return blocks
-}
-
-function splitRow(line: string): string[] {
-  return line
-    .replace(/^\s*\|/, '')
-    .replace(/\|\s*$/, '')
-    .split('|')
-    .map((cell) => cell.trim())
-}
 
 /**
  * Render inline Markdown marks: `code`, **bold**, *italic*.
