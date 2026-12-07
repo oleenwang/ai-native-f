@@ -63,6 +63,7 @@ const SUITES = [
   { name: '范围与Git', file: 'verify-p2-range-git.mjs', ui: true },
   { name: '打包', file: 'verify-package.mjs', ui: true },
   { name: '用户旅程', file: 'verify-user-journey.mjs', ui: true },
+  { name: '标签持久化', file: 'verify-tabs-persist.mjs', ui: true },
 ]
 
 const onlyArg = process.argv.find((arg) => arg.startsWith('--only='))

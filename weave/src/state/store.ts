@@ -199,6 +199,44 @@ function nextTabId(): string {
   return `tab-${tabCounter}`
 }
 
+/**
+ * 让 id 计数器跳过已存在的 id。
+ *
+ * 为什么必须做：计数器是模块级的，重启后从 0 开始；而恢复出来的标签带着
+ * 上次会话的 id（tab-1…tab-3）。于是"新建标签"会生成 tab-2 —— 和已存在的
+ * 撞车。重复 id 会让 React 的 key 冲突，切换和关闭全部失效，界面上表现为
+ * **顶部标签点不动**。这个 bug 只在"用完关掉、再打开、再新建标签"之后出现，
+ * 所以很容易漏测。
+ */
+function syncIdCounters(tabs: Tab[]): void {
+  for (const tab of tabs) {
+    const tabMatch = /^tab-(\d+)$/.exec(tab.id ?? '')
+    if (tabMatch) tabCounter = Math.max(tabCounter, Number(tabMatch[1]))
+    for (const pane of tab.panes ?? []) {
+      const paneMatch = /^pane-(\d+)$/.exec(pane.id ?? '')
+      if (paneMatch) paneCounter = Math.max(paneCounter, Number(paneMatch[1]))
+    }
+  }
+}
+
+/**
+ * 丢掉 id 重复的标签（保留第一个）。
+ *
+ * 老版本可能已经写过重复 id 的状态，光修计数器救不回来 —— 恢复时去重，
+ * 用户的标签栏才会立刻恢复正常，而不是要他去清应用数据。
+ */
+function dedupeTabs(tabs: Tab[]): Tab[] {
+  const seen = new Set<string>()
+  const out: Tab[] = []
+  for (const tab of tabs) {
+    if (!tab || typeof tab.id !== 'string' || !tab.id) continue
+    if (seen.has(tab.id)) continue
+    seen.add(tab.id)
+    out.push(tab)
+  }
+  return out
+}
+
 function makeFilePane(path: string): PaneState {
   return {
     id: nextPaneId(),
@@ -276,7 +314,11 @@ function initialState(): AppState {
   const restored = loadPersisted()
   if (!restored) return base
 
-  const tabs = restored.tabs.length ? restored.tabs : base.tabs
+  // 去重 → 同步计数器 → 再决定活动标签。顺序不能反：先用重复 id 选活动标签，
+  // 会选中一个随后被丢掉的标签。
+  const restoredTabs = dedupeTabs(restored.tabs)
+  const tabs = restoredTabs.length ? restoredTabs : base.tabs
+  syncIdCounters(tabs)
   const activeTabId = tabs.some((t) => t.id === restored.activeTabId)
     ? restored.activeTabId
     : tabs[0].id
@@ -390,7 +432,13 @@ class Store {
 
   newTab(): void {
     const tab = makeTab()
-    this.set({ tabs: [...this.state.tabs, tab], activeTabId: tab.id })
+    // 兜底：即使前面哪条路漏了同步，也不允许出现重复 id。
+    let candidate = tab.id
+    while (this.state.tabs.some((existing) => existing.id === candidate)) {
+      candidate = nextTabId()
+    }
+    const safeTab = candidate === tab.id ? tab : { ...tab, id: candidate }
+    this.set({ tabs: [...this.state.tabs, safeTab], activeTabId: safeTab.id })
   }
 
   selectTab(id: string): void {
