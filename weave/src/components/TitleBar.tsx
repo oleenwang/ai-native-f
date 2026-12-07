@@ -72,11 +72,19 @@ export default function TitleBar({
           data-git-state={gitState}
           title={git?.message ?? (gitState === 'loading' ? '正在读取 Git 状态…' : '')}
         >
-          {gitState === 'loading' && <span className="titlebar__git-warn">Git …</span>}
-          {gitState === 'no-git' && (
-            <span className="titlebar__git-warn">无 Git（找不到 git 命令）</span>
-          )}
-          {gitState === 'not-a-repo' && <span className="titlebar__git-warn">不是 Git 仓库</span>}
+          {/* 只在"确实是 Git 仓库"时占顶栏。
+           *
+           * 之前这里会显示「无 Git（找不到 git 命令）」和「不是 Git 仓库」——
+           * 前者对用户是噪音（他没装 git 也不是做错了什么，而且改不了），
+           * 后者几乎每个普通文件夹都会出现，等于顶栏常驻一条红字。
+           *
+           * Git 是**可选增强**，不是必备功能：它不可用时应该安静地不出现，
+           * 而不是在顶栏报警。装没装 git 这件事放在 设置 → 关于 里说明。
+           *
+           * 注意区分两种"不知道"：
+           *   - 没装 git / 不是仓库 → 这是"功能不适用"，不显示（本分支）
+           *   - 是仓库但读不到状态 → 那是真的异常，仍要显示（见 git.message 的 title） */}
+          {gitState === 'loading' && null}
           {gitState === 'repo' && (
             <>
               <span aria-hidden="true" style={{ color: 'var(--wg-text-faint)' }}>

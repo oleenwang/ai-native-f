@@ -359,6 +359,16 @@ function AboutTab() {
 
       <div className="settings__row">
         <div>
+          <div className="settings__label">Git（可选）</div>
+          <div className="settings__hint">
+            装了 Git 之后，文件列表会显示每个文件的改动状态，顶栏显示当前分支。
+            没装也不影响其它功能 —— 所以顶栏不会提示「找不到 git」。
+          </div>
+        </div>
+      </div>
+
+      <div className="settings__row">
+        <div>
           <div className="settings__label">检查更新</div>
           <div className="settings__hint">
             通过 GitHub Releases 检查。有新版本时给出下载链接，需要你手动替换文件夹。

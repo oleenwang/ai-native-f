@@ -417,6 +417,14 @@ export function FilePane({ pane }: { pane: PaneState }) {
               }}
               onMouseEnter={(event) => {
                 if (!previewable) return
+
+                /* 进入另一行时，必须把上一行挂的**关闭**定时器也取消。
+                 *
+                 * 漏这一步的表现是"预览一闪就没了"：离开第 A 行挂上 220ms 关闭
+                 * 定时器 → 进入第 B 行只清了「打开」定时器 → 180ms 卡片打开、
+                 * 220ms 关闭定时器又把它关掉，用户看到闪一下就消失。
+                 * 鼠标从一行移到相邻一行是极常见的动作，所以这个 bug 几乎必现。 */
+                cancelCloseHover()
                 if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current)
                 const name = entry.name
                 const entryPath = entry.path
