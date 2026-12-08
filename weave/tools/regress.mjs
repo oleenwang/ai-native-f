@@ -38,6 +38,7 @@ const SUITES = [
   { name: '崩溃安全', file: 'verify-crash-safety.mjs', ui: false },
   // ---- medium 层：真实 Electron / 临时盘 ----
   { name: '主进程契约', file: 'verify-main-contract.mjs', ui: true },
+  { name: 'AI接入端到端', file: 'verify-mcp-e2e.mjs', ui: true },
   { name: '浏览器原型', file: 'check.mjs', ui: false },
   { name: 'Electron', file: 'verify-electron.mjs', ui: true },
   { name: '地址栏', file: 'verify-locationbar.mjs', ui: true },

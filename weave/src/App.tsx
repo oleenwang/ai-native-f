@@ -38,6 +38,7 @@ import {
   renameEntry,
   trashEntries,
   recordUndoEntry,
+  statEntry,
 } from './core/fs-bridge'
 import { webviewReload } from './core/webview-bridge'
 
@@ -183,8 +184,10 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
     }
     case 'file.open': {
       const path = String(args.path ?? '')
-      const entries = listDirectory(dirOf(path))
-      const entry = entries.find((e) => e.path === path)
+      // 直接问磁盘拿这一个条目的信息。
+      // 不能用当前目录的列表去找 —— 那只能找到"正打开着的目录"里的东西，
+      // AI 说的路径往往在别处；找不到时的正确反应是如实报告，不是假装成功。
+      const entry = await statEntry(path)
       if (entry?.type === 'directory') {
         store.openPath(path)
         return { ok: true }
@@ -194,8 +197,21 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
         store.openWeb(entry.url)
         return { ok: true }
       }
-      store.showToast(`已选择 ${basename(path)}（预览见右侧详情）`)
-      return { ok: true }
+
+      /* 普通文件：切到它所在目录并选中它。
+       *
+       * 之前这里只弹一句 toast 就返回 ok:true —— 那是**假装成功**：AI 以为
+       * 文件被打开了，用户屏幕上什么都没变，两者对同一件事的理解不一致。
+       * "打开一个文件"对文件管理器来说就是"让我看见它、并能接着操作它"，
+       * 所以这里做的是导航 + 选中，并在返回消息里说清楚做了什么。 */
+      const folder = dirOf(path)
+      if (!folder || !entry) {
+        return { ok: false, message: `找不到 ${basename(path)}：它可能已被移动或删除` }
+      }
+      store.openPath(folder)
+      store.clearSelection()
+      store.toggleSelection(path)
+      return { ok: true, message: `已打开 ${basename(path)} 所在目录并选中它` }
     }
     case 'file.openWeb': {
       const path = String(args.path ?? '')
