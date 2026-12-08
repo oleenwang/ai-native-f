@@ -8,6 +8,8 @@
 !/docs/
 !/specs/
 !/README.md
+!/LICENSE
+!/CONTRIBUTING.md
 !/.gitignore
 !/.env.example
 
