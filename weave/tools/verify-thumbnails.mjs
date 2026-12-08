@@ -457,16 +457,29 @@ async function main() {
       (count) => count >= 1,
       15000,
     )
-    const wallImage = await page.evaluate(() => {
-      const tile = document.querySelector('.pane__body [data-thumb="ready"] img')
-      return {
-        count: document.querySelectorAll('.pane__body [data-thumb="ready"]').length,
-        src: tile?.getAttribute('src')?.slice(0, 24) ?? null,
-        complete: tile?.complete ?? false,
-        naturalWidth: tile?.naturalWidth ?? 0,
-        naturalHeight: tile?.naturalHeight ?? 0,
-      }
-    })
+    /* 等到图片**真的解码完**，而不是只等 data-thumb="ready"。
+     *
+     * 这是这个套件唯一的 flake 来源：data-thumb="ready" 只说明 src 赋给了
+     * <img>，协议加载 + 解码是异步的。整机负载高的时候（回归里它前面已经
+     * 跑过十几个套件），读到的 complete 还是 false、naturalWidth 还是 0，
+     * 断言就红了——而产品其实没问题。
+     *
+     * 判据应该盯"用户能看见图"，所以这里轮询到 naturalWidth>0 为止。 */
+    const wallImage = await until(
+      async () =>
+        page.evaluate(() => {
+          const tile = document.querySelector('.pane__body [data-thumb="ready"] img')
+          return {
+            count: document.querySelectorAll('.pane__body [data-thumb="ready"]').length,
+            src: tile?.getAttribute('src')?.slice(0, 24) ?? null,
+            complete: tile?.complete ?? false,
+            naturalWidth: tile?.naturalWidth ?? 0,
+            naturalHeight: tile?.naturalHeight ?? 0,
+          }
+        }),
+      (value) => value.complete === true && value.naturalWidth > 0,
+      15000,
+    )
     check(
       '照片墙渲染真实缩略图（协议流式，不是 base64 过 IPC）',
       readyCount >= 1 &&

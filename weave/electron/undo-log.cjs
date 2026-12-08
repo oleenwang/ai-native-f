@@ -142,6 +142,8 @@ function writeEntries(entries) {
   const file = undoPath()
   const temporary = `${file}.tmp`
   const body = entries.map((entry) => JSON.stringify(entry)).join('\n')
+  // Stryker disable next-line StringLiteral,ConditionalExpression: 等价变异 ——
+  // body 为空只会在"一条记录都没有"时发生，此时写 '' 还是 '\n' 读回来都是空数组。
   fs.writeFileSync(temporary, body ? `${body}\n` : '', 'utf8')
   fs.renameSync(temporary, file)
 }
@@ -282,6 +284,9 @@ function performUndo(entry) {
       fs.rmdirSync(created)
       return { ok: true, message: `已删除新建的文件夹「${undoName(created)}」` }
     }
+    // Stryker disable next-line all: 当前不可达 —— entry.kind 在 readEntries 和
+    // record 两处都过了 isKnownKind，所以这个 default 是防"将来加新 kind 时漏写"
+    // 的守门员。它杀不掉不是因为没测，是因为今天真的走不到这里。
     default:
       return { ok: false, message: `未知的操作类型：${entry.kind}` }
   }

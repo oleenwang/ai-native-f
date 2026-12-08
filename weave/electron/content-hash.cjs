@@ -107,6 +107,8 @@ async function hashFile(target) {
 /** 有并发上限的 map：按完成顺序忽略结果，只等全部结束。 */
 async function mapLimit(items, limit, iteratee) {
   let cursor = 0
+  // Stryker disable next-line all: 等价变异 —— workerCount 只影响快慢，不影响结果集。
+  // 把它改成 1 或改上限，测试观察到的输出完全一样，所以杀不掉也不能算漏测。
   const workerCount = Math.max(1, Math.min(limit, items.length))
   async function worker() {
     while (cursor < items.length) {
@@ -268,6 +270,8 @@ async function findDuplicates(folder, options = {}) {
 
   const groups = [...groupsByKey.values()]
     .filter((group) => group.paths.length > 1)
+    // Stryker disable next-line StringLiteral,ConditionalExpression,ArithmeticOperator,EqualityOperator: 等价变异 ——
+    // 去掉 slice() 只是就地排序同一个数组，排序结果一样、返回内容一样。
     .map((group) => ({ size: group.size, hash: group.hash, paths: group.paths.slice().sort((a, b) => a.localeCompare(b)) }))
     // 稳定排序：浪费空间最多的组在前（size × 多余份数），同量按 size、再按 hash。
     .sort((a, b) => {

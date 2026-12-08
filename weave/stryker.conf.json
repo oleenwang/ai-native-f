@@ -13,9 +13,9 @@
   "timeoutMS": 60000,
   "timeoutFactor": 1.5,
   "thresholds": {
-    "high": 80,
-    "low": 60,
-    "break": 0
+    "high": 90,
+    "low": 80,
+    "break": 80
   },
   "ignoreStatic": true,
   "tempDirName": "shots/.stryker-tmp"
