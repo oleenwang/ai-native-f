@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "mutate": ["electron/content-hash.cjs", "electron/undo-log.cjs"],
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "C:\\Users\\oleen\\.dsh\\dsh-runtimes\\dsh-primary-runtime\\dependencies\\node\\bin\\node.exe tools/mutation-target.mjs"
+  },
+  "reporters": ["clear-text", "json"],
+  "jsonReporter": {
+    "fileName": "shots/mutation-report.json"
+  },
+  "concurrency": 2,
+  "timeoutMS": 60000,
+  "timeoutFactor": 1.5,
+  "thresholds": {
+    "high": 80,
+    "low": 60,
+    "break": 0
+  },
+  "ignoreStatic": true,
+  "tempDirName": "shots/.stryker-tmp"
+}

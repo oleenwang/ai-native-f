@@ -8,11 +8,11 @@
 // 这个 bug 有一个致命特点：**只在"用一会儿 → 关掉 → 再打开 → 再新建"之后出现**。
 // 所有"一次跑完"的验收都测不到它，所以这里必须真的**重启应用**。
 
-import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { launchWeave } from './electron-fixture.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const weaveRoot = path.resolve(here, '..')
@@ -27,77 +27,15 @@ function check(name, ok, detail = '') {
 const sandbox = fs.mkdtempSync(path.join(here, '..', 'shots', '.tabs-persist-'))
 const userData = path.join(sandbox, 'userdata')
 const home = path.join(sandbox, 'home')
-fs.mkdirSync(userData, { recursive: true })
-fs.mkdirSync(home, { recursive: true })
-fs.writeFileSync(path.join(home, 'a.txt'), 'a\n')
-fs.writeFileSync(path.join(home, 'b.txt'), 'b\n')
-
-const basePort = Number(process.env.WEAVE_ELECTRON_PORT) || 9531
-
-/** 起一个实例；返回 { page, close }。 */
-async function launch(port) {
-  const child = spawn(electronExe, [path.join(weaveRoot, 'electron', 'main.cjs'), `--remote-debugging-port=${port}`], {
-    cwd: weaveRoot,
-    stdio: 'ignore',
-    env: (() => {
-      const env = { ...process.env, WEAVE_SHOW: '1', WEAVE_USERDATA: userData }
-      delete env.ELECTRON_RUN_AS_NODE
-      return env
-    })(),
-  })
-
-  const kill = () => {
-    try {
-      execFileSync('taskkill', ['/F', '/T', '/PID', String(child.pid)], { stdio: 'ignore' })
-    } catch {
-      /* 已退出 */
-    }
-  }
-
-  const started = Date.now()
-  let up = false
-  while (Date.now() - started < 45000) {
-    up = await new Promise((resolve) => {
-      const request = http.get(`http://127.0.0.1:${port}/json/version`, { timeout: 1000 }, (response) => {
-        response.resume()
-        resolve(response.statusCode === 200)
-      })
-      request.on('error', () => resolve(false))
-      request.on('timeout', () => {
-        request.destroy()
-        resolve(false)
-      })
-    })
-    if (up) break
-    await new Promise((resolve) => setTimeout(resolve, 400))
-  }
-  if (!up) {
-    kill()
-    throw new Error('devtools 没起来')
-  }
-
-  const { chromium } = await import('playwright-core')
-  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`)
-  let page = null
-  for (let attempt = 0; attempt < 60 && !page; attempt += 1) {
-    for (const context of browser.contexts()) {
-      for (const candidate of context.pages()) {
-        if (candidate.url().includes('index.html')) page = candidate
-      }
-    }
-    if (!page) await new Promise((resolve) => setTimeout(resolve, 300))
-  }
-  await page.waitForTimeout(2500)
-
-  return {
-    page,
-    async close() {
-      await browser.close().catch(() => {})
-      kill()
-      // 等进程真的退出，否则下一轮 userData / 端口会打架
-      await new Promise((resolve) => setTimeout(resolve, 1500))
-    },
-  }
+/**
+ * 起一个实例。用**官方 `_electron` API**，不再自己 spawn + 轮询 devtools。
+ *
+ * 之前这里 flaky 的原因很具体：自己 taskkill /F 之后固定等 1500ms 就起下一个，
+ * 而第一个实例的 userData 锁和端口未必已经释放 —— 于是下一轮偶尔拿不到窗口。
+ * 官方 API 的 `app.close()` 是有序关闭，会等到进程真的退出。
+ */
+async function launch() {
+  return launchWeave({ userData, timeout: 45000 })
 }
 
 const tabIds = (page) =>
@@ -115,9 +53,9 @@ const tabIds = (page) =>
 
 try {
   // ---- 第一次会话：建两个标签，然后正常关闭 ----
-  const first = await launch(basePort)
+  const first = await launch()
   try {
-    await first.page.evaluate((target) => {
+    await first.win.evaluate((target) => {
       const input = document.querySelector('.location__input')
       if (input) {
         input.value = target
@@ -125,12 +63,12 @@ try {
       }
     }, home)
     // 用真实按键新建标签（Ctrl+T 走同一张动作表）
-    await first.page.keyboard.press('Control+t')
-    await first.page.waitForTimeout(600)
-    await first.page.keyboard.press('Control+t')
-    await first.page.waitForTimeout(600)
+    await first.win.keyboard.press('Control+t')
+    await first.win.waitForTimeout(600)
+    await first.win.keyboard.press('Control+t')
+    await first.win.waitForTimeout(600)
 
-    const session1 = await tabIds(first.page)
+    const session1 = await tabIds(first.win)
     check(
       '第一次会话：新建标签后有 3 个标签',
       session1.ids.length === 3,
@@ -147,15 +85,16 @@ try {
       `domActive=${session1.domActive} domTabs=${session1.domTabs}`,
     )
     // 等持久化（store 是 debounce 写盘）
-    await first.page.waitForTimeout(1200)
+    await first.win.waitForTimeout(1200)
   } finally {
-    await first.close()
+    // 保留 userData：下一步要验证"重启后还能恢复"
+    await first.close({ cleanup: false })
   }
 
   // ---- 第二次会话：重启后必须仍然可用 ----
-  const second = await launch(basePort + 1)
+  const second = await launch()
   try {
-    const session2 = await tabIds(second.page)
+    const session2 = await tabIds(second.win)
     check(
       '重启后：恢复出 3 个标签',
       session2.ids.length === 3,
@@ -173,9 +112,9 @@ try {
     )
 
     // 关键回归点：重启之后再新建标签，不能撞 id
-    await second.page.keyboard.press('Control+t')
-    await second.page.waitForTimeout(800)
-    const session2b = await tabIds(second.page)
+    await second.win.keyboard.press('Control+t')
+    await second.win.waitForTimeout(800)
+    const session2b = await tabIds(second.win)
     check(
       '重启后再新建标签：id 不与旧标签重复（这是用户报的那个 bug）',
       new Set(session2b.ids).size === session2b.ids.length,
@@ -188,7 +127,7 @@ try {
     )
 
     // 切换标签：地址栏内容必须跟着变（这才是"点得动"）
-    const switchResult = await second.page.evaluate(async () => {
+    const switchResult = await second.win.evaluate(async () => {
       const tabs = [...document.querySelectorAll('.titlebar__tab')]
       if (tabs.length < 2) return { ok: false, reason: '标签不足' }
       const addr = () => document.querySelector('.location__input')?.value ?? ''
@@ -209,7 +148,7 @@ try {
     )
 
     // 关闭标签：数量必须真的减一
-    const closeResult = await second.page.evaluate(async () => {
+    const closeResult = await second.win.evaluate(async () => {
       const before = document.querySelectorAll('.titlebar__tab').length
       const closeBtn = document.querySelector('.titlebar__tab .titlebar__tabclose')
       if (!closeBtn) return { ok: false, reason: '找不到关闭按钮' }
@@ -226,7 +165,7 @@ try {
     )
 
     // 侧边栏：点一个条目，地址栏要变（用户同样说"侧边栏点不动"）
-    const sidebarResult = await second.page.evaluate(async () => {
+    const sidebarResult = await second.win.evaluate(async () => {
       const items = [...document.querySelectorAll('button.shell-item')]
       const target = items.find((b) => (b.getAttribute('aria-label') ?? '').length === 2 && (b.getAttribute('aria-label') ?? '').includes(':'))
       if (!target) return { ok: false, reason: '没有盘符项' }

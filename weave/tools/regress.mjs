@@ -33,6 +33,11 @@ const nodeExe = process.execPath
 const RUN_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 
 const SUITES = [
+  // ---- small 层：纯逻辑，毫秒级，失败定位快 ----
+  { name: '属性不变量', file: 'verify-properties.mjs', ui: false },
+  { name: '崩溃安全', file: 'verify-crash-safety.mjs', ui: false },
+  // ---- medium 层：真实 Electron / 临时盘 ----
+  { name: '主进程契约', file: 'verify-main-contract.mjs', ui: true },
   { name: '浏览器原型', file: 'check.mjs', ui: false },
   { name: 'Electron', file: 'verify-electron.mjs', ui: true },
   { name: '地址栏', file: 'verify-locationbar.mjs', ui: true },
@@ -62,6 +67,9 @@ const SUITES = [
   { name: '扩展市场', file: 'verify-p2-ext.mjs', ui: false },
   { name: '范围与Git', file: 'verify-p2-range-git.mjs', ui: true },
   { name: '打包', file: 'verify-package.mjs', ui: true },
+  { name: '异常注入', file: 'verify-anomaly.mjs', ui: false },
+  { name: '状态完整性', file: 'verify-state-integrity.mjs', ui: true },
+  { name: '交付形态', file: 'verify-packaged.mjs', ui: true },
   { name: '用户旅程', file: 'verify-user-journey.mjs', ui: true },
   { name: '标签持久化', file: 'verify-tabs-persist.mjs', ui: true },
   { name: '预览时序', file: 'verify-hover-timing.mjs', ui: true },
@@ -201,9 +209,22 @@ for (const item of results) {
 }
 
 const failed = results.filter((item) => !item.ok)
+
+/* flake = 第一次失败、重试后通过。
+ *
+ * 按测试策略，这个数**必须为 0**：重试能把不稳定藏起来，但它没有让产品
+ * 更可靠，只是让报告更好看。出现就说明有测试在靠运气，要修根因
+ * （等条件而不是等时间、隔离端口/目录、用有序关闭），而不是接受它。 */
+const flaked = results.filter((item) => item.ok && item.retried)
+
 console.log(
   `\n${totalPass} / ${totalAll} 项通过，${results.length - failed.length}/${results.length} 个套件全绿`,
 )
+if (flaked.length) {
+  console.log(`flake ${flaked.length} 个（第一次失败、重试才过，必须修根因）：${flaked.map((item) => item.name).join(', ')}`)
+} else {
+  console.log('flake 0 个（没有任何套件靠重试变绿）')
+}
 if (failed.length) {
   console.log(`失败套件: ${failed.map((item) => item.name).join(', ')}`)
   process.exit(1)
