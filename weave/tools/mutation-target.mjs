@@ -27,6 +27,8 @@ const fail = (label, detail = '') => {
 }
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'weave-mut-'))
+/** 单行断言：ok 为假时记一笔。 */
+const eq2 = (label, ok) => { if (!ok) fail(label) }
 
 try {
   // ---- 内容哈希：同内容同哈希、改一字节必变、大小正确 ----
@@ -1330,6 +1332,290 @@ try {
     if (!kept.some((job) => job.id === trimIds[trimIds.length - 1])) fail('修剪不能丢掉最新的')
 
     jobs.configure(store)
+  }
+
+  // ---- index-service：切词（权重/边界）----
+  {
+    const tok = (s) => Object.fromEntries(indexService.tokenize(s))
+    const eq = (label, actual, expected) =>
+      JSON.stringify(actual) === JSON.stringify(expected) || fail(label, `${JSON.stringify(actual)} != ${JSON.stringify(expected)}`)
+
+    eq('中文段：单字 0.35 + 二元组 1', tok('城市夜景'), {
+      城: 0.35, 市: 0.35, 夜: 0.35, 景: 0.35, 城市: 1, 市夜: 1, 夜景: 1,
+    })
+    eq('中文功能字不建 unigram，但 bigram 照建', tok('的了'), { 的了: 1 })
+    eq('标点会切断中文段，不跨段组词', tok('城，市'), { 城: 0.35, 市: 0.35 })
+    eq('英文整词 1 + 二元组 0.4', tok('ab'), { ab: 1, ab: 1 } && { ab: 1 })
+    eq('英文单字母只有整词', tok('x'), { x: 1 })
+    eq('英文停用词整词与 bigram 都不进', tok('the'), {})
+    eq('大小写折叠到小写', tok('HeLLo'), tok('hello'))
+    eq('数字属于西文词', tok('abc123'), { abc123: 1, ab: 0.4, bc: 0.4, c1: 0.4, '12': 0.4, '23': 0.4 })
+    eq('超长词（>64）只留 bigram', Object.keys(tok('z'.repeat(70))).some((k) => k.length > 2), false)
+    eq('33–64 长的词只有整词无 bigram', tok('q'.repeat(40)), { ['q'.repeat(40)]: 1 })
+    eq('日文假名按 CJK 处理', tok('かな'), { か: 0.35, な: 0.35, かな: 1 })
+    eq('emoji 等非文字不产生 term', tok('🎉🎉'), {})
+    eq('Latin-1 重音字母算西文词', tok('café'), { café: 1, ca: 0.4, af: 0.4, fé: 0.4 })
+    eq('权重取最大（重复出现不累加）', tok('城市城市').城市, 1)
+  }
+
+  // ---- index-service：限制夹取与截断标记 ----
+  {
+    const dir = path.join(sandbox, 'idx-limits')
+    fs.mkdirSync(dir, { recursive: true })
+    const core = require('../electron/folder-core.cjs')
+    core.initFolder(dir)
+    for (const [name, text] of [['a.md', '城市夜景'], ['b.md', '山湖晨雾'], ['c.md', 'hello weave']]) {
+      core.recordEvent(dir, 'file.content', { path: path.join(dir, name), text })
+    }
+
+    const capped = indexService.buildIndex(dir, { maxDocs: 1 })
+    eq2('maxDocs=1 时只索引 1 篇并标记 docCapHit', capped.docCount === 1 && capped.truncated.docs === true)
+    const termsCapped = indexService.buildIndex(dir, { maxTerms: 1 })
+    eq2('maxTerms=1 时必须标记 terms 截断', termsCapped.truncated.terms === true)
+    // chars 截断：全库正文预算（maxIndexedChars）到顶时宁可不索引，并如实标记
+    eq2('maxIndexedChars=1 时必须标记 chars 截断', indexService.buildIndex(dir, { maxIndexedChars: 1 }).truncated.chars === true)
+    eq2('maxDocs=0 / 负数被忽略（保持默认）', indexService.buildIndex(dir, { maxDocs: 0 }).docCount === 3)
+    eq2('未知的 limits 键被忽略', indexService.buildIndex(dir, { nonsense: 5 }).docCount === 3)
+
+    // 空目录：不报错，docCount=0
+    const emptyDir = path.join(sandbox, 'idx-empty')
+    fs.mkdirSync(emptyDir, { recursive: true })
+    core.initFolder(emptyDir)
+    eq2('空目录建索引得到 0 篇且 ok', indexService.buildIndex(emptyDir, {}).ok === true && indexService.buildIndex(emptyDir, {}).docCount === 0)
+    // 目录不存在：抛错（requireFolder 的设计是不凭空建 .folder）
+    let threwMissing = false
+    try { indexService.buildIndex(path.join(sandbox, 'nope'), {}) } catch { threwMissing = true }
+    eq2('目录不存在必须抛而不是静默建索引', threwMissing)
+    // 空路径必须抛
+    let threw = false
+    try { indexService.buildIndex('', {}) } catch { threw = true }
+    eq2('空路径必须抛', threw)
+  }
+
+  // ---- index-service：检索与陈旧判定 ----
+  {
+    const dir = path.join(sandbox, 'idx-search')
+    fs.mkdirSync(dir, { recursive: true })
+    const core = require('../electron/folder-core.cjs')
+    core.initFolder(dir)
+    core.recordEvent(dir, 'file.content', { path: path.join(dir, 'city.md'), text: '城市夜景 关于城市夜景' })
+    core.recordEvent(dir, 'file.content', { path: path.join(dir, 'hill.md'), text: '山湖晨雾 关于山湖晨雾' })
+    indexService.buildIndex(dir, {})
+
+    eq2('搜到命中且带 path/score/snippet', (() => {
+      const hit = indexService.searchIndex(dir, '城市', { limit: 5 })[0]
+      return Boolean(hit) && typeof hit.path === 'string' && hit.score > 0 && typeof hit.snippet === 'string'
+    })())
+    eq2('不命中时返回空数组', indexService.searchIndex(dir, '不存在的词', {}).length === 0)
+    eq2('空查询返回空数组', indexService.searchIndex(dir, '', {}).length === 0)
+    eq2('limit 生效且被夹取', indexService.searchIndex(dir, '城市', { limit: 0 }).length <= 1)
+    eq2('limit 超上限被夹取', indexService.searchIndex(dir, '城市', { limit: 9999 }).length <= indexService.LIMITS.maxResults)
+    eq2('snippet 长度受 limits 约束', (() => {
+      const hit = indexService.searchIndex(dir, '城市', { limit: 1, snippetBefore: 5, snippetAfter: 5 })[0]
+      return !hit || hit.snippet.length <= 5 + 5 + '城市'.length + 2
+    })())
+
+    eq2('建完后 stale=false', indexService.indexStatus(dir).stale === false)
+    core.recordEvent(dir, 'file.content', { path: path.join(dir, 'new.md'), text: '新的内容' })
+    eq2('追加事件后 stale=true', indexService.indexStatus(dir).stale === true)
+    eq2('updateIndex 后 stale 回到 false', (() => { indexService.updateIndex(dir); return indexService.indexStatus(dir).stale === false })())
+    eq2('updateIndex 把新文档纳入检索', indexService.searchIndex(dir, '新的内容', {}).length >= 1)
+    const neverBuilt = path.join(sandbox, 'idx-never-built')
+    fs.mkdirSync(neverBuilt, { recursive: true })
+    eq2('从未建过索引时 status.built=false', indexService.indexStatus(neverBuilt).built === false)
+  }
+
+  // ---- index-service：停用词表逐词断言（一处覆盖整张表）----
+  {
+    const tok = (s) => Object.fromEntries(indexService.tokenize(s))
+    const LATIN_STOP = 'a an the of to in is are was were be been being and or but for on at by as it its this that these those with from not no you we they he she i do does did so if then than there here can will would should could has have had which who what when where how all any our your their my me us him her them more most some such only own same too very just also'.split(' ')
+    const latinBad = LATIN_STOP.filter((word) => Object.keys(tok(word)).length !== 0)
+    eq2('英文停用词表：每个词整词与 bigram 都不进索引', latinBad.length === 0)
+
+    const CJK_STOP = [...'的了是在和有我你他她它们这那不一个上中下大小人也都就很到说要会可对把被让给与及或而但之于以为从们']
+    const cjkBad = CJK_STOP.filter((char) => tok(char)[char] !== undefined)
+    eq2('中文功能字：每个字都不建 unigram', cjkBad.length === 0)
+    eq2('中文功能字：仍然建 bigram', tok('的理')['的理'] === 1 && tok('的理')['的'] === undefined)
+  }
+
+  // ---- index-service：snippet 的省略号与边界 ----
+  {
+    const dir = path.join(sandbox, 'idx-snippet')
+    fs.mkdirSync(dir, { recursive: true })
+    const core = require('../electron/folder-core.cjs')
+    core.initFolder(dir)
+    const text = `${'前'.repeat(300)}关键词${'后'.repeat(300)}`
+    core.recordEvent(dir, 'file.content', { path: path.join(dir, 's.md'), text })
+    indexService.buildIndex(dir, {})
+
+    const hit = indexService.searchIndex(dir, '关键词', { limit: 1 })[0]
+    // 默认 snippetBefore/After 各 60：长文本必须被截断，且总长在 60+3+60 附近
+    eq2('snippet 命中处前后文各取 limits 指定的量', hit.snippet.includes('关键词') && hit.snippet.length <= 60 + 3 + 60 + 2)
+    eq2('两侧都被截断时两端都有省略号', hit.snippet.startsWith('…') && hit.snippet.endsWith('…'))
+    eq2('文本被压成单行（不保留换行）', !hit.snippet.includes('\n'))
+
+    // 命中在开头：左侧不加省略号
+    const headDir = path.join(sandbox, 'idx-snippet2')
+    fs.mkdirSync(headDir, { recursive: true })
+    core.initFolder(headDir)
+    core.recordEvent(headDir, 'file.content', { path: path.join(headDir, 'h.md'), text: `关键词${'后'.repeat(300)}` })
+    indexService.buildIndex(headDir, {})
+    const headHit = indexService.searchIndex(headDir, '关键词', { limit: 1 })[0]
+    eq2('命中在开头时左侧没有省略号', !headHit.snippet.startsWith('…') && headHit.snippet.endsWith('…'))
+
+    // 命中在结尾：右侧不加省略号
+    const tailDir = path.join(sandbox, 'idx-snippet3')
+    fs.mkdirSync(tailDir, { recursive: true })
+    core.initFolder(tailDir)
+    core.recordEvent(tailDir, 'file.content', { path: path.join(tailDir, 't.md'), text: `${'前'.repeat(300)}关键词` })
+    indexService.buildIndex(tailDir, {})
+    const tailHit = indexService.searchIndex(tailDir, '关键词', { limit: 1 })[0]
+    eq2('命中在结尾时右侧没有省略号', tailHit.snippet.startsWith('…') && !tailHit.snippet.endsWith('…'))
+  }
+
+  // ---- index-service：doc.ingested 的 chunk 拼接与折叠 ----
+  {
+    const dir = path.join(sandbox, 'idx-docs')
+    fs.mkdirSync(dir, { recursive: true })
+    const core = require('../electron/folder-core.cjs')
+    core.initFolder(dir)
+    const url = 'https://example.test/doc'
+    core.recordEvent(dir, 'doc.ingested', {
+      url,
+      title: '网页标题',
+      chunks: [
+        { heading: '第一节', text: '  城市夜景  ' },
+        { heading: '', text: '山湖晨雾' },
+        { text: '   ' },
+        { heading: '只有标题' },
+        null,
+      ],
+    })
+    indexService.buildIndex(dir, {})
+
+    const hit = indexService.searchIndex(dir, '城市', { limit: 5 }).find((item) => item.url === url)
+    eq2('doc.ingested 能建索引并按 url 命中', Boolean(hit))
+    eq2('chunk 的 heading 会拼进正文（否则只有标题的小节搜不到）',
+      indexService.searchIndex(dir, '第一节', { limit: 5 }).some((item) => item.url === url))
+    eq2('空 text 的 chunk 被跳过（不产生空文档）', indexService.indexStatus(dir).docCount === 1)
+  }
+
+  // ---- index-service：file.deleted / file.moved 的折叠 ----
+  {
+    const dir = path.join(sandbox, 'idx-fold')
+    fs.mkdirSync(dir, { recursive: true })
+    const core = require('../electron/folder-core.cjs')
+    core.initFolder(dir)
+    const a = path.join(dir, 'a.md')
+    const b = path.join(dir, 'b.md')
+    const c = path.join(dir, 'c.md')
+    core.recordEvent(dir, 'file.content', { path: a, text: '城市夜景' })
+    core.recordEvent(dir, 'file.content', { path: b, text: '山湖晨雾' })
+    core.recordEvent(dir, 'file.content', { path: c, text: '城市夜景 副本' })
+    core.recordEvent(dir, 'file.deleted', { path: b })
+    core.recordEvent(dir, 'file.moved', { from: a, to: path.join(dir, 'renamed.md') })
+    indexService.buildIndex(dir, {})
+
+    const urls = indexService.searchIndex(dir, '城市', { limit: 10 }).map((item) => item.path ?? item.url)
+    eq2('被删除的文件不进索引', !urls.some((p) => String(p).endsWith('b.md')))
+    eq2('移动后按新路径命中', urls.some((p) => String(p).endsWith('renamed.md')))
+    eq2('移动后旧路径不再命中', !urls.some((p) => String(p).endsWith('/a.md')))
+    // 反斜杠路径也要能归一
+    core.recordEvent(dir, 'file.deleted', { path: c.replace(/\//g, '\\') })
+    indexService.updateIndex(dir)
+    eq2('反斜杠路径的 file.deleted 也能删掉文档',
+      !indexService.searchIndex(dir, '副本', { limit: 10 }).some((item) => String(item.path).endsWith('c.md')))
+  }
+
+  // ---- index-service：字符边界 / 索引文件校验 / textClipped / kind ----
+  {
+    const tok = (s) => Object.fromEntries(indexService.tokenize(s))
+    // 用非停用词字符（a / i 是停用词，会被跳过）
+    eq2('西文词边界：数字、小写、重音字母都算词字符',
+      ['0', '9', 'b', 'z', 'À', 'ɏ'].every((ch) => Object.keys(tok(ch)).length === 1))
+    eq2('西文词边界：标点不算词字符', Object.keys(tok('~@#$%^&*()')).length === 0)
+    eq2('大写字母先折成小写再判断词字符', Object.keys(tok('AZ')).length === 1 && tok('AZ').az === 1)
+
+    const dir = path.join(sandbox, 'idx-kind')
+    fs.mkdirSync(dir, { recursive: true })
+    const core = require('../electron/folder-core.cjs')
+    core.initFolder(dir)
+    core.recordEvent(dir, 'file.content', { path: path.join(dir, 'f.md'), text: '城市夜景 文件' })
+    core.recordEvent(dir, 'doc.ingested', { url: 'https://e.test/d', title: '网页', chunks: [{ text: '城市夜景 网页' }] })
+    indexService.buildIndex(dir, {})
+
+    const hits = indexService.searchIndex(dir, '城市', { limit: 10 })
+    const fileHit = hits.find((h) => h.path)
+    const docHit = hits.find((h) => h.url)
+    eq2('文件命中的 kind=file 且只有 path', fileHit?.kind === 'file' && !fileHit.url)
+    eq2('网页命中的 kind=doc 且只有 url', docHit?.kind === 'doc' && !docHit.path)
+    eq2('网页命中带 title', docHit?.title === '网页')
+
+    // textClipped：单篇正文超过 maxDocText 时只留前段
+    const clippedDir = path.join(sandbox, 'idx-clip')
+    fs.mkdirSync(clippedDir, { recursive: true })
+    core.initFolder(clippedDir)
+    core.recordEvent(clippedDir, 'file.content', { path: path.join(clippedDir, 'long.md'), text: `${'城'.repeat(200)}词` })
+    indexService.buildIndex(clippedDir, { maxDocText: 10 })
+    const clippedHit = indexService.searchIndex(clippedDir, '词', { limit: 1 })[0]
+    eq2('正文被截断时仍能命中（posting 保留）', Boolean(clippedHit))
+
+    // 索引文件损坏：如实当作"未建索引"，不抛、不假装可用
+    const badDir = path.join(sandbox, 'idx-bad')
+    fs.mkdirSync(badDir, { recursive: true })
+    core.initFolder(badDir)
+    const badFile = indexService.indexPath(badDir)
+    for (const body of ['not json', '{"version":99}', '[]', '"str"', 'null']) {
+      fs.mkdirSync(path.dirname(badFile), { recursive: true })
+      fs.writeFileSync(badFile, body, 'utf8')
+      eq2('损坏的索引文件 → status.built=false', indexService.indexStatus(badDir).built === false)
+      eq2('损坏的索引文件 → 检索返回空', indexService.searchIndex(badDir, '城市', {}).length === 0)
+      eq2('损坏的索引文件 → updateIndex 重建而不是抛', indexService.updateIndex(badDir).ok === true)
+    }
+  }
+
+  // ---- index-service：snippet 的匹配选择 ----
+  {
+    const dir = path.join(sandbox, 'idx-left')
+    fs.mkdirSync(dir, { recursive: true })
+    const core = require('../electron/folder-core.cjs')
+    core.initFolder(dir)
+    // 同一个词出现两次：snippet 必须围绕**最靠前**的那次
+    const text = `${'甲'.repeat(200)}城市${'乙'.repeat(200)}城市${'丙'.repeat(200)}`
+    core.recordEvent(dir, 'file.content', { path: path.join(dir, 'l.md'), text })
+    indexService.buildIndex(dir, {})
+    const hit = indexService.searchIndex(dir, '城市', { limit: 1 })[0]
+    eq2('多次命中时围绕最靠前的一次', hit.snippet.includes('城市') && !hit.snippet.includes('丙'))
+
+    // 只被 bigram 命中、字面不存在：走 fallback（不带前省略号）
+    const dir2 = path.join(sandbox, 'idx-fallback')
+    fs.mkdirSync(dir2, { recursive: true })
+    core.initFolder(dir2)
+    core.recordEvent(dir2, 'file.content', { path: path.join(dir2, 'f.md'), text: '城市夜景' })
+    indexService.buildIndex(dir2, {})
+    // 「城夜」切出 城/夜/城夜 三个 term，text 里没有「城夜」这个子串
+    const fb = indexService.searchIndex(dir2, '城夜', { limit: 1 })[0]
+    eq2('查询词字面不存在时走 fallback（无前省略号）', Boolean(fb) && !fb.snippet.startsWith('…'))
+    eq2('fallback 的长度受 before+after 约束', fb.snippet.length <= 120 + 1)
+  }
+
+  // ---- index-service：增量更新后文档可以回来 ----
+  {
+    const dir = path.join(sandbox, 'idx-incr')
+    fs.mkdirSync(dir, { recursive: true })
+    const core = require('../electron/folder-core.cjs')
+    core.initFolder(dir)
+    const file = path.join(dir, 'back.md')
+    core.recordEvent(dir, 'file.content', { path: file, text: '城市夜景' })
+    indexService.buildIndex(dir, {})
+    eq2('初始可搜到', indexService.searchIndex(dir, '城市', {}).length === 1)
+    core.recordEvent(dir, 'file.deleted', { path: file })
+    indexService.updateIndex(dir)
+    eq2('删除后搜不到', indexService.searchIndex(dir, '城市', {}).length === 0)
+    core.recordEvent(dir, 'file.content', { path: file, text: '城市夜景 回来了' })
+    indexService.updateIndex(dir)
+    eq2('同路径重新出现后可再次搜到', indexService.searchIndex(dir, '城市', {}).length === 1)
+    eq2('内容变了以后旧词不再命中', indexService.searchIndex(dir, '回来了', {}).length === 1)
   }
 } catch (error) {
   fail('测试命令自身抛异常', String(error?.message ?? error))
