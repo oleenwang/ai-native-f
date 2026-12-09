@@ -113,13 +113,15 @@ function normalize(raw) {
     // 序号只用于排序；文件里没有（旧格式）时按读入顺序补一个，保证稳定。
     seq: Number.isFinite(Number(raw.seq)) ? Math.trunc(Number(raw.seq)) : 0,
     kind: raw.kind,
-    title: typeof raw.title === 'string' && raw.title ? raw.title : raw.kind,
+    title: (typeof raw.title === 'string' ? raw.title.trim() : '') || raw.kind,
     status: raw.status,
     total,
     done,
     phase: typeof raw.phase === 'string' ? raw.phase : '',
     detail: typeof raw.detail === 'string' ? raw.detail : '',
-    meta: raw.meta && typeof raw.meta === 'object' ? raw.meta : {},
+    // 数组也算 object，但它不是"键值对集合"；和 createJob 的判断保持一致，
+    // 否则同一个字段在写入路径和读回路径上有两种语义。
+    meta: raw.meta && typeof raw.meta === 'object' && !Array.isArray(raw.meta) ? raw.meta : {},
     cancelRequested: raw.cancelRequested === true,
     message: typeof raw.message === 'string' ? raw.message : '',
     error: typeof raw.error === 'string' ? raw.error : '',

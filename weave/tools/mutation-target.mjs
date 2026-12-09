@@ -15,6 +15,10 @@ import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const contentHash = require('../electron/content-hash.cjs')
 const undoLog = require('../electron/undo-log.cjs')
+const { parseByteRange } = require('../electron/byte-range.cjs')
+const jobs = require('../electron/jobs.cjs')
+const eventsLog = require('../electron/events-log.cjs')
+const indexService = require('../electron/index-service.cjs')
 
 let failures = 0
 const fail = (label, detail = '') => {
@@ -819,6 +823,513 @@ try {
         fail('waste 平手时必须按 size 降序', JSON.stringify(sizes))
       }
     }
+  }
+
+  // =========================================================================
+  // 第五轮：把变异门槛套到"索引 / 持久状态 / 协议读取"三个高风险面上。
+  //
+  // 选它们的理由（按风险排序，不是按文件大小）：
+  //   byte-range     协议读取的核心判据 —— 算错就会把坏数据喂给播放器
+  //   events-log     知识层的唯一权威 —— 哈希链断了等于历史不可信
+  //   jobs           长任务的状态机 —— 状态错了用户会以为任务还在跑
+  //   index-service  搜索能力 —— 切词错了搜不到，用户以为文件不存在
+  // =========================================================================
+
+  // ---- byte-range：RFC 7233 的每一类输入 ----
+  {
+    const cases = [
+      // [header, size, 期望 kind, 期望 start, 期望 end]
+      ['', 100, 'none'],
+      [null, 100, 'none'],
+      [undefined, 100, 'none'],
+      ['bytes=0-0', 100, 'range', 0, 0],
+      ['bytes=0-1023', 100, 'range', 0, 99],       // 终点超界要夹到 size-1
+      ['bytes=50-60', 100, 'range', 50, 60],
+      ['bytes=99-', 100, 'range', 99, 99],
+      ['bytes=500-', 100, 'ignore'],               // 开口且起点越界 → 忽略 Range 回整份（比 416 更宽容）
+      ['bytes=-10', 100, 'range', 90, 99],         // 后缀
+      ['bytes=-500', 100, 'range', 0, 99],         // 后缀超过全长 → 整份
+      ['bytes=-0', 100, 'unsatisfiable'],
+      ['bytes=10-5', 100, 'ignore'],               // 终点小于起点
+      ['bytes=abc-def', 100, 'ignore'],
+      ['bytes=', 100, 'ignore'],
+      ['bytes=-', 100, 'ignore'],
+      ['bytes 0-10', 100, 'ignore'],
+      ['bytes=1-2,3-4', 100, 'ignore'],            // 多段不支持 → 整份
+      ['BYTES=0-9', 100, 'range', 0, 9],           // header 名大小写不敏感
+      ['bytes=0-9', 0, 'unsatisfiable'],           // 空文件
+      ['bytes=-10', 0, 'unsatisfiable'],
+    ]
+    let bad = 0
+    for (const [header, size, kind] of cases) {
+      let parsed
+      try {
+        parsed = parseByteRange(header, size)
+      } catch (error) {
+        bad += 1
+        console.error(`MUT-KILLED parseByteRange(${JSON.stringify(header)}, ${size}) 抛异常: ${error.message}`)
+        continue
+      }
+      const label = `parseByteRange(${JSON.stringify(header)}, ${size})`
+      if (!parsed || parsed.kind !== kind) {
+        bad += 1
+        fail(label, `期望 ${kind}，得到 ${JSON.stringify(parsed)}`)
+        continue
+      }
+      // range 的区间必须落在文件内且 start<=end
+      if (parsed.kind === 'range' && size > 0) {
+        if (!(parsed.start >= 0 && parsed.end >= parsed.start && parsed.end <= size - 1)) {
+          bad += 1
+          fail(label, `区间非法 ${parsed.start}-${parsed.end}`)
+        }
+      }
+    }
+    // 具体数值：抽两端
+    const head = parseByteRange('bytes=0-0', 100)
+    if (head.start !== 0 || head.end !== 0) fail('bytes=0-0 必须只给第 0 字节', JSON.stringify(head))
+    const suffix = parseByteRange('bytes=-10', 100)
+    if (suffix.start !== 90 || suffix.end !== 99) fail('bytes=-10 必须给最后 10 字节', JSON.stringify(suffix))
+  }
+
+  // ---- events-log：哈希链完整性 ----
+  {
+    const folder = path.join(sandbox, 'events')
+    fs.mkdirSync(folder, { recursive: true })
+
+    const first = eventsLog.append(folder, 'file.created', { path: 'a.txt' })
+    if (!first || typeof first !== 'object') fail('events-log append 必须返回事件对象')
+    const second = eventsLog.append(folder, 'file.updated', { path: 'a.txt', size: 2 })
+
+    const events = eventsLog.read(folder)
+    if (!Array.isArray(events) || events.length !== 2) fail('read 必须读回 2 条事件', String(events?.length))
+    if (events[0]?.type !== 'file.created') fail('第一条事件类型', String(events[0]?.type))
+    if (events[1]?.type !== 'file.updated') fail('第二条事件类型', String(events[1]?.type))
+    if (events[0]?.seq !== 1 || events[1]?.seq !== 2) fail('seq 必须从 1 递增', JSON.stringify(events.map((e) => e.seq)))
+    if (events[0]?.prevHash !== eventsLog.ZERO_HASH) fail('第一条的 prevHash 必须是 ZERO_HASH', String(events[0]?.prevHash))
+    if (events[1]?.prevHash !== eventsLog.chainHashOf(events[0])) fail('第二条的 prevHash 必须指向前一条的链哈希')
+
+    // 哈希必须可独立复算：第一条的链哈希必须等于第二条记录的 prevHash
+    const recomputed = eventsLog.chainHashOf(events[0])
+    if (recomputed !== events[1].prevHash) fail('chainHashOf 必须能复算出下一条引用的链哈希', `${recomputed} vs ${events[1].prevHash}`)
+
+    const verified = eventsLog.verify(folder)
+    if (verified?.ok !== true) fail('未改动的链必须校验通过', JSON.stringify(verified))
+    if (verified?.count !== 2) fail('verify 必须报告事件数', String(verified?.count))
+
+    const headBefore = eventsLog.head(folder)
+    if (headBefore?.seq !== 2) fail('head 的 seq 必须是最新事件', String(headBefore?.seq))
+
+    // 篡改 payload → 校验必须失败，并指出位置与原因
+    const file = eventsLog.eventsPath(folder)
+    const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)
+    const tampered = JSON.parse(lines[0])
+    tampered.payload = { path: 'EVIL.txt' }
+    lines[0] = JSON.stringify(tampered)
+    fs.writeFileSync(file, lines.join('\n') + '\n', 'utf8')
+    const broken = eventsLog.verify(folder)
+    if (broken?.ok !== false) fail('篡改后校验必须失败', JSON.stringify(broken))
+    if (broken?.brokenAt === undefined) fail('篡改后必须指出断在哪一条', JSON.stringify(broken))
+    if (!broken?.reason) fail('篡改后必须给出原因', JSON.stringify(broken))
+
+    // payloadHashOf 对同一 payload 稳定，对不同 payload 不同
+    if (eventsLog.payloadHashOf({ a: 1 }) !== eventsLog.payloadHashOf({ a: 1 })) fail('payloadHashOf 必须稳定')
+    if (eventsLog.payloadHashOf({ a: 1 }) === eventsLog.payloadHashOf({ a: 2 })) fail('payloadHashOf 不同内容必须不同')
+    // 同一对象重复算必须稳定（键顺序敏感是 JSON 序列化的既定语义，这里只断言稳定性）
+    if (eventsLog.payloadHashOf({ a: 1, b: 2 }) !== eventsLog.payloadHashOf({ a: 1, b: 2 })) {
+      fail('payloadHashOf 对同一对象必须稳定')
+    }
+  }
+
+  // ---- jobs：状态机与持久化 ----
+  {
+    const store = path.join(sandbox, 'jobs-store')
+    fs.mkdirSync(store, { recursive: true })
+    jobs.configure(store)
+
+    const id = jobs.createJob({ kind: 'index', title: '建索引', total: 10 })
+    if (typeof id !== 'string' || !id) fail('createJob 必须返回 id', String(id))
+    const created = jobs.getJob(id)
+    if (created?.status !== 'running') fail('新任务必须是 running', String(created?.status))
+    if (created?.done !== 0) fail('新任务 done 必须是 0', String(created?.done))
+    if (created?.total !== 10) fail('total 必须回写', String(created?.total))
+    if (created?.title !== '建索引') fail('title 必须回写', String(created?.title))
+
+    // done 不能倒退，也不能超过 total
+    jobs.updateJob(id, { done: 5 })
+    if (jobs.getJob(id)?.done !== 5) fail('done 更新失败', String(jobs.getJob(id)?.done))
+    jobs.updateJob(id, { done: 3 })
+    if (jobs.getJob(id)?.done !== 5) fail('done 不能倒退', String(jobs.getJob(id)?.done))
+    jobs.updateJob(id, { done: 999 })
+    if (jobs.getJob(id)?.done !== 10) fail('done 不能超过 total', String(jobs.getJob(id)?.done))
+
+    // 取消：只设标记，终态要由执行方确认
+    jobs.cancelJob(id)
+    if (jobs.isCancelled(id) !== true) fail('取消后 isCancelled 必须为 true')
+    if (jobs.getJob(id)?.status === 'cancelled') fail('cancelJob 不应直接把状态改成 cancelled（要等执行方确认）')
+    jobs.markCancelled(id, '用户取消')
+    const cancelled = jobs.getJob(id)
+    if (cancelled?.status !== 'cancelled') fail('markCancelled 后状态必须是 cancelled', String(cancelled?.status))
+    if (!cancelled?.message) fail('markCancelled 必须带回消息', String(cancelled?.message))
+
+    // 已完成的任务不能再被改回进行中
+    const doneId = jobs.createJob({ kind: 'index', title: 'done' })
+    jobs.finishJob(doneId, { ok: true, message: '好了' })
+    const doneJob = jobs.getJob(doneId)
+    if (doneJob?.status !== 'done') fail('finishJob 后状态必须是 done', String(doneJob?.status))
+    if (doneJob?.message !== '好了') fail('finishJob 必须记录 message', String(doneJob?.message))
+    jobs.cancelJob(doneId)
+    if (jobs.getJob(doneId)?.status !== 'done') fail('已完成的任务不能被取消改回')
+
+    // 失败也要有原因
+    const failId = jobs.createJob({ kind: 'index', title: 'fail' })
+    jobs.failJob(failId, '磁盘满')
+    const failed = jobs.getJob(failId)
+    if (failed?.status !== 'failed') fail('failJob 后状态必须是 failed', String(failed?.status))
+    if (!String(failed?.error ?? '').includes('磁盘满')) fail('失败原因必须保留在 error 里', JSON.stringify(failed))
+
+    // 未知 id 的操作不能凭空创建任务
+    const countBefore = jobs.listJobs(500).length
+    jobs.updateJob('job-nope', { done: 1 })
+    jobs.finishJob('job-nope', { ok: true })
+    jobs.cancelJob('job-nope')
+    if (jobs.listJobs(500).length !== countBefore) fail('未知 id 的操作不能创建任务')
+
+    // 持久化：新起一个进程读同一份 store，状态必须还在
+    const persisted = JSON.parse(fs.readFileSync(path.join(store, 'jobs.jsonl'), 'utf8').split('\n').filter(Boolean)[0])
+    if (!persisted?.id) fail('jobs.jsonl 必须可解析且带 id')
+    if (fs.readdirSync(store).some((name) => name.endsWith('.tmp'))) fail('不能留下 .tmp 残骸')
+  }
+
+  // ---- index-service：切词与检索 ----
+  {
+    const tokens = indexService.tokenize('城市夜景')
+    if (!(tokens instanceof Map)) fail('tokenize 必须返回 Map（term → 权重）', String(tokens?.constructor?.name))
+    // 中文：单字打底 + 二元组为主（二元组权重更高，搜「城市」才召唤得回来）
+    if (!tokens.has('城市') || !tokens.has('夜景')) fail('中文必须切出二元组', JSON.stringify([...tokens.keys()]))
+    if (!(tokens.get('城市') > tokens.get('城'))) fail('二元组权重必须高于单字', JSON.stringify([...tokens.entries()]))
+    const english = indexService.tokenize('Hello Weave world')
+    if (!english.has('hello') || !english.has('weave')) fail('英文必须小写整词', JSON.stringify([...english.keys()]))
+    if (!(english.get('hello') > english.get('he'))) fail('英文整词权重必须高于二元组', JSON.stringify([...english.entries()]))
+    if (indexService.tokenize('').size !== 0) fail('空字符串切成 0 个词')
+    if (indexService.tokenize(null).size !== 0) fail('null 切成 0 个词（不能抛）')
+
+    // 建索引 → 检索
+    const folder = path.join(sandbox, 'idx')
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(folder, 'a.md'), '# 城市夜景\n\n这是关于城市夜景的文档。\n')
+    fs.writeFileSync(path.join(folder, 'b.md'), '# 山湖晨雾\n\n这是关于山湖晨雾的文档。\n')
+    fs.writeFileSync(path.join(folder, 'c.txt'), 'hello weave world\n')
+
+    // 先扫描出 file.content 事件
+    const core = require('../electron/folder-core.cjs')
+    core.initFolder(folder)
+    core.recordEvent(folder, 'file.content', { path: path.join(folder, 'a.md'), text: '城市夜景 这是关于城市夜景的文档' })
+    core.recordEvent(folder, 'file.content', { path: path.join(folder, 'b.md'), text: '山湖晨雾 这是关于山湖晨雾的文档' })
+    core.recordEvent(folder, 'file.content', { path: path.join(folder, 'c.txt'), text: 'hello weave world' })
+
+    const built = await Promise.resolve(indexService.buildIndex(folder, {}))
+    if (built?.ok === false) fail('buildIndex 失败', String(built?.error))
+    if (typeof built?.docCount !== 'number' || built.docCount < 3) fail('buildIndex 必须报告文档数', JSON.stringify(built))
+
+    const status = indexService.indexStatus(folder)
+    if (status?.built !== true) fail('建完索引后 status.built 必须为 true', JSON.stringify(status))
+
+    // 中文二元组召回：搜「城市」应命中 a.md
+    // searchIndex 直接返回数组（不是 { hits }）
+    const cityHits = indexService.searchIndex(folder, '城市', { limit: 10 })
+    if (!Array.isArray(cityHits)) fail('searchIndex 必须返回数组', String(cityHits?.constructor?.name))
+    const cityPaths = (Array.isArray(cityHits) ? cityHits : []).map((hit) => String(hit.path ?? hit.url ?? ''))
+    if (!cityPaths.some((p) => p.includes('a.md'))) fail('搜「城市」必须命中 a.md', JSON.stringify(cityPaths))
+    if (cityPaths.some((p) => p.includes('b.md'))) fail('搜「城市」不能命中 b.md', JSON.stringify(cityPaths))
+
+    // 英文整词
+    const weaveHits = indexService.searchIndex(folder, 'weave', { limit: 10 })
+    const weavePaths = (Array.isArray(weaveHits) ? weaveHits : []).map((hit) => String(hit.path ?? hit.url ?? ''))
+    if (!weavePaths.some((p) => p.includes('c.txt'))) fail('搜英文必须命中 c.txt', JSON.stringify(weavePaths))
+
+    // 搜不到时返回空而不是抛
+    const none = indexService.searchIndex(folder, '根本不存在的词', { limit: 10 })
+    if (!Array.isArray(none) || none.length !== 0) fail('搜不存在的内容必须返回空数组', JSON.stringify(none))
+
+    // 命中要带 snippet（用户体验的一部分）
+    const withSnippet = Array.isArray(cityHits) ? cityHits[0] : undefined
+    if (withSnippet && typeof withSnippet.snippet !== 'string') fail('命中项必须带 snippet', JSON.stringify(withSnippet))
+  }
+
+  // =========================================================================
+  // 第六轮：jobs 的状态机与"读回时的清洗"。
+  //
+  // Stryker 报告显示 jobs 的存活主要集中在 normalize()（把磁盘上的原始对象
+  // 整理成内存形状）和 finishJob 的终态判断 —— 也就是"坏数据进来会怎样"
+  // 和"结果只写一次"这两件事。这两件事错了，用户看到的就是一条永远停在
+  // 37% 的进度条，或者一条没有原因的失败。
+  // =========================================================================
+
+  {
+    const storeDir = path.join(sandbox, 'jobs-deep')
+    fs.mkdirSync(storeDir, { recursive: true })
+    const logFile = path.join(storeDir, 'jobs.jsonl')
+
+    /* ---- 1. 读回时的清洗：把各种畸形记录喂进去，断言规范化结果 ---- */
+    const feed = (lines) => {
+      fs.writeFileSync(logFile, lines.map((line) => (typeof line === 'string' ? line : JSON.stringify(line))).join('\n') + '\n', 'utf8')
+      jobs.configure(storeDir)
+    }
+
+    feed([
+      // 该被丢弃的
+      'null',
+      '[]',
+      '123',
+      JSON.stringify({ kind: 'index' }),                              // 没有 id
+      JSON.stringify({ id: '', kind: 'index' }),                      // 空 id
+      JSON.stringify({ id: 'no-kind' }),                              // 没有 kind
+      JSON.stringify({ id: 'empty-kind', kind: '', status: 'running' }),
+      JSON.stringify({ id: 'bad-status', kind: 'index', status: 'flying' }),
+      // 该保留并清洗的
+      JSON.stringify({ id: 'a', kind: 'index', status: 'running', total: -5, done: -3 }),
+      JSON.stringify({ id: 'b', kind: 'move', status: 'done', total: 10, done: 999 }),
+      JSON.stringify({ id: 'c', kind: 'index', status: 'failed', title: '   ', phase: 7, detail: null, meta: [1, 2], message: 9, error: {} }),
+      JSON.stringify({ id: 'd', kind: 'index', status: 'running', createdAt: 'not-a-date', updatedAt: 'also-bad' }),
+      JSON.stringify({ id: 'e', kind: 'index', status: 'done', finishedAt: 'garbage', seq: 'x' }),
+    ])
+
+    const all = jobs.listJobs(500)
+    const ids = all.map((job) => job.id).sort()
+    if (!ids.includes('a') || !ids.includes('b') || !ids.includes('c') || !ids.includes('d') || !ids.includes('e')) {
+      fail('合法记录必须全部保留', JSON.stringify(ids))
+    }
+    for (const bad of ['no-kind', 'empty-kind', 'bad-status']) {
+      if (ids.includes(bad)) fail(`状态/类型非法的记录必须被丢弃：${bad}`, JSON.stringify(ids))
+    }
+
+    const a = jobs.getJob('a')
+    if (a?.total !== 0) fail('负数 total 必须归零', String(a?.total))
+    if (a?.done !== 0) fail('负数 done 必须归零', String(a?.done))
+    if (a?.title !== 'index') fail('缺 title 时必须回退到 kind', String(a?.title))
+    if (a?.status !== 'interrupted') fail('读回时 running 必须被标成 interrupted', String(a?.status))
+    if (!String(a?.message ?? '').length) fail('interrupted 必须带说明', JSON.stringify(a?.message))
+
+    const b = jobs.getJob('b')
+    if (b?.done !== 10) fail('done 超过 total 时必须夹到 total', String(b?.done))
+
+    const c = jobs.getJob('c')
+    if (c?.title !== 'index') fail('空白 title 必须回退到 kind', String(c?.title))
+    if (c?.phase !== '') fail('非字符串 phase 必须落成空串', String(c?.phase))
+    if (c?.detail !== '') fail('null detail 必须落成空串', String(c?.detail))
+    if (JSON.stringify(c?.meta) !== '{}') fail('数组 meta 必须落成空对象', JSON.stringify(c?.meta))
+    if (c?.message !== '') fail('数字 message 必须落成空串', String(c?.message))
+    if (c?.error !== '') fail('对象 error 必须落成空串', String(c?.error))
+    if (c?.finishedAt !== null) fail('未结束的任务 finishedAt 必须是 null', String(c?.finishedAt))
+
+    const d = jobs.getJob('d')
+    // running → interrupted 是恢复过程写的一次终态，所以必须有 finishedAt
+    if (typeof d?.finishedAt !== 'string') fail('interrupted 任务必须有 finishedAt', String(d?.finishedAt))
+
+    const e = jobs.getJob('e')
+    if (e?.finishedAt !== null) fail('非法 finishedAt 必须落成 null', String(e?.finishedAt))
+    if (typeof e?.seq !== 'number') fail('seq 必须是数字', String(e?.seq))
+
+    /* ---- 2. 返回值是副本：改它不能影响内存里的任务 ---- */
+    const original = jobs.getJob('b')
+    original.title = '被外部改了'
+    if (jobs.getJob('b')?.title === '被外部改了') fail('getJob 必须返回副本，不能让调用方改到内存')
+    const listedCopy = jobs.listJobs(500).find((job) => job.id === 'b')
+    listedCopy.meta.injected = true
+    if (jobs.getJob('b')?.meta?.injected) fail('listJobs 的 meta 也必须是副本')
+
+    /* ---- 3. listJobs：顺序与上限夹取 ---- */
+    const ordered = jobs.listJobs(3)
+    if (ordered.length !== 3) fail('limit=3 时必须只回 3 条', String(ordered.length))
+    const seqs = ordered.map((job) => job.seq)
+    for (let i = 1; i < seqs.length; i += 1) {
+      if (seqs[i] > seqs[i - 1]) fail('listJobs 必须新的在前（seq 降序）', JSON.stringify(seqs))
+    }
+    if (jobs.listJobs(0).length !== 1) fail('limit=0 必须夹到 1', String(jobs.listJobs(0).length))
+    if (jobs.listJobs(-3).length !== 1) fail('limit 负数必须夹到 1')
+    if (jobs.listJobs(NaN).length < 1) fail('limit=NaN 必须用默认值')
+    if (jobs.listJobs(999999).length > jobs.MAX_ENTRIES) fail('limit 超上限必须夹到 MAX_ENTRIES')
+
+    /* ---- 4. 终态只写一次 ---- */
+    const terminalId = jobs.createJob({ kind: 'index', title: '终态' })
+    jobs.finishJob(terminalId, { ok: true, message: '第一次' })
+    const secondFinish = jobs.finishJob(terminalId, { ok: false, message: '第二次' })
+    if (secondFinish !== null) fail('终态任务再 finish 必须返回 null', JSON.stringify(secondFinish))
+    if (jobs.getJob(terminalId)?.message !== '第一次') fail('终态的结果不能被第二次覆盖')
+    if (jobs.updateJob(terminalId, { done: 1 }) !== null) fail('终态任务 update 必须返回 null')
+    const terminalCancel = jobs.cancelJob(terminalId)
+    if (terminalCancel?.ok !== false || !/已经结束/.test(String(terminalCancel?.error ?? ''))) {
+      fail('终态任务 cancel 必须明确拒绝并说明', JSON.stringify(terminalCancel))
+    }
+    if (jobs.failJob(terminalId, '再失败') !== null) fail('终态任务 fail 必须返回 null')
+
+    /* ---- 5. finishJob 的两条路径 ---- */
+    const okId = jobs.createJob({ kind: 'index', title: 'ok', total: 7 })
+    jobs.updateJob(okId, { done: 3 })
+    const okDone = jobs.finishJob(okId, { ok: true, message: '好了' })
+    if (okDone?.status !== 'done') fail('ok:true 必须落 done', String(okDone?.status))
+    if (okDone?.done !== 7) fail('成功结束时 done 必须补齐到 total', String(okDone?.done))
+
+    const notOkId = jobs.createJob({ kind: 'index', title: 'notok' })
+    const notOkDone = jobs.finishJob(notOkId, { ok: false, message: '失败了' })
+    if (notOkDone?.status !== 'failed') fail('ok:false 必须落 failed', String(notOkDone?.status))
+    if (!String(notOkDone?.error ?? '').includes('失败了')) fail('失败必须把 message 记进 error', JSON.stringify(notOkDone?.error))
+
+    const bareFailId = jobs.createJob({ kind: 'index', title: 'barefail' })
+    const bareFail = jobs.finishJob(bareFailId, { ok: false })
+    if (!String(bareFail?.error ?? '').length) fail('失败即使没给 message 也要有兜底原因', JSON.stringify(bareFail?.error))
+
+    /* ---- 6. createJob 的入参与 meta 边界 ---- */
+    let threwOnEmptyKind = false
+    try {
+      jobs.createJob({})
+    } catch {
+      threwOnEmptyKind = true
+    }
+    if (!threwOnEmptyKind) fail('createJob 缺 kind 必须抛')
+
+    const arrayMeta = jobs.createJob({ kind: 'index', title: '   ', total: -1, meta: [1, 2, 3] })
+    const arrayMetaJob = jobs.getJob(arrayMeta)
+    if (JSON.stringify(arrayMetaJob?.meta) !== '{}') fail('数组 meta 必须落成空对象', JSON.stringify(arrayMetaJob?.meta))
+    if (arrayMetaJob?.title !== 'index') fail('空白 title 必须回退到 kind', String(arrayMetaJob?.title))
+    if (arrayMetaJob?.total !== 0) fail('负数 total 必须归零', String(arrayMetaJob?.total))
+
+    const metaJob = jobs.createJob({ kind: 'index', title: 'm', meta: { a: 1 } })
+    const metaCopy = jobs.getJob(metaJob)
+    metaCopy.meta.a = 99
+    if (jobs.getJob(metaJob)?.meta?.a !== 1) fail('meta 必须是副本', String(jobs.getJob(metaJob)?.meta?.a))
+
+    /* ---- 7. configure 校验与"重启"重载 ---- */
+    let threwOnEmptyRoot = false
+    try {
+      jobs.configure('')
+    } catch {
+      threwOnEmptyRoot = true
+    }
+    if (!threwOnEmptyRoot) fail('configure("") 必须抛')
+
+    const beforeReload = jobs.listJobs(500).length
+    jobs.configure(storeDir) // 模拟重启：重新从磁盘加载
+    const afterReload = jobs.listJobs(500)
+    if (afterReload.length !== beforeReload) fail('重新 configure 必须从磁盘重载同样多的任务', `${beforeReload} -> ${afterReload.length}`)
+    if (afterReload.some((job) => job.status === 'running')) fail('重载后不应有 running（必须已标 interrupted）')
+
+    jobs.configure(store)
+  }
+
+  // =========================================================================
+  // 第七轮：jobs 剩下的存活点 —— 恢复逻辑、上限、进度夹取、取消三态。
+  // =========================================================================
+
+  {
+    const storeDir = path.join(sandbox, 'jobs-r7')
+    fs.mkdirSync(storeDir, { recursive: true })
+    const logFile = path.join(storeDir, 'jobs.jsonl')
+    const feed = (lines) => {
+      fs.writeFileSync(logFile, lines.map((line) => (typeof line === 'string' ? line : JSON.stringify(line))).join('\n') + '\n', 'utf8')
+      jobs.configure(storeDir)
+    }
+
+    /* ---- total / done 的夹取边界 ---- */
+    feed([
+      JSON.stringify({ id: 't0', kind: 'k', status: 'done', total: 0, done: 5 }),   // total=0 不夹
+      JSON.stringify({ id: 't1', kind: 'k', status: 'done', total: 5, done: 5 }),   // 相等不夹
+      JSON.stringify({ id: 't2', kind: 'k', status: 'done', total: 5, done: 6 }),   // 超过才夹
+    ])
+    if (jobs.getJob('t0')?.done !== 5) fail('total=0（总量未知）时 done 不能被夹', String(jobs.getJob('t0')?.done))
+    if (jobs.getJob('t1')?.done !== 5) fail('done==total 不应被改', String(jobs.getJob('t1')?.done))
+    if (jobs.getJob('t2')?.done !== 5) fail('done>total 必须夹到 total', String(jobs.getJob('t2')?.done))
+
+    /* ---- meta 的各种非法值 ---- */
+    feed([
+      JSON.stringify({ id: 'm1', kind: 'k', status: 'done', meta: null }),
+      JSON.stringify({ id: 'm2', kind: 'k', status: 'done', meta: 'str' }),
+      JSON.stringify({ id: 'm3', kind: 'k', status: 'done', meta: 7 }),
+      JSON.stringify({ id: 'm4', kind: 'k', status: 'done', meta: [1] }),
+      JSON.stringify({ id: 'm5', kind: 'k', status: 'done', meta: { a: 1 } }),
+    ])
+    for (const id of ['m1', 'm2', 'm3', 'm4']) {
+      if (JSON.stringify(jobs.getJob(id)?.meta) !== '{}') fail(`${id} 的非法 meta 必须落成 {}`, JSON.stringify(jobs.getJob(id)?.meta))
+    }
+    if (jobs.getJob('m5')?.meta?.a !== 1) fail('合法 meta 必须保留', JSON.stringify(jobs.getJob('m5')?.meta))
+
+    /* ---- cancelRequested 必须是严格的 true ---- */
+    feed([
+      JSON.stringify({ id: 'c1', kind: 'k', status: 'running', cancelRequested: 'true' }),
+      JSON.stringify({ id: 'c2', kind: 'k', status: 'running', cancelRequested: 1 }),
+      JSON.stringify({ id: 'c3', kind: 'k', status: 'running', cancelRequested: true }),
+    ])
+    if (jobs.getJob('c1')?.cancelRequested !== false) fail('字符串 "true" 不能被当成取消请求')
+    if (jobs.getJob('c2')?.cancelRequested !== false) fail('数字 1 不能被当成取消请求')
+    if (jobs.getJob('c3')?.cancelRequested !== true) fail('布尔 true 必须保留')
+    // 「请求取消但没确认」的任务，恢复时的说明必须提到取消
+    if (!/取消请求/.test(String(jobs.getJob('c3')?.message ?? ''))) {
+      fail('曾请求取消的 running 任务，恢复说明必须提到取消', String(jobs.getJob('c3')?.message))
+    }
+    if (!/没跑完|中断/.test(String(jobs.getJob('c1')?.message ?? ''))) {
+      fail('普通 running 任务的恢复说明必须说"没跑完"', String(jobs.getJob('c1')?.message))
+    }
+
+    /* ---- 旧记录没有 seq：按读入顺序补号 ---- */
+    feed([
+      JSON.stringify({ id: 'n1', kind: 'k', status: 'done' }),
+      JSON.stringify({ id: 'n2', kind: 'k', status: 'done' }),
+      JSON.stringify({ id: 'n3', kind: 'k', status: 'done' }),
+    ])
+    const seqs = ['n1', 'n2', 'n3'].map((id) => jobs.getJob(id)?.seq)
+    if (!(seqs[0] === 1 && seqs[1] === 2 && seqs[2] === 3)) fail('缺 seq 的旧记录必须按读入顺序补号', JSON.stringify(seqs))
+
+    /* ---- UPDATE：phase / detail 的各种输入 ----
+     * 注意：不能把 running 记录写进文件再读回 —— 恢复会把 running 改成
+     * interrupted（终态），那时 updateJob 一律返回 null。必须用 createJob
+     * 造一个真正在跑的任务。 */
+    const uid = jobs.createJob({ kind: 'k', title: '更新测试', total: 10 })
+    jobs.updateJob(uid, { phase: '扫描' })
+    if (jobs.getJob(uid)?.phase !== '扫描') fail('phase 必须写入', String(jobs.getJob(uid)?.phase))
+    jobs.updateJob(uid, { phase: null })
+    if (jobs.getJob(uid)?.phase !== '') fail('null phase 必须落成空串', String(jobs.getJob(uid)?.phase))
+    jobs.updateJob(uid, { detail: 42 })
+    if (jobs.getJob(uid)?.detail !== '42') fail('数字 detail 必须转成字符串', String(jobs.getJob(uid)?.detail))
+    // 不传的字段不能被清空
+    jobs.updateJob(uid, { done: 2 })
+    if (jobs.getJob(uid)?.phase !== '') fail('未传 phase 时不能丢已有值')
+    // done 只前进
+    jobs.updateJob(uid, { done: 1 })
+    if (jobs.getJob(uid)?.done !== 2) fail('done 不能倒退', String(jobs.getJob(uid)?.done))
+    // 非数字 done 归零但不倒退
+    jobs.updateJob(uid, { done: 'abc' })
+    if (jobs.getJob(uid)?.done !== 2) fail('非法 done 不能把进度打回 0', String(jobs.getJob(uid)?.done))
+
+    /* ---- isCancelled 的三态 ---- */
+    const cancelTarget = jobs.createJob({ kind: 'k', title: 'cancel' })
+    if (jobs.isCancelled(cancelTarget) !== false) fail('没请求取消时必须 false')
+    jobs.cancelJob(cancelTarget)
+    if (jobs.isCancelled(cancelTarget) !== true) fail('请求取消且仍在跑时必须 true')
+    jobs.markCancelled(cancelTarget)
+    if (jobs.isCancelled(cancelTarget) !== false) fail('进入终态后必须 false（避免收尾后又走一遍取消）')
+    if (jobs.isCancelled('job-does-not-exist') !== false) fail('不存在的任务必须 false')
+
+    /* ---- markCancelled 的默认消息 ---- */
+    const mc1 = jobs.createJob({ kind: 'k', title: 'mc1' })
+    const mc1Job = jobs.markCancelled(mc1, '   ')
+    if (mc1Job?.message !== '已取消') fail('空白消息必须回退到「已取消」', String(mc1Job?.message))
+    const mc2 = jobs.createJob({ kind: 'k', title: 'mc2' })
+    const mc2Job = jobs.markCancelled(mc2, ' 用户点了停止 ')
+    if (mc2Job?.message !== '用户点了停止') fail('消息必须 trim', String(mc2Job?.message))
+    if (mc2Job?.cancelRequested !== true) fail('markCancelled 必须同时置 cancelRequested')
+
+    /* ---- 上限：超过 MAX_ENTRIES 丢最旧 ---- */
+    const trimStore = path.join(sandbox, 'jobs-trim')
+    fs.mkdirSync(trimStore, { recursive: true })
+    jobs.configure(trimStore)
+    const trimIds = []
+    for (let i = 0; i < jobs.MAX_ENTRIES + 5; i += 1) trimIds.push(jobs.createJob({ kind: 'k', title: `t${i}` }))
+    const kept = jobs.listJobs(9999)
+    if (kept.length !== jobs.MAX_ENTRIES) fail('任务数必须被修剪到上限', String(kept.length))
+    if (kept.some((job) => job.id === trimIds[0])) fail('修剪必须丢掉最旧的')
+    if (!kept.some((job) => job.id === trimIds[trimIds.length - 1])) fail('修剪不能丢掉最新的')
+
+    jobs.configure(store)
   }
 } catch (error) {
   fail('测试命令自身抛异常', String(error?.message ?? error))

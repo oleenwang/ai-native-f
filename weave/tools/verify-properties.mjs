@@ -79,12 +79,12 @@ const str = (alphabet, minLen = 0, maxLen = 12) => {
 // ---------------------------------------------------------------------------
 
 {
-  // 从 main.cjs 里把 parseByteRange 抽出来做纯函数测试 —— 不启动 Electron。
-  const source = fs.readFileSync(path.join(weaveRoot, 'electron', 'main.cjs'), 'utf8')
-  const match = /function parseByteRange\([\s\S]*?\n}\n/.exec(source)
-  check('不变量：能从 main.cjs 取出 parseByteRange（纯函数）', Boolean(match))
-  if (match) {
-    const parseByteRange = new Function(`${match[0]}; return parseByteRange`)()
+  // parseByteRange 现在已经抽成独立模块（electron/byte-range.cjs），直接 require。
+  // 之前是从 main.cjs 里用正则抠函数体 —— 那种做法的坏处是：函数一旦被重构、
+  // 换名、或挪位置，测试就以"取不到"的方式失败，而不是"逻辑错了"。
+  const { parseByteRange } = require('../electron/byte-range.cjs')
+  check('不变量：parseByteRange 已抽成独立纯模块', typeof parseByteRange === 'function')
+  if (typeof parseByteRange === 'function') {
     const headers = [
       '',
       'bytes=0-0',
