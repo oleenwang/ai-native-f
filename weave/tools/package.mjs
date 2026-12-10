@@ -87,30 +87,44 @@ const appManifest = {
 fs.writeFileSync(path.join(resourcesApp, 'package.json'), JSON.stringify(appManifest, null, 2) + '\n', 'utf8')
 
 // A README next to the executable so the folder explains itself.
+//
+// 两个曾经的坑（用户实际踩到）：
+//   1. 用 UTF-8 无 BOM 写中文，记事本按 ANSI 打开就是一片乱码 → 写成带 BOM 的 UTF-8
+//   2. MCP 配置里写了**打包机上的绝对路径**，用户解压到别处就是错的
+//      → 改成相对路径说明，由用户把路径换成自己的
 fs.writeFileSync(
   path.join(appDir, 'README.txt'),
-  [
-    `Weave ${version} — 便携版`,
-    '',
-    '双击 Weave.exe 直接运行，不需要安装。',
-    '',
-    '把 Weave 接到任意 MCP 客户端（Claude Desktop / Qoder / WorkBuddy / Cursor / DSH）：',
-    '',
-    '  {',
-    '    "mcpServers": {',
-    '      "weave": {',
-    '        "command": "node",',
-    `        "args": ["${path.join(resourcesApp, 'weave-mcp.cjs').replace(/\\/g, '/')}"]`,
-    '      }',
-    '    }',
-    '  }',
-    '',
-    '用户数据（插件、规则、抓取产物、审计日志）在：',
-    '  %APPDATA%\\Weave',
-    '  %USERPROFILE%\\Documents\\Weave',
-    '',
-    '本版本不含自动更新。',
-  ].join('\n'),
+  '\ufeff' +
+    [
+      `Weave ${version} — 便携版`,
+      '',
+      '【怎么启动】',
+      '  1. 先把压缩包**完整解压**到任意文件夹（不要直接在压缩包里双击）',
+      '  2. 双击本目录下的 Weave.exe',
+      '  3. 如果 Windows 提示"已保护你的电脑"：点「更多信息」→「仍要运行」',
+      '     （本版本未做代码签名，这是正常的）',
+      '',
+      '【注意】Weave.exe 必须和同目录的 dll、resources 文件夹放在一起，',
+      '单独把这个 exe 拷走是启动不了的。',
+      '',
+      '【接到 AI】设置 → AI → 点对应的「连接」按钮，会自动写配置。',
+      '手动配置任意 MCP 客户端时，把下面路径换成你解压后的实际位置：',
+      '',
+      '  {',
+      '    "mcpServers": {',
+      '      "weave": {',
+      '        "command": "node",',
+      '        "args": ["<解压目录>\\\\resources\\\\app\\\\weave-mcp.cjs"]',
+      '      }',
+      '    }',
+      '  }',
+      '',
+      '【用户数据位置】',
+      '  %APPDATA%\\Weave                 插件、规则、审计日志',
+      '  %USERPROFILE%\\Documents\\Weave  需要的文件与知识库',
+      '',
+      '【本版本】不含自动更新；卸载 = 删掉这个文件夹 + 上面两个数据目录。',
+    ].join('\r\n'),
   'utf8',
 )
 

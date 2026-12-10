@@ -108,6 +108,78 @@ try {
   const bodyText = (await page.locator('.pane__body').first().innerText().catch(() => '')).replace(/\s+/g, ' ')
   check('目录被外部删除后如实报错', /无法读取|ENOENT/.test(bodyText), bodyText.slice(0, 50))
   check('目录被删除后不再谎报"空目录"', !/空目录/.test(bodyText), bodyText.slice(0, 50))
+  /* ---- 7. 导航快捷键：后退 / 前进 / 上一级 ----
+   *
+   * 这三个曾经**从来没生效过**：快捷键表里写的是 `Ctrl+←`（箭头字符），
+   * 而事件归一化生成的是 `Ctrl+ArrowLeft`，永远匹配不上，按下去只是"没反应"。
+   * 不会报错，所以只能靠测试发现。 */
+  await go(folder)
+  await page.locator('.filerow', { hasText: 'sub' }).first().dblclick()
+  await page.waitForTimeout(1000)
+  check('双击进入子目录（前置条件）', (await address.inputValue()).endsWith('sub'))
+
+  await page.keyboard.press('Control+ArrowLeft')
+  await page.waitForTimeout(900)
+  check('Ctrl+← 后退', (await address.inputValue()) === folder, await address.inputValue())
+
+  await page.keyboard.press('Control+ArrowRight')
+  await page.waitForTimeout(900)
+  check('Ctrl+→ 前进', (await address.inputValue()).endsWith('sub'), await address.inputValue())
+
+  await page.keyboard.press('Alt+ArrowUp')
+  await page.waitForTimeout(900)
+  check('Alt+↑ 上一级', (await address.inputValue()) === folder, await address.inputValue())
+
+  /* ---- 8. 不同类型的文件要在视觉上能区分 ----
+   *
+   * 之前所有非文件夹都用同一个灰色，一整屏文件是同一片灰，扫不出来。
+   * 这里断言"不同类别拿到的颜色不同"，而不是断言某个具体色值（那会锁死设计）。 */
+  {
+    const types = path.join(sandbox, 'types')
+    fs.mkdirSync(types, { recursive: true })
+    fs.writeFileSync(path.join(types, 'photo.png'), 'x')
+    fs.writeFileSync(path.join(types, 'main.py'), 'x')
+    fs.writeFileSync(path.join(types, 'data.csv'), 'x')
+    fs.writeFileSync(path.join(types, 'bundle.zip'), 'x')
+    fs.mkdirSync(path.join(types, 'folder'), { recursive: true })
+    await go(types)
+    await page.waitForTimeout(900)
+
+    const visuals = await page.evaluate(() =>
+      [...document.querySelectorAll('.filerow')].map((row) => ({
+        name: row.querySelector('.filerow__name')?.textContent?.trim() ?? '',
+        color: (row.querySelector('.filerow__icon'))?.style.color ?? '',
+        chip: Boolean(row.querySelector('.filerow__icon')),
+      })),
+    )
+    const colorOf = (name) => visuals.find((item) => item.name.includes(name))?.color ?? ''
+    const colors = ['photo.png', 'main.py', 'data.csv', 'bundle.zip', 'folder'].map(colorOf)
+    check('五种类型的图标都有颜色', colors.every((color) => color !== ''), JSON.stringify(colors))
+    check('不同类别的颜色互不相同', new Set(colors).size === colors.length, `${new Set(colors).size}/${colors.length} 种`)
+  }
+  /* ---- 9. 照片墙在"全是文件夹"的目录上也要能读 ----
+   *
+   * 照片墙是给媒体用的视图，但用户会拿它看普通目录。之前所有非媒体项都是
+   * 同一个深灰 + 同一个灰色字形，一整屏完全一样。 */
+  {
+    const wallDir = path.join(sandbox, 'wall-types')
+    fs.mkdirSync(wallDir, { recursive: true })
+    for (const name of ['项目资料', '截图', '素材库']) fs.mkdirSync(path.join(wallDir, name), { recursive: true })
+    fs.writeFileSync(path.join(wallDir, 'bundle.zip'), 'x')
+    fs.writeFileSync(path.join(wallDir, 'main.py'), 'x')
+    await go(wallDir)
+    await page.locator('[data-view-mode="wall"]').first().click()
+    await page.waitForTimeout(1000)
+    const wallColors = await page.evaluate(() =>
+      [...document.querySelectorAll('[role="option"]')].map((tile) => {
+        const box = tile.querySelector('div')
+        return { name: tile.textContent?.trim().slice(0, 10) ?? '', color: box ? getComputedStyle(box).color : '' }
+      }),
+    )
+    check('照片墙渲染出瓦片', wallColors.length >= 5, String(wallColors.length))
+    const distinct = new Set(wallColors.map((item) => item.color))
+    check('照片墙里不同类别颜色不同（文件夹 / 压缩包 / 代码）', distinct.size >= 3, `${distinct.size} 种颜色`)
+  }
 } catch (error) {
   check('浏览交互验收跑通（没有中途抛异常）', false, String(error?.message ?? error))
 } finally {

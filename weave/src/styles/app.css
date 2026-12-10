@@ -535,9 +535,39 @@ input {
   box-shadow: inset 2px 0 0 var(--wg-accent);
 }
 
+/* 图标做成"色块"而不是一条细线。
+ *
+ * 单根 15px 的彩色线条在满屏行里仍然读不出差别；给颜色一点面积（一个圆角色块），
+ * 类型才真正能被扫视出来。这跟真实文件管理器的做法一致：靠色块和形状建立层次。 */
 .filerow__icon {
-  width: 18px;
-  text-align: center;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 6px;
+  /* currentColor 来自 glyphColor()：每种类型一个颜色 */
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  color: var(--wg-text-muted);
+}
+
+/* 文件夹是最常点的目标：名字加粗，和文件在结构上也能区分开 */
+.filerow[data-entry-type='directory'] .filerow__name {
+  font-weight: 600;
+}
+
+/* 不认识的类型：把扩展名露出来，用户至少知道这是什么 */
+.filerow__ext {
+  margin-left: 6px;
+  vertical-align: middle;
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--wg-text-faint);
+  border: 1px solid var(--wg-border);
+  border-radius: 3px;
+  padding: 0 3px;
   flex-shrink: 0;
 }
 

@@ -190,8 +190,42 @@ export function entryKindLabel(entry: FileEntry): string {
 }
 
 /** 图标色调：目录用强调色，其余用次级文字色。 */
+/* 每种类型一个颜色。
+ *
+ * 原来这里对**所有非文件夹**都返回同一个 --wg-text-muted，于是整屏文件是同一片灰：
+ * 形状虽然不同，但 14px 的同色线条读起来没有区别，用户扫不出"这屏里哪些是图片、
+ * 哪些是代码"。真实文件管理器的层次感来自颜色，不是来自把 emoji 换个字。
+ *
+ * 配色原则：
+ *   - 文件夹用主题强调色（最常点，要最跳）
+ *   - 视觉类（图片/视频/音频）用暖亮色，和"要看内容"对应
+ *   - 逻辑类（代码/数据）用冷色
+ *   - 普通文档和未知类型保持中性，不抢注意力 */
+const GLYPH_TONE: Record<GlyphKind, string> = {
+  directory: 'var(--wg-accent)',
+  image: '#e8a33d',
+  video: '#b07cf0',
+  audio: '#3fb6a8',
+  markdown: '#7aa2f7',
+  code: '#68c2b4',
+  data: '#5fa860',
+  archive: '#c98a5e',
+  web: '#4fa8d8',
+  file: 'var(--wg-text-muted)',
+}
+
+/* 少数字类型在 glyphKind 里都归到 'file'（没有专属形状），但颜色上仍值得区分：
+ * 可执行文件带风险意味，字体文件几乎不会被双击打开。 */
+const EXTRA_TONE: Array<[RegExp, string]> = [
+  [/\.(exe|msi|dll|so|dylib|bat|cmd|ps1)$/i, '#c9707f'],
+  [/\.(woff2?|ttf|otf|eot)$/i, '#8b93a8'],
+]
+
 export function glyphColor(entry: FileEntry): string {
-  return entry.type === 'directory' ? 'var(--wg-accent)' : 'var(--wg-text-muted)'
+  if (entry.type !== 'directory') {
+    for (const [pattern, color] of EXTRA_TONE) if (pattern.test(entry.name)) return color
+  }
+  return GLYPH_TONE[glyphKind(entry)] ?? 'var(--wg-text-muted)'
 }
 
 /* ------------------------------------------------------------------ *

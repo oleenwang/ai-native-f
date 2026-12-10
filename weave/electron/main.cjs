@@ -632,11 +632,18 @@ app.whenReady().then(() => {
   ipcMain.handle('weave:fs:read', (_event, target, limit) => fsService.readText(target, limit))
 
   // Write channels. Each one re-checks the allowlist inside fs-service.
-  ipcMain.handle('weave:fs:createFolder', (_e, dir, name) => fsService.createFolder(dir, name))
-  ipcMain.handle('weave:fs:rename', (_e, target, newName) => fsService.renameEntry(target, newName))
-  ipcMain.handle('weave:fs:move', (_e, paths, destDir) => fsService.moveEntries(paths, destDir))
+  /* 写操作成功后标记一次：让文件监听在 SELF_QUIET_MS 内不重复通知 ——
+   * 界面已经自己刷新过了，再来一次只会闪一下并制造竞态。 */
+  const selfWrite = (work) => {
+    const result = work()
+    if (result?.ok !== false) fsWatch.markSelfWrite()
+    return result
+  }
+  ipcMain.handle('weave:fs:createFolder', (_e, dir, name) => selfWrite(() => fsService.createFolder(dir, name)))
+  ipcMain.handle('weave:fs:rename', (_e, target, newName) => selfWrite(() => fsService.renameEntry(target, newName)))
+  ipcMain.handle('weave:fs:move', (_e, paths, destDir) => selfWrite(() => fsService.moveEntries(paths, destDir)))
   ipcMain.handle('weave:fs:copy', (_e, paths, destDir) => fsService.copyEntries(paths, destDir))
-  ipcMain.handle('weave:fs:trash', (_e, paths) => fsService.trashEntries(paths))
+  ipcMain.handle('weave:fs:trash', (_e, paths) => selfWrite(() => fsService.trashEntries(paths)))
   ipcMain.handle('weave:fs:undo', () => fsService.undoLast())
   ipcMain.handle('weave:fs:undoDepth', () => fsService.undoDepth())
   ipcMain.handle('weave:fs:readBinary', (_e, target, max) => fsService.readBinary(target, max))

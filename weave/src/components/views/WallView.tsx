@@ -15,6 +15,7 @@ import {
   FileGlyph,
   Thumbnail,
   formatSize,
+  glyphColor,
   isImageEntry,
   isVideoEntry,
   type EntryViewProps,
@@ -160,8 +161,16 @@ export default function WallView(props: EntryViewProps) {
           style={{
             width: '100%',
             height: 108,
-            background: visual ? gradientFor(entry.path) : 'var(--wg-bg-sunken)',
-            color: visual ? 'var(--wg-text)' : 'var(--wg-text-faint)',
+            /* 非媒体项也要有颜色。
+             *
+             * 原来这里对所有非图片一律用 sunken 背景 + faint 颜色的灰色字形：
+             * 打开一个"全是文件夹"的目录时，整屏是同一种深灰 + 同一个灰色文件夹，
+             * 读不出任何差别。照片墙是给媒体用的视图，但它必须能优雅降级 ——
+             * 资源管理器/Finder 的图标视图里文件夹是有颜色的，就是这个道理。 */
+            background: visual
+              ? gradientFor(entry.path)
+              : `color-mix(in srgb, ${glyphColor(entry)} 14%, var(--wg-bg-sunken))`,
+            color: visual ? 'var(--wg-text)' : glyphColor(entry),
             fontSize: 11,
           }}
           placeholder={
@@ -179,7 +188,7 @@ export default function WallView(props: EntryViewProps) {
                 {baseNameOf(entry.name)}
               </span>
             ) : (
-              <FileGlyph entry={entry} size={30} />
+              <FileGlyph entry={entry} size={entry.type === 'directory' ? 38 : 32} />
             )
           }
         />
@@ -189,13 +198,14 @@ export default function WallView(props: EntryViewProps) {
             justifyContent: 'space-between',
             gap: 6,
             padding: '6px 8px',
-            fontSize: 11,
-            color: 'var(--wg-text-muted)',
+            fontSize: 11.5,
+            color: 'var(--wg-text)',
           }}
         >
           <span
             style={{
               minWidth: 0,
+              fontWeight: entry.type === 'directory' ? 600 : 400,
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',

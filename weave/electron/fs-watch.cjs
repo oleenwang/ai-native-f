@@ -17,6 +17,19 @@ const fsService = require('./fs-service.cjs')
 
 const DEBOUNCE_MS = 150
 
+/* 应用自己写完文件后的静默窗口。
+ *
+ * 没有这个窗口会发生什么：用户在 Weave 里新建一个文件夹 → 界面自己刷新一次，
+ * 紧接着文件监听又触发一次刷新。两次刷新在视觉上是闪一下，在测试里就是
+ * 竞态（断言恰好落在两次刷新之间）。真正的"外部改动"不需要这个窗口。 */
+const SELF_QUIET_MS = 400
+let lastSelfWriteAt = 0
+
+/** 由写操作通道在成功后调用，标记这是"我们自己改的"。 */
+function markSelfWrite() {
+  lastSelfWriteAt = Date.now()
+}
+
 /** senderId -> { folder, watcher, timer } */
 const active = new Map()
 
@@ -60,6 +73,7 @@ function watch(senderId, folder, notify) {
        * 把"不存在"显示成"空目录"。
        * 前沿去抖保证最多 DEBOUNCE_MS 之后一定有一次通知。 */
       if (entry.timer) return
+      if (Date.now() - lastSelfWriteAt < SELF_QUIET_MS) return
       entry.timer = setTimeout(() => {
         entry.timer = null
         // 存活检查：目录可能已经被删掉了。这种情况也要通知，否则界面会一直
@@ -94,4 +108,4 @@ function stopAll() {
   for (const senderId of [...active.keys()]) stop(senderId)
 }
 
-module.exports = { watch, stop, stopAll, DEBOUNCE_MS }
+module.exports = { watch, stop, stopAll, markSelfWrite, DEBOUNCE_MS, SELF_QUIET_MS }

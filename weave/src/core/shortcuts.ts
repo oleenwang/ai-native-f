@@ -57,6 +57,19 @@ export function findConflicts(bindings: ShortcutBinding[] = SHORTCUTS): { combo:
     .map(([combo, ids]) => ({ combo, ids }))
 }
 
+/**
+ * 方向键在快捷键表里写的是箭头字符（`Ctrl+←`），而 KeyboardEvent.key 给的是
+ * `ArrowLeft`。不做这层映射的话，所有涉及方向键的绑定**永远匹配不上** ——
+ * 后退 / 前进 / 上一级三个快捷键就是这样一直没生效的，而且不会报错，
+ * 按下去只是"没反应"。
+ */
+const ARROW_GLYPHS: Record<string, string> = {
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  ArrowLeft: '←',
+  ArrowRight: '→',
+}
+
 /** Normalise a keyboard event to the same shape as `combo`. */
 export function comboOf(event: KeyboardEvent): string {
   const parts: string[] = []
@@ -66,6 +79,7 @@ export function comboOf(event: KeyboardEvent): string {
 
   const key = event.key
   if (key === ' ') parts.push('Space')
+  else if (ARROW_GLYPHS[key]) parts.push(ARROW_GLYPHS[key])
   else if (key.length === 1) parts.push(key.toUpperCase())
   else parts.push(key.charAt(0).toUpperCase() + key.slice(1))
 

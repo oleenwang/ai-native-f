@@ -7,7 +7,8 @@ import FileList from './FileList'
 import { prefetchPreview } from './FilePreview'
 import { basename, pathSegments, urlSegments, toUrl } from '../core/location'
 import FilePreview from './FilePreview'
-import { GitDotFor } from './views/IconView'
+import { GitDotFor, FileGlyph, glyphColor } from './views/IconView'
+import { fileVisual } from '../core/file-visual'
 import { LocationBar as LocationBarRow } from './LocationBar'
 import SlotHost from './SlotHost'
 import type { FileEntry, PaneState } from '../core/types'
@@ -23,6 +24,11 @@ const ROW_H = 26
 const VIRTUALIZE_ABOVE = 200
 /** Extra rows kept above and below the viewport to avoid blank flashes. */
 const OVERSCAN = 8
+
+/** 不认识的类型才露扩展名；认识的（图片/代码/文档…）靠图标已经能认出来 */
+function unknownExt(entry: { name: string; type: string }): string {
+  return fileVisual(entry.name, entry.type).badge ?? ''
+}
 
 function formatSize(bytes?: number): string {
   if (bytes === undefined) return ''
@@ -54,16 +60,6 @@ function formatTime(ms?: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-function iconFor(name: string, type: string): string {
-  if (type === 'directory') return '📁'
-  if (/\.url$|\.webloc$/i.test(name)) return '🌐'
-  if (/\.(md|markdown)$/i.test(name)) return '📝'
-  if (/\.(csv|tsv|xlsx?|json)$/i.test(name)) return '📊'
-  if (/\.(jpg|jpeg|png|gif|webp|svg|avif)$/i.test(name)) return '🖼️'
-  if (/\.(mp4|mov|webm)$/i.test(name)) return '🎬'
-  if (/\.(zip|7z|rar)$/i.test(name)) return '🗜️'
-  return '📄'
-}
 
 /**
  * 悬停意图延迟。
@@ -549,9 +545,14 @@ export function FilePane({ pane }: { pane: PaneState }) {
               onMouseLeave={(event) => scheduleCloseHover({ clientX: event.clientX, clientY: event.clientY })}
               title={entry.path}
             >
-              <span className="filerow__icon">{iconFor(entry.name, entry.type)}</span>
+              <span className="filerow__icon" style={{ color: glyphColor(entry) }}>
+                <FileGlyph entry={entry} size={15} />
+              </span>
               <GitDotFor index={gitIndex} path={entry.path} />
-              <span className="filerow__name">{entry.name}</span>
+              <span className="filerow__name">
+                {entry.name}
+                {unknownExt(entry) && <span className="filerow__ext">{unknownExt(entry)}</span>}
+              </span>
               {tagsForEntry(entry.path)
                 .slice(0, 3)
                 .map((tag) => (
