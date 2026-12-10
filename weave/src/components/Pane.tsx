@@ -6,6 +6,7 @@ import { registerWebview, webviewBack, webviewForward } from '../core/webview-br
 import FileList from './FileList'
 import { prefetchPreview } from './FilePreview'
 import { basename, pathSegments, urlSegments, toUrl } from '../core/location'
+import { matchesQuery } from '../core/pinyin'
 import FilePreview from './FilePreview'
 import { GitDotFor, FileGlyph, glyphColor } from './views/IconView'
 import { fileVisual } from '../core/file-visual'
@@ -151,7 +152,19 @@ export function FilePane({ pane }: { pane: PaneState }) {
    * scrolling) works on results without special cases.
    * ---------------------------------------------------------------------- */
   const search = state.searches[pane.id]
-  const entries = search ? search.results : listing
+  const rawEntries = search ? search.results : listing
+
+  /* 目录内过滤（支持拼音）。
+   *
+   * 和整盘搜索是两件事：那个要扫磁盘，这个是"我眼前这个文件夹里有没有"。
+   * Pulse 把拼音筛选列为招牌能力 —— 中文文件名用拼音找是普遍习惯，
+   * 但屏幕上写的是汉字，纯子串匹配找不到「城市夜景」的 csyj。
+   */
+  const filterText = state.paneFilters[pane.id]
+  const entries = useMemo(
+    () => (filterText ? rawEntries.filter((entry) => matchesQuery(entry.name, filterText)) : rawEntries),
+    [rawEntries, filterText],
+  )
   /* ---- virtual scrolling -------------------------------------------------
    * Large directories must not create one DOM node per entry. Above the
    * threshold only the visible window (plus overscan) is rendered, inside a
@@ -408,6 +421,31 @@ export function FilePane({ pane }: { pane: PaneState }) {
       onDragLeave={() => setDropping(false)}
       onDrop={onDrop}
     >
+      {filterText !== undefined && (
+        <div className="pane__filter">
+          <input
+            className="pane__filter-input"
+            value={filterText ?? ''}
+            autoFocus
+            placeholder="过滤当前目录（支持拼音，如 sh）"
+            onChange={(event) => store.setPaneFilter(pane.id, event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') store.clearPaneFilter(pane.id)
+              if (event.key === 'Enter') event.currentTarget.blur()
+            }}
+          />
+          <span className="pane__filter-count">
+            {entries.length} / {rawEntries.length}
+          </span>
+          <button
+            className="iconbtn"
+            title="关闭过滤"
+            onClick={() => store.clearPaneFilter(pane.id)}
+          >
+            ×
+          </button>
+        </div>
+      )}
       <div
         className="filelist"
         ref={listRef}

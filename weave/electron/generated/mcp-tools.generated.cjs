@@ -577,6 +577,97 @@ const TOOLS = [
       },
       "additionalProperties": false
     }
+  },
+  {
+    "name": "weave_folder_profile",
+    "description": "读一个文件夹的整体画像：文件数、目录数、总体积、文件类型分布、体积最大的几个文件、扩展名集中度、30 天内改动比例、重复组数与浪费的空间，以及目录最大深度。目的是让 AI 一眼看清\"这个文件夹里有什么、多大、多乱\"，不用自己逐项统计。不修改任何文件。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "文件夹的绝对路径"
+        },
+        "maxDepth": {
+          "type": "number",
+          "description": "遍历的最大层级，默认 4"
+        },
+        "maxEntries": {
+          "type": "number",
+          "description": "最多遍历多少个条目，默认 20000"
+        },
+        "includeHidden": {
+          "type": "boolean",
+          "description": "是否包含以点开头的隐藏文件与目录，默认 false"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "weave_folder_duplicates",
+    "description": "按内容哈希找重复文件：先按文件大小分桶，只对同大小的算 SHA-256，所以大目录也很快。返回每组的路径、份数、可释放空间，按浪费空间降序。删除哪一份必须让用户决定 —— 这个工具只报告，不动文件。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "文件夹的绝对路径"
+        },
+        "maxDepth": {
+          "type": "number",
+          "description": "遍历的最大层级，默认 4"
+        },
+        "maxEntries": {
+          "type": "number",
+          "description": "最多遍历多少个条目，默认 20000"
+        },
+        "includeHidden": {
+          "type": "boolean",
+          "description": "是否包含隐藏文件与目录，默认 false"
+        },
+        "limit": {
+          "type": "number",
+          "description": "最多返回多少组重复，默认 50"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "weave_folder_suggest",
+    "description": "基于文件夹画像给出整理建议：重复文件、临时文件堆积、目录过深、长期未动的归档候选、体积过大需要拆分。每条建议都带依据（哪几个数字得出的）和可逆性说明，并附上完整画像。**只给方案，不动手** —— 真要整理请走动作表，让用户在确认卡里批准。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "文件夹的绝对路径"
+        },
+        "maxDepth": {
+          "type": "number",
+          "description": "遍历的最大层级，默认 4"
+        },
+        "maxEntries": {
+          "type": "number",
+          "description": "最多遍历多少个条目，默认 20000"
+        },
+        "includeHidden": {
+          "type": "boolean",
+          "description": "是否包含隐藏文件与目录，默认 false"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    }
   }
 ]
 
@@ -593,7 +684,10 @@ const READ_ONLY_TOOLS = [
   "weave_browser_snapshot",
   "weave_browser_extract",
   "weave_browser_table",
-  "weave_policy"
+  "weave_policy",
+  "weave_folder_profile",
+  "weave_folder_duplicates",
+  "weave_folder_suggest"
 ]
 
 /** 必须走应用内确认卡的工具。 */

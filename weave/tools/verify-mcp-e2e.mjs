@@ -237,6 +237,69 @@ try {
     const policyText = policyResult?.content?.[0]?.text ?? ''
     check('MCP：weave_policy 说明授权范围', policyText.length > 20, policyText.replace(/\s+/g, ' ').slice(0, 60))
 
+    /* ---- 10. 文件夹洞察工具：AI 能"看懂"一个文件夹 ---- */
+    {
+      const insightDir = path.join(sandbox, 'insight')
+      fs.mkdirSync(insightDir, { recursive: true })
+      fs.writeFileSync(path.join(insightDir, 'a.txt'), 'same content')
+      fs.writeFileSync(path.join(insightDir, 'b.txt'), 'same content')
+      fs.writeFileSync(path.join(insightDir, 'photo.png'), 'x')
+      fs.mkdirSync(path.join(insightDir, 'sub'), { recursive: true })
+      fs.writeFileSync(path.join(insightDir, 'sub', 'deep.md'), '# x')
+
+      const profileResult = await client
+        .request('tools/call', { name: 'weave_folder_profile', arguments: { path: insightDir } })
+        .catch((error) => ({ error: String(error.message) }))
+      const profile = JSON.parse(profileResult?.content?.[0]?.text ?? '{}')
+      check(
+        'MCP：weave_folder_profile 给出画像（文件数 / 目录数 / 类型分布）',
+        profile.fileCount === 4 && profile.dirCount === 1 && profile.byKind?.text === 2,
+        `${profile.fileCount} 文件 / ${profile.dirCount} 目录 / ${JSON.stringify(profile.byKind)}`,
+      )
+      check(
+        'MCP：画像里带重复组数与浪费空间',
+        profile.duplicateGroups === 1 && profile.wastedBytes > 0,
+        `${profile.duplicateGroups} 组 / ${profile.wastedBytes} 字节`,
+      )
+
+      const dupeResult = await client
+        .request('tools/call', { name: 'weave_folder_duplicates', arguments: { path: insightDir } })
+        .catch((error) => ({ error: String(error.message) }))
+      const dupes = JSON.parse(dupeResult?.content?.[0]?.text ?? '{}')
+      check(
+        'MCP：weave_folder_duplicates 找到内容相同的文件',
+        dupes.groupCount === 1 && dupes.groups?.[0]?.paths?.length === 2,
+        `${dupes.groupCount} 组`,
+      )
+
+      const suggestResult = await client
+        .request('tools/call', { name: 'weave_folder_suggest', arguments: { path: insightDir } })
+        .catch((error) => ({ error: String(error.message) }))
+      const suggestion = JSON.parse(suggestResult?.content?.[0]?.text ?? '{}')
+      check(
+        'MCP：weave_folder_suggest 给出带依据的整理建议',
+        suggestion.suggestionCount >= 1 && Boolean(suggestion.suggestions?.[0]?.evidence),
+        JSON.stringify(suggestion.suggestions?.map((item) => item.id)),
+      )
+      check(
+        'MCP：整理建议明确说明"只给方案，不动手"',
+        /只是建议|不动手|确认/.test(String(suggestion.note ?? '')),
+        String(suggestion.note).slice(0, 40),
+      )
+
+      // 三个洞察工具必须是 read-only：AI 不能绕过确认卡
+      const policyResult = await client
+        .request('tools/call', { name: 'weave_policy', arguments: {} })
+        .catch((error) => ({ error: String(error.message) }))
+      const policyText = policyResult?.content?.[0]?.text ?? ''
+      const policy = JSON.parse(policyText)
+      for (const name of ['weave_folder_profile', 'weave_folder_duplicates', 'weave_folder_suggest']) {
+        check(
+          `MCP：${name} 是只读工具（不进确认名单）`,
+          policy.readOnlyTools?.includes(name) && !policy.toolsNeedingConfirmation?.includes(name),
+        )
+      }
+    }
     check('MCP：服务端没有输出到 stderr 的错误', client.stderr.filter((line) => /error|Error/.test(line)).length === 0, client.stderr.slice(0, 2).join(' | '))
   }
 } catch (error) {

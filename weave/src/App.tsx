@@ -657,7 +657,11 @@ export default function App() {
         else if (binding.id === 'tab.close') store.closeTab(store.getSnapshot().activeTabId)
         else if (binding.id === 'tab.next') store.selectNextTab()
         else if (binding.id === 'pane.toggleMode') store.togglePaneMode()
-        else if (binding.id === 'nav.up') {
+        else if (binding.id === 'file.filter') {
+          // Ctrl+F：在当前目录内过滤（拼音首字母也能筛）
+          const pane = store.activePane()
+          if (pane.kind === 'files') store.openPaneFilter(pane.id)
+        } else if (binding.id === 'nav.up') {
           const pane = store.activePane()
           const current = pane.files?.path
           if (current) store.openPath(dirOf(current))

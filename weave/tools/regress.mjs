@@ -40,6 +40,9 @@ const SUITES = [
   { name: '主进程契约', file: 'verify-main-contract.mjs', ui: true },
   { name: 'AI接入端到端', file: 'verify-mcp-e2e.mjs', ui: true },
   { name: '浏览交互', file: 'verify-browse-ux.mjs', ui: true },
+  { name: '拼音搜索', file: 'verify-pinyin.mjs', ui: false },
+  { name: '架构体检', file: 'verify-architecture.mjs', ui: false },
+  { name: '文档数字', file: 'verify-doc-numbers.mjs', ui: false },
   { name: '浏览器原型', file: 'check.mjs', ui: false },
   { name: 'Electron', file: 'verify-electron.mjs', ui: true },
   { name: '地址栏', file: 'verify-locationbar.mjs', ui: true },
@@ -152,7 +155,13 @@ function runSuite(suite, port) {
     child.on('close', () => {
       // 子进程退出后，把它可能残留的 Electron 子树清掉（只针对这一棵树）。
       killTree(child.pid)
-      const match = output.match(/(\d+)\/(\d+)[^\n]*checks passed/)
+      /* 解析套件的计数输出。
+       *
+       * 宽松一点：接受 `N/N <任意标签> passed`。之前只认字面的 "checks passed"，
+       * 而 createChecker 的 finish() 输出的是 `N/N browse ux checks passed` 之外的
+       * 各种写法 —— 一旦某个套件换个标签，回归就静默变成"0/0 无法解析"。
+       * 宁可宽松，也不要让"标签变了"看起来像"测试挂了"。 */
+      const match = output.match(/(\d+)\/(\d+)[^\n]*\bpassed\b/i)
       if (match) {
         resolve({ pass: Number(match[1]), total: Number(match[2]), output })
         return
@@ -162,7 +171,20 @@ function runSuite(suite, port) {
         resolve({ pass: Number(cn[1]), total: Number(cn[2]), output })
         return
       }
-      resolve({ pass: 0, total: 0, output })
+      /* 解析不到计数 = 套件的输出格式变了（或它根本没跑起来）。
+       *
+       * 以前这里返回 { pass: 0, total: 0 }，于是套件显示成"0/0 失败"——
+       * 看起来像测试失败，其实是**回归自己看不懂输出了**。这两种情况必须分开：
+       * 一个是真失败，一个是回归坏了。混在一起会让人去改没坏的测试。 */
+      const crashed = !/checks passed|项通过/.test(output)
+      resolve({
+        pass: 0,
+        total: 0,
+        output,
+        error: crashed
+          ? '套件没有输出任何计数（可能进程启动就退出了）'
+          : '套件输出格式变了，回归解析不到计数',
+      })
     })
   })
 }
@@ -175,7 +197,7 @@ console.log(`run ${RUN_ID} · ${selected.length} 个套件\n`)
 
 for (const [index, suite] of selected.entries()) {
   process.stdout.write(`${String(index + 1).padStart(2, '0')} ${suite.name} … `)
-  cleanOwnUserData()
+cleanOwnUserData()
   if (suite.ui) await sleep(300)
 
   const port = await freePort()
@@ -184,7 +206,7 @@ for (const [index, suite] of selected.entries()) {
   if (result.pass !== result.total || result.total === 0) {
     retried = true
     process.stdout.write('(重试) ')
-    cleanOwnUserData()
+cleanOwnUserData()
     await sleep(800)
     result = await runSuite(suite, await freePort())
   }
@@ -195,11 +217,38 @@ for (const [index, suite] of selected.entries()) {
   console.log(
     ok
       ? `${result.pass}/${result.total}${retried ? ' (重试后)' : ''}`
-      : `失败 ${result.pass}/${result.total}`,
+      : result.error
+        ? `无法解析  ${result.error}`
+        : `失败 ${result.pass}/${result.total}`,
   )
   results.push({ ...suite, ...result, ok, retried })
 }
 
+/* 把这次回归的实际结果写下来：文档里引用的数字必须与它一致。
+ * 少了这一步，"README 写着 1243 项通过"这种事会一直烂在文档里没人发现。
+ *
+ * 顺便校验 README 里写的检查总数 —— 文档数字过期是这个项目反复出现的问题，
+ * 让回归自己抓比靠人记得更新可靠。 */
+const readmePath = path.resolve(weaveRoot, '..', 'README.md')
+try {
+  const readmeText = fs.readFileSync(readmePath, 'utf8')
+  const claimed = readmeText.match(/(\d+) \/ (\d+) 项通过/)
+  if (claimed && Number(claimed[2]) !== totalAll) {
+    console.log(`⚠ README 写的检查总数是 ${claimed[2]}，这次回归实际 ${totalAll} —— 请更新 README`)
+  }
+} catch {
+  /* README 不存在就算了 */
+}
+try {
+  fs.mkdirSync(path.join(weaveRoot, 'shots'), { recursive: true })
+  fs.writeFileSync(
+    path.join(weaveRoot, 'shots', '.last-regression.json'),
+    JSON.stringify({ total: totalAll, pass: totalPass, suites: results.length, at: new Date().toISOString() }, null, 2),
+    'utf8',
+  )
+} catch {
+  /* 写不出来也不该让回归失败 */
+}
 cleanOwnUserData()
 
 console.log('')

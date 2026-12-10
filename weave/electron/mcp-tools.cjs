@@ -26,6 +26,9 @@ const cloudAdapter = require('./cloud-adapter.cjs')
 // 全文倒排索引：同样纯 Node。工具层只做参数校验与"先建/补索引再检索"的编排，
 // 切词、倒排表、打分全在 index-service.cjs 里。
 const indexService = require('./index-service.cjs')
+// 文件夹洞察（画像 / 重复 / 整理建议）：同样是纯 Node。工具面只做参数校验与
+// allowlist 检查，真正的遍历与分析在 folder-insight.cjs。
+const folderInsight = require('./folder-insight-tools.cjs')
 
 /** Set by main.cjs from the renderer's published state. */
 let contextProvider = () => ({})
@@ -426,6 +429,16 @@ async function dispatchInner(name, args) {
           ? '正文与上一次摄入完全一致（内容哈希相同），没有写新事件。'
           : `已写入 .folder/events.log 的 doc.ingested 事件（第 ${result.seq} 条，版本 ${result.version}）。`,
       })
+    }
+
+    /* ---- 文件夹洞察域 ------------------------------------------------------
+     * 让 AI 能"看懂"一个文件夹，而不只是列出它。三个工具都是 read-only：
+     * 建议只给方案，动手要走动作表的确认流程。
+     * ------------------------------------------------------------------ */
+    case 'weave_folder_profile':
+    case 'weave_folder_duplicates':
+    case 'weave_folder_suggest': {
+      return folderInsight.run(name, input)
     }
 
     case 'weave_folder_docs': {

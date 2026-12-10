@@ -233,10 +233,21 @@ async function main() {
       name: 'weave_run_action',
       arguments: { action: 'web.open', args: { url: 'https://example.com/' } },
     })
-    await new Promise((resolve) => setTimeout(resolve, 3000))
 
-    const snapshot = await client.request('tools/call', { name: 'weave_browser_snapshot', arguments: {} })
-    const snapshotText = snapshot.content?.[0]?.text ?? ''
+    /* 等页面真的加载完，而不是死等 3 秒。
+     *
+     * 死等的问题是**负载高时不够、负载低时浪费**：整机忙的时候 3 秒可能只拿到
+     * 标题（快照 100 多字符），断言就红了 —— 但页面其实没问题。
+     * 这里改成轮询到内容真的到位为止。 */
+    let snapshotText = ''
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      const probe = await client.request('tools/call', { name: 'weave_browser_snapshot', arguments: {} })
+      snapshotText = probe.content?.[0]?.text ?? ''
+      if (snapshotText.includes('example.com') && snapshotText.length > 100) break
+    }
+
+    const snapshot = { content: [{ type: 'text', text: snapshotText }] }
     check(
       'weave_browser_snapshot reads the visible page',
       snapshotText.includes('example.com') && snapshotText.length > 100,

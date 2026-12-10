@@ -41,6 +41,10 @@ export const SHORTCUTS: ShortcutBinding[] = [
 
   { id: 'edit.undo', combo: 'Ctrl+Z', label: '撤销上一次文件操作', when: 'not-typing' },
 
+  /* 目录内过滤（支持拼音）。和整盘搜索分开：Ctrl+F 是"在当前文件夹里找"，
+   * 不用等磁盘扫完，输完就出结果。 */
+  { id: 'file.filter', combo: 'Ctrl+F', label: '在当前目录内过滤（含拼音）', when: 'not-typing' },
+
   { id: 'assistant.toggle', combo: 'Ctrl+J', label: '显示/隐藏助手面板', when: 'not-typing' },
   { id: 'web.reload', combo: 'Ctrl+R', label: '刷新当前网页', when: 'not-typing' },
 ]

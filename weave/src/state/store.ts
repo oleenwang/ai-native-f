@@ -161,6 +161,8 @@ export interface AppState {
 
   commandPaletteOpen: boolean
   settingsOpen: boolean
+  /** 当前目录内的过滤（按窗格）。undefined = 没开过滤条；'' = 开着但还没输。 */
+  paneFilters: Record<string, string | undefined>
   permissions: PermissionState
   /** 按范围授权。见 core/grants.ts。 */
   grants: Grant[]
@@ -295,6 +297,7 @@ function initialState(): AppState {
     assistantConnected: true,
     commandPaletteOpen: false,
     settingsOpen: false,
+    paneFilters: {},
     permissions: defaultPermissions(),
     grants: loadGrantsFromStorage(),
     searchEngine: 'bing',
@@ -825,6 +828,28 @@ class Store {
   }
   setSettingsOpen(open: boolean): void {
     this.set({ settingsOpen: open })
+  }
+
+  /**
+   * 当前目录内的过滤文本（按窗格）。
+   *
+   * 和整盘搜索分开：整盘搜索要扫磁盘、要等；这个是"我眼前这个文件夹里有没有"，
+   * 输完就出结果。空串表示不过滤。
+   */
+  setPaneFilter(paneId: string, text: string): void {
+    this.set({ paneFilters: { ...this.state.paneFilters, [paneId]: text } })
+  }
+
+  /** 打开过滤条（还没输内容）。 */
+  openPaneFilter(paneId: string): void {
+    if (this.state.paneFilters[paneId] !== undefined) return
+    this.set({ paneFilters: { ...this.state.paneFilters, [paneId]: '' } })
+  }
+
+  clearPaneFilter(paneId: string): void {
+    const next = { ...this.state.paneFilters }
+    delete next[paneId]
+    this.set({ paneFilters: next })
   }
 
   /** Cycle to the next tab, wrapping around. */

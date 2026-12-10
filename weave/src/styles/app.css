@@ -513,6 +513,43 @@ input {
   padding: 2px 0;
 }
 
+/* 目录内过滤条（Ctrl+F）：拼音首字母也能筛 */
+.pane__filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--wg-border);
+  background: var(--wg-bg-raised);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.pane__filter-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--wg-text);
+  background: var(--wg-bg-sunken);
+  border: 1px solid var(--wg-border-strong);
+  border-radius: var(--wg-radius-sm);
+  outline: none;
+}
+
+.pane__filter-input:focus {
+  border-color: var(--wg-accent);
+}
+
+.pane__filter-count {
+  font-size: 11px;
+  color: var(--wg-text-faint);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
 .filerow {
   display: flex;
   align-items: center;

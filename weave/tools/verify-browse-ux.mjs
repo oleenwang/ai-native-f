@@ -180,6 +180,43 @@ try {
     const distinct = new Set(wallColors.map((item) => item.color))
     check('照片墙里不同类别颜色不同（文件夹 / 压缩包 / 代码）', distinct.size >= 3, `${distinct.size} 种颜色`)
   }
+  /* ---- 10. 目录内拼音过滤 ----
+   *
+   * Pulse 的招牌能力："在当前文件夹里输入 sh，也能筛出「品牌设计」"。
+   * 中文文件名用拼音找是普遍习惯，但屏幕上写的是汉字，纯子串匹配找不到。 */
+  {
+    const pyDir = path.join(sandbox, 'pinyin')
+    fs.mkdirSync(pyDir, { recursive: true })
+    for (const name of ['城市夜景.png', '山湖晨雾.md', '品牌设计.txt', 'readme.md']) {
+      fs.writeFileSync(path.join(pyDir, name), 'x')
+    }
+    await go(pyDir)
+    const total = await rowCount()
+    check('过滤前列出全部', total === 4, String(total))
+
+    await page.keyboard.press('Control+f')
+    await page.waitForTimeout(400)
+    check('Ctrl+F 打开过滤框', (await page.locator('.pane__filter-input').count()) === 1)
+
+    await page.locator('.pane__filter-input').fill('sh')
+    await page.waitForTimeout(400)
+    const shNames = await page.evaluate(() =>
+      [...document.querySelectorAll('.filerow__name')].map((el) => el.textContent?.trim() ?? ''),
+    )
+    check('拼音 sh 命中含 sh 的中文名', shNames.includes('品牌设计.txt') && shNames.includes('山湖晨雾.md'), JSON.stringify(shNames))
+    check('拼音 sh 不会把无关文件带进来', !shNames.includes('readme.md'), JSON.stringify(shNames))
+
+    await page.locator('.pane__filter-input').fill('csyj')
+    await page.waitForTimeout(400)
+    const csyjNames = await page.evaluate(() =>
+      [...document.querySelectorAll('.filerow__name')].map((el) => el.textContent?.trim() ?? ''),
+    )
+    check('声母 csyj 精确命中「城市夜景」', csyjNames.length === 1 && csyjNames[0] === '城市夜景.png', JSON.stringify(csyjNames))
+
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(400)
+    check('Esc 关闭过滤并恢复全部', (await rowCount()) === 4, String(await rowCount()))
+  }
 } catch (error) {
   check('浏览交互验收跑通（没有中途抛异常）', false, String(error?.message ?? error))
 } finally {

@@ -93,6 +93,9 @@ export type OperationId =
   | 'weave_fill_form'
   | 'weave_submit_form'
   | 'weave_audit_recent'
+  | 'weave_folder_profile'
+  | 'weave_folder_duplicates'
+  | 'weave_folder_suggest'
 
 /** 动作表里的 id（可由界面/助手/MCP 的 weave_run_action 调用的那一半）。 */
 export type ActionId =
@@ -928,6 +931,9 @@ export const OPERATION_IDS = [
   'weave_fill_form',
   'weave_submit_form',
   'weave_audit_recent',
+  'weave_folder_profile',
+  'weave_folder_duplicates',
+  'weave_folder_suggest',
 ] as const
 
 /** 动作 id 的常量表。 */
