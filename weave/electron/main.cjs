@@ -32,6 +32,7 @@ const contentHash = require('./content-hash.cjs')
 const gitStatus = require('./git-status.cjs')
 const compareService = require('./compare.cjs')
 const thumbnailService = require('./thumbnail.cjs')
+const fsWatch = require('./fs-watch.cjs')
 const previewExtra = require('./preview-extra.cjs')
 const { applySecurity } = require('./security.cjs')
 
@@ -611,6 +612,22 @@ app.whenReady().then(() => {
   // Every handler resolves through fs-service, which enforces the root allowlist.
   ipcMain.handle('weave:fs:roots', () => fsService.rootsSnapshot())
   ipcMain.handle('weave:fs:list', (_event, target) => fsService.listDirectory(target))
+
+  /* 目录监听：外部改动（别的程序建/删文件）要能反映到界面。
+   * 没有它就会出现资源管理器那个经典毛病 —— 列表不刷新，用户得手按 F5。 */
+  ipcMain.handle('weave:fs:watch', (event, folder) =>
+    fsWatch.watch(event.sender.id, folder, (changedFolder, reason) => {
+      try {
+        event.sender.send('weave:fs:changed', { folder: changedFolder, reason })
+      } catch {
+        /* 窗口已销毁 */
+      }
+    }),
+  )
+  ipcMain.handle('weave:fs:unwatch', (event) => {
+    fsWatch.stop(event.sender.id)
+    return { ok: true }
+  })
   ipcMain.handle('weave:fs:stat', (_event, target) => fsService.statEntry(target))
   ipcMain.handle('weave:fs:read', (_event, target, limit) => fsService.readText(target, limit))
 

@@ -1467,3 +1467,31 @@ export function useGitStatus(folder: string, version = 0): GitStatusResult | nul
 
   return status
 }
+/**
+ * 监听当前目录的外部改动。
+ *
+ * 回调里的 `reason` 是 'changed' 或 'gone'：
+ *   - changed：目录内容变了，重读即可
+ *   - gone：目录已经不在了，重读会拿到错误，界面应如实显示"读不到"，
+ *            而不是继续展示上一次成功读到的内容（那会把"不存在"显示成"空"）
+ *
+ * 返回取消订阅函数。浏览器原型没有真实文件系统，直接返回空函数。
+ */
+export function watchDirectory(
+  path: string,
+  onChanged: (payload: { folder: string; reason: string }) => void,
+): () => void {
+  if (!isElectron() || !path) return () => {}
+  const bridge = window.weave?.fs
+  if (!bridge?.watch || !bridge?.onChanged) return () => {}
+  void bridge.watch(path)
+  const off = bridge.onChanged((payload) => {
+    // 只理会自己监听的目录：多窗格时各管各的
+    if (!payload || payload.folder !== path) return
+    onChanged(payload)
+  })
+  return () => {
+    off()
+    void bridge.unwatch?.()
+  }
+}

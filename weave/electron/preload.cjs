@@ -32,6 +32,14 @@ contextBridge.exposeInMainWorld('weave', {
     // allowlist as the channels above.
     thumbnail: (path, maxSize) => ipcRenderer.invoke('weave:fs:thumbnail', path, maxSize),
     imageInfo: (path) => ipcRenderer.invoke('weave:fs:imageInfo', path),
+    /* 监听当前目录的外部改动。回调收到 { folder, reason }。 */
+    watch: (path) => ipcRenderer.invoke('weave:fs:watch', path),
+    unwatch: () => ipcRenderer.invoke('weave:fs:unwatch'),
+    onChanged: (handler) => {
+      const listener = (_event, payload) => handler(payload)
+      ipcRenderer.on('weave:fs:changed', listener)
+      return () => ipcRenderer.removeListener('weave:fs:changed', listener)
+    },
   },
 
   /**

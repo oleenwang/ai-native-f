@@ -230,7 +230,17 @@ export function FileList(props: FileListProps) {
                   aria-selected={isSelected}
                   title={entry.path}
                   className={`filerow${isSelected ? ' filerow--selected' : ''}`}
-                  onClick={(event) => onSelect(entry.path, event.ctrlKey || event.metaKey)}
+                  onClick={(event) => {
+                    /* 点行时把焦点交给列表根容器。
+                     *
+                     * 只在根上挂 onMouseDownCapture 不够可靠：实测点完行之后
+                     * activeElement 还是 BODY，于是紧接着按 Enter 没有任何落点，
+                     * 用户会以为"回车打开文件夹"这个基本操作坏了。
+                     * 键盘优先是文件管理器的基本功（Total Commander 的核心就是
+                     * 能闭着眼睛操作），这里多写一行换确定性。 */
+                    rootRef.current?.focus({ preventScroll: true })
+                    onSelect(entry.path, event.ctrlKey || event.metaKey)
+                  }}
                   onDoubleClick={() => onOpen(entry.path)}
                   onContextMenu={(event) => {
                     if (!onContextMenu) return

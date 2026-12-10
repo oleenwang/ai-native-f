@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { store, useStoreSnapshot } from '../state/store'
 import { createUrlShortcut, moveEntry } from '../mock/fs'
-import { isElectron, listDirectory, gitStatusIndex, useGitStatus } from '../core/fs-bridge'
+import { isElectron, listDirectory, gitStatusIndex, useGitStatus, watchDirectory } from '../core/fs-bridge'
 import { registerWebview, webviewBack, webviewForward } from '../core/webview-bridge'
 import FileList from './FileList'
 import { prefetchPreview } from './FilePreview'
@@ -11,6 +11,7 @@ import { GitDotFor } from './views/IconView'
 import { LocationBar as LocationBarRow } from './LocationBar'
 import SlotHost from './SlotHost'
 import type { FileEntry, PaneState } from '../core/types'
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Tag } from '../state/tags'
 
 /** DataTransfer key used for dragging entries between panes. */
@@ -73,6 +74,15 @@ function iconFor(name: string, type: string): string {
  */
 const HOVER_INTENT_MS = 180
 
+/**
+ * 滚动位置记忆：每个目录一份，只在本次会话内有效。
+ *
+ * 不持久化是有意的 —— 下次打开应用还停在上次滚到的地方，多数时候是骚扰。
+ * 我们要的是"在目录之间来回时不丢位置"，不是"记住一切"。
+ */
+const scrollMemoryStore = new Map<string, number>()
+const getScrollMemory = (): Map<string, number> => scrollMemoryStore
+
 export function FilePane({ pane }: { pane: PaneState }) {
   const state = useStoreSnapshot()
   const path = pane.files?.path ?? ''
@@ -128,6 +138,17 @@ export function FilePane({ pane }: { pane: PaneState }) {
     }
   }, [path, state.fsRevision])
 
+  /* 监听当前目录的外部改动。
+   *
+   * 缺了这段就会出现资源管理器那个经典毛病：别的程序建/删了文件，列表纹丝不动，
+   * 用户以为操作没生效。目录被别人删掉时更糟 —— 界面会一直停在最后一次成功
+   * 读到的内容上，把"不存在"显示成"空目录"。
+   * 所以 'gone' 也要触发重读：读失败会走 loadError 分支，如实说"读不到"。 */
+  useEffect(() => {
+    if (!path) return
+    return watchDirectory(path, () => store.refresh())
+  }, [path])
+
   /* ---- search mode -------------------------------------------------------
    * A search result set replaces the listing in this pane. Keeping it as a
    * derived value means every downstream feature (selection, preview, virtual
@@ -143,8 +164,44 @@ export function FilePane({ pane }: { pane: PaneState }) {
    * existing end-to-end checks depend on every row being present.
    * ---------------------------------------------------------------------- */
   const scrollRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement | null>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportH, setViewportH] = useState(600)
+
+  /* 列表键盘：↑↓ 移动选择，Enter 打开。
+   *
+   * 详情视图这张列表是 Pane 自己渲染的（FileList 组件只负责其它视图），
+   * 所以键盘必须在这边也接一遍 —— 否则默认视图里按 Enter 没有任何反应，
+   * 用户会以为"回车打开文件夹"坏了。 */
+  const onListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (!entries.length) return
+    const currentIndex = entries.findIndex((entry) => selected.includes(entry.path))
+
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      const target = entries[currentIndex >= 0 ? currentIndex : 0]
+      if (!target) return
+      if (target.type === 'directory') store.openPath(target.path, pane.id)
+      else store.toggleSelection(target.path)
+      return
+    }
+
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    event.preventDefault()
+    const step = event.key === 'ArrowDown' ? 1 : -1
+    const nextIndex =
+      currentIndex < 0
+        ? step > 0
+          ? 0
+          : entries.length - 1
+        : Math.min(entries.length - 1, Math.max(0, currentIndex + step))
+    const next = entries[nextIndex]
+    if (next) {
+      store.clearSelection()
+      store.toggleSelection(next.path)
+    }
+  }
 
   useEffect(() => {
     const element = scrollRef.current
@@ -157,10 +214,38 @@ export function FilePane({ pane }: { pane: PaneState }) {
     return () => observer.disconnect()
   }, [])
 
-  // A new directory starts at the top; stale offsets would window the wrong rows.
+  /* 每个目录记住自己的滚动位置。
+   *
+   * 不记的后果就是 Nextcloud 那个 issue 里说的："你从子目录返回上级，总是回到
+   * 顶部，找不回刚才的位置"。对经常在深层目录之间来回的用户，这是每天都在付的
+   * 代价。
+   *
+   * 用模块级 Map 而不是 store：这是纯视图状态，切标签页/重启就该丢，
+   * 放 store 会把它写进持久化布局，反而变成陈旧数据。 */
+  const scrollMemory = useRef<Map<string, number>>(getScrollMemory())
+
+  /* 换目录：恢复该目录上次的偏移。
+   *
+   * 依赖里必须带 listing.length：刚从 A 切到 B 的那一刻，DOM 还是 A 的行数和高度，
+   * 此时设 scrollTop 会被浏览器夹成 0（高度不够）。等 B 的行渲染出来再设一次才对。 */
   useEffect(() => {
-    setScrollTop(0)
-    if (scrollRef.current) scrollRef.current.scrollTop = 0
+    const element = scrollRef.current
+    if (!element) return
+    const next = scrollMemory.current.get(path) ?? 0
+    element.scrollTop = next
+    setScrollTop(element.scrollTop)
+  }, [path, listing.length])
+
+  // 记住滚动：只写内存，不做持久化
+  useEffect(() => {
+    const element = scrollRef.current
+    if (!element || !path) return
+    const onScroll = () => {
+      setScrollTop(element.scrollTop)
+      scrollMemory.current.set(path, element.scrollTop)
+    }
+    element.addEventListener('scroll', onScroll, { passive: true })
+    return () => element.removeEventListener('scroll', onScroll)
   }, [path])
 
   const virtual = entries.length > VIRTUALIZE_ABOVE
@@ -327,7 +412,13 @@ export function FilePane({ pane }: { pane: PaneState }) {
       onDragLeave={() => setDropping(false)}
       onDrop={onDrop}
     >
-      <div className="filelist" style={virtual ? { height: entries.length * ROW_H, position: 'relative' } : undefined}>
+      <div
+        className="filelist"
+        ref={listRef}
+        tabIndex={0}
+        onKeyDown={onListKeyDown}
+        style={virtual ? { height: entries.length * ROW_H, position: 'relative' } : undefined}
+      >
         {loading && entries.length === 0 && <div className="empty">正在读取…</div>}
         {!loading && loadError && (
           <div className="empty" title={loadError}>
@@ -370,6 +461,8 @@ export function FilePane({ pane }: { pane: PaneState }) {
               }}
               onClick={(event) => {
                 store.setActivePane(pane.id)
+                // 点行就把焦点交给列表容器，键盘操作才有落点
+                listRef.current?.focus({ preventScroll: true })
                 if (event.ctrlKey || event.metaKey) store.toggleSelection(entry.path)
                 else {
                   store.clearSelection()
