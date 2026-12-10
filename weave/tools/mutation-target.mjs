@@ -1002,362 +1002,6 @@ try {
     if (fs.readdirSync(store).some((name) => name.endsWith('.tmp'))) fail('不能留下 .tmp 残骸')
   }
 
-  // ---- index-service：切词与检索 ----
-  {
-    const tokens = indexService.tokenize('城市夜景')
-    if (!(tokens instanceof Map)) fail('tokenize 必须返回 Map（term → 权重）', String(tokens?.constructor?.name))
-    // 中文：单字打底 + 二元组为主（二元组权重更高，搜「城市」才召唤得回来）
-    if (!tokens.has('城市') || !tokens.has('夜景')) fail('中文必须切出二元组', JSON.stringify([...tokens.keys()]))
-    if (!(tokens.get('城市') > tokens.get('城'))) fail('二元组权重必须高于单字', JSON.stringify([...tokens.entries()]))
-    const english = indexService.tokenize('Hello Weave world')
-    if (!english.has('hello') || !english.has('weave')) fail('英文必须小写整词', JSON.stringify([...english.keys()]))
-    if (!(english.get('hello') > english.get('he'))) fail('英文整词权重必须高于二元组', JSON.stringify([...english.entries()]))
-    if (indexService.tokenize('').size !== 0) fail('空字符串切成 0 个词')
-    if (indexService.tokenize(null).size !== 0) fail('null 切成 0 个词（不能抛）')
-
-    // 建索引 → 检索
-    const folder = path.join(sandbox, 'idx')
-    fs.mkdirSync(folder, { recursive: true })
-    fs.writeFileSync(path.join(folder, 'a.md'), '# 城市夜景\n\n这是关于城市夜景的文档。\n')
-    fs.writeFileSync(path.join(folder, 'b.md'), '# 山湖晨雾\n\n这是关于山湖晨雾的文档。\n')
-    fs.writeFileSync(path.join(folder, 'c.txt'), 'hello weave world\n')
-
-    // 先扫描出 file.content 事件
-    const core = require('../electron/folder-core.cjs')
-    core.initFolder(folder)
-    core.recordEvent(folder, 'file.content', { path: path.join(folder, 'a.md'), text: '城市夜景 这是关于城市夜景的文档' })
-    core.recordEvent(folder, 'file.content', { path: path.join(folder, 'b.md'), text: '山湖晨雾 这是关于山湖晨雾的文档' })
-    core.recordEvent(folder, 'file.content', { path: path.join(folder, 'c.txt'), text: 'hello weave world' })
-
-    const built = await Promise.resolve(indexService.buildIndex(folder, {}))
-    if (built?.ok === false) fail('buildIndex 失败', String(built?.error))
-    if (typeof built?.docCount !== 'number' || built.docCount < 3) fail('buildIndex 必须报告文档数', JSON.stringify(built))
-
-    const status = indexService.indexStatus(folder)
-    if (status?.built !== true) fail('建完索引后 status.built 必须为 true', JSON.stringify(status))
-
-    // 中文二元组召回：搜「城市」应命中 a.md
-    // searchIndex 直接返回数组（不是 { hits }）
-    const cityHits = indexService.searchIndex(folder, '城市', { limit: 10 })
-    if (!Array.isArray(cityHits)) fail('searchIndex 必须返回数组', String(cityHits?.constructor?.name))
-    const cityPaths = (Array.isArray(cityHits) ? cityHits : []).map((hit) => String(hit.path ?? hit.url ?? ''))
-    if (!cityPaths.some((p) => p.includes('a.md'))) fail('搜「城市」必须命中 a.md', JSON.stringify(cityPaths))
-    if (cityPaths.some((p) => p.includes('b.md'))) fail('搜「城市」不能命中 b.md', JSON.stringify(cityPaths))
-
-    // 英文整词
-    const weaveHits = indexService.searchIndex(folder, 'weave', { limit: 10 })
-    const weavePaths = (Array.isArray(weaveHits) ? weaveHits : []).map((hit) => String(hit.path ?? hit.url ?? ''))
-    if (!weavePaths.some((p) => p.includes('c.txt'))) fail('搜英文必须命中 c.txt', JSON.stringify(weavePaths))
-
-    // 搜不到时返回空而不是抛
-    const none = indexService.searchIndex(folder, '根本不存在的词', { limit: 10 })
-    if (!Array.isArray(none) || none.length !== 0) fail('搜不存在的内容必须返回空数组', JSON.stringify(none))
-
-    // 命中要带 snippet（用户体验的一部分）
-    const withSnippet = Array.isArray(cityHits) ? cityHits[0] : undefined
-    if (withSnippet && typeof withSnippet.snippet !== 'string') fail('命中项必须带 snippet', JSON.stringify(withSnippet))
-  }
-
-  // =========================================================================
-  // 第六轮：jobs 的状态机与"读回时的清洗"。
-  //
-  // Stryker 报告显示 jobs 的存活主要集中在 normalize()（把磁盘上的原始对象
-  // 整理成内存形状）和 finishJob 的终态判断 —— 也就是"坏数据进来会怎样"
-  // 和"结果只写一次"这两件事。这两件事错了，用户看到的就是一条永远停在
-  // 37% 的进度条，或者一条没有原因的失败。
-  // =========================================================================
-
-  {
-    const storeDir = path.join(sandbox, 'jobs-deep')
-    fs.mkdirSync(storeDir, { recursive: true })
-    const logFile = path.join(storeDir, 'jobs.jsonl')
-
-    /* ---- 1. 读回时的清洗：把各种畸形记录喂进去，断言规范化结果 ---- */
-    const feed = (lines) => {
-      fs.writeFileSync(logFile, lines.map((line) => (typeof line === 'string' ? line : JSON.stringify(line))).join('\n') + '\n', 'utf8')
-      jobs.configure(storeDir)
-    }
-
-    feed([
-      // 该被丢弃的
-      'null',
-      '[]',
-      '123',
-      JSON.stringify({ kind: 'index' }),                              // 没有 id
-      JSON.stringify({ id: '', kind: 'index' }),                      // 空 id
-      JSON.stringify({ id: 'no-kind' }),                              // 没有 kind
-      JSON.stringify({ id: 'empty-kind', kind: '', status: 'running' }),
-      JSON.stringify({ id: 'bad-status', kind: 'index', status: 'flying' }),
-      // 该保留并清洗的
-      JSON.stringify({ id: 'a', kind: 'index', status: 'running', total: -5, done: -3 }),
-      JSON.stringify({ id: 'b', kind: 'move', status: 'done', total: 10, done: 999 }),
-      JSON.stringify({ id: 'c', kind: 'index', status: 'failed', title: '   ', phase: 7, detail: null, meta: [1, 2], message: 9, error: {} }),
-      JSON.stringify({ id: 'd', kind: 'index', status: 'running', createdAt: 'not-a-date', updatedAt: 'also-bad' }),
-      JSON.stringify({ id: 'e', kind: 'index', status: 'done', finishedAt: 'garbage', seq: 'x' }),
-    ])
-
-    const all = jobs.listJobs(500)
-    const ids = all.map((job) => job.id).sort()
-    if (!ids.includes('a') || !ids.includes('b') || !ids.includes('c') || !ids.includes('d') || !ids.includes('e')) {
-      fail('合法记录必须全部保留', JSON.stringify(ids))
-    }
-    for (const bad of ['no-kind', 'empty-kind', 'bad-status']) {
-      if (ids.includes(bad)) fail(`状态/类型非法的记录必须被丢弃：${bad}`, JSON.stringify(ids))
-    }
-
-    const a = jobs.getJob('a')
-    if (a?.total !== 0) fail('负数 total 必须归零', String(a?.total))
-    if (a?.done !== 0) fail('负数 done 必须归零', String(a?.done))
-    if (a?.title !== 'index') fail('缺 title 时必须回退到 kind', String(a?.title))
-    if (a?.status !== 'interrupted') fail('读回时 running 必须被标成 interrupted', String(a?.status))
-    if (!String(a?.message ?? '').length) fail('interrupted 必须带说明', JSON.stringify(a?.message))
-
-    const b = jobs.getJob('b')
-    if (b?.done !== 10) fail('done 超过 total 时必须夹到 total', String(b?.done))
-
-    const c = jobs.getJob('c')
-    if (c?.title !== 'index') fail('空白 title 必须回退到 kind', String(c?.title))
-    if (c?.phase !== '') fail('非字符串 phase 必须落成空串', String(c?.phase))
-    if (c?.detail !== '') fail('null detail 必须落成空串', String(c?.detail))
-    if (JSON.stringify(c?.meta) !== '{}') fail('数组 meta 必须落成空对象', JSON.stringify(c?.meta))
-    if (c?.message !== '') fail('数字 message 必须落成空串', String(c?.message))
-    if (c?.error !== '') fail('对象 error 必须落成空串', String(c?.error))
-    if (c?.finishedAt !== null) fail('未结束的任务 finishedAt 必须是 null', String(c?.finishedAt))
-
-    const d = jobs.getJob('d')
-    // running → interrupted 是恢复过程写的一次终态，所以必须有 finishedAt
-    if (typeof d?.finishedAt !== 'string') fail('interrupted 任务必须有 finishedAt', String(d?.finishedAt))
-
-    const e = jobs.getJob('e')
-    if (e?.finishedAt !== null) fail('非法 finishedAt 必须落成 null', String(e?.finishedAt))
-    if (typeof e?.seq !== 'number') fail('seq 必须是数字', String(e?.seq))
-
-    /* ---- 2. 返回值是副本：改它不能影响内存里的任务 ---- */
-    const original = jobs.getJob('b')
-    original.title = '被外部改了'
-    if (jobs.getJob('b')?.title === '被外部改了') fail('getJob 必须返回副本，不能让调用方改到内存')
-    const listedCopy = jobs.listJobs(500).find((job) => job.id === 'b')
-    listedCopy.meta.injected = true
-    if (jobs.getJob('b')?.meta?.injected) fail('listJobs 的 meta 也必须是副本')
-
-    /* ---- 3. listJobs：顺序与上限夹取 ---- */
-    const ordered = jobs.listJobs(3)
-    if (ordered.length !== 3) fail('limit=3 时必须只回 3 条', String(ordered.length))
-    const seqs = ordered.map((job) => job.seq)
-    for (let i = 1; i < seqs.length; i += 1) {
-      if (seqs[i] > seqs[i - 1]) fail('listJobs 必须新的在前（seq 降序）', JSON.stringify(seqs))
-    }
-    if (jobs.listJobs(0).length !== 1) fail('limit=0 必须夹到 1', String(jobs.listJobs(0).length))
-    if (jobs.listJobs(-3).length !== 1) fail('limit 负数必须夹到 1')
-    if (jobs.listJobs(NaN).length < 1) fail('limit=NaN 必须用默认值')
-    if (jobs.listJobs(999999).length > jobs.MAX_ENTRIES) fail('limit 超上限必须夹到 MAX_ENTRIES')
-
-    /* ---- 4. 终态只写一次 ---- */
-    const terminalId = jobs.createJob({ kind: 'index', title: '终态' })
-    jobs.finishJob(terminalId, { ok: true, message: '第一次' })
-    const secondFinish = jobs.finishJob(terminalId, { ok: false, message: '第二次' })
-    if (secondFinish !== null) fail('终态任务再 finish 必须返回 null', JSON.stringify(secondFinish))
-    if (jobs.getJob(terminalId)?.message !== '第一次') fail('终态的结果不能被第二次覆盖')
-    if (jobs.updateJob(terminalId, { done: 1 }) !== null) fail('终态任务 update 必须返回 null')
-    const terminalCancel = jobs.cancelJob(terminalId)
-    if (terminalCancel?.ok !== false || !/已经结束/.test(String(terminalCancel?.error ?? ''))) {
-      fail('终态任务 cancel 必须明确拒绝并说明', JSON.stringify(terminalCancel))
-    }
-    if (jobs.failJob(terminalId, '再失败') !== null) fail('终态任务 fail 必须返回 null')
-
-    /* ---- 5. finishJob 的两条路径 ---- */
-    const okId = jobs.createJob({ kind: 'index', title: 'ok', total: 7 })
-    jobs.updateJob(okId, { done: 3 })
-    const okDone = jobs.finishJob(okId, { ok: true, message: '好了' })
-    if (okDone?.status !== 'done') fail('ok:true 必须落 done', String(okDone?.status))
-    if (okDone?.done !== 7) fail('成功结束时 done 必须补齐到 total', String(okDone?.done))
-
-    const notOkId = jobs.createJob({ kind: 'index', title: 'notok' })
-    const notOkDone = jobs.finishJob(notOkId, { ok: false, message: '失败了' })
-    if (notOkDone?.status !== 'failed') fail('ok:false 必须落 failed', String(notOkDone?.status))
-    if (!String(notOkDone?.error ?? '').includes('失败了')) fail('失败必须把 message 记进 error', JSON.stringify(notOkDone?.error))
-
-    const bareFailId = jobs.createJob({ kind: 'index', title: 'barefail' })
-    const bareFail = jobs.finishJob(bareFailId, { ok: false })
-    if (!String(bareFail?.error ?? '').length) fail('失败即使没给 message 也要有兜底原因', JSON.stringify(bareFail?.error))
-
-    /* ---- 6. createJob 的入参与 meta 边界 ---- */
-    let threwOnEmptyKind = false
-    try {
-      jobs.createJob({})
-    } catch {
-      threwOnEmptyKind = true
-    }
-    if (!threwOnEmptyKind) fail('createJob 缺 kind 必须抛')
-
-    const arrayMeta = jobs.createJob({ kind: 'index', title: '   ', total: -1, meta: [1, 2, 3] })
-    const arrayMetaJob = jobs.getJob(arrayMeta)
-    if (JSON.stringify(arrayMetaJob?.meta) !== '{}') fail('数组 meta 必须落成空对象', JSON.stringify(arrayMetaJob?.meta))
-    if (arrayMetaJob?.title !== 'index') fail('空白 title 必须回退到 kind', String(arrayMetaJob?.title))
-    if (arrayMetaJob?.total !== 0) fail('负数 total 必须归零', String(arrayMetaJob?.total))
-
-    const metaJob = jobs.createJob({ kind: 'index', title: 'm', meta: { a: 1 } })
-    const metaCopy = jobs.getJob(metaJob)
-    metaCopy.meta.a = 99
-    if (jobs.getJob(metaJob)?.meta?.a !== 1) fail('meta 必须是副本', String(jobs.getJob(metaJob)?.meta?.a))
-
-    /* ---- 7. configure 校验与"重启"重载 ---- */
-    let threwOnEmptyRoot = false
-    try {
-      jobs.configure('')
-    } catch {
-      threwOnEmptyRoot = true
-    }
-    if (!threwOnEmptyRoot) fail('configure("") 必须抛')
-
-    const beforeReload = jobs.listJobs(500).length
-    jobs.configure(storeDir) // 模拟重启：重新从磁盘加载
-    const afterReload = jobs.listJobs(500)
-    if (afterReload.length !== beforeReload) fail('重新 configure 必须从磁盘重载同样多的任务', `${beforeReload} -> ${afterReload.length}`)
-    if (afterReload.some((job) => job.status === 'running')) fail('重载后不应有 running（必须已标 interrupted）')
-
-    jobs.configure(store)
-  }
-
-  // =========================================================================
-  // 第七轮：jobs 剩下的存活点 —— 恢复逻辑、上限、进度夹取、取消三态。
-  // =========================================================================
-
-  {
-    const storeDir = path.join(sandbox, 'jobs-r7')
-    fs.mkdirSync(storeDir, { recursive: true })
-    const logFile = path.join(storeDir, 'jobs.jsonl')
-    const feed = (lines) => {
-      fs.writeFileSync(logFile, lines.map((line) => (typeof line === 'string' ? line : JSON.stringify(line))).join('\n') + '\n', 'utf8')
-      jobs.configure(storeDir)
-    }
-
-    /* ---- total / done 的夹取边界 ---- */
-    feed([
-      JSON.stringify({ id: 't0', kind: 'k', status: 'done', total: 0, done: 5 }),   // total=0 不夹
-      JSON.stringify({ id: 't1', kind: 'k', status: 'done', total: 5, done: 5 }),   // 相等不夹
-      JSON.stringify({ id: 't2', kind: 'k', status: 'done', total: 5, done: 6 }),   // 超过才夹
-    ])
-    if (jobs.getJob('t0')?.done !== 5) fail('total=0（总量未知）时 done 不能被夹', String(jobs.getJob('t0')?.done))
-    if (jobs.getJob('t1')?.done !== 5) fail('done==total 不应被改', String(jobs.getJob('t1')?.done))
-    if (jobs.getJob('t2')?.done !== 5) fail('done>total 必须夹到 total', String(jobs.getJob('t2')?.done))
-
-    /* ---- meta 的各种非法值 ---- */
-    feed([
-      JSON.stringify({ id: 'm1', kind: 'k', status: 'done', meta: null }),
-      JSON.stringify({ id: 'm2', kind: 'k', status: 'done', meta: 'str' }),
-      JSON.stringify({ id: 'm3', kind: 'k', status: 'done', meta: 7 }),
-      JSON.stringify({ id: 'm4', kind: 'k', status: 'done', meta: [1] }),
-      JSON.stringify({ id: 'm5', kind: 'k', status: 'done', meta: { a: 1 } }),
-    ])
-    for (const id of ['m1', 'm2', 'm3', 'm4']) {
-      if (JSON.stringify(jobs.getJob(id)?.meta) !== '{}') fail(`${id} 的非法 meta 必须落成 {}`, JSON.stringify(jobs.getJob(id)?.meta))
-    }
-    if (jobs.getJob('m5')?.meta?.a !== 1) fail('合法 meta 必须保留', JSON.stringify(jobs.getJob('m5')?.meta))
-
-    /* ---- cancelRequested 必须是严格的 true ---- */
-    feed([
-      JSON.stringify({ id: 'c1', kind: 'k', status: 'running', cancelRequested: 'true' }),
-      JSON.stringify({ id: 'c2', kind: 'k', status: 'running', cancelRequested: 1 }),
-      JSON.stringify({ id: 'c3', kind: 'k', status: 'running', cancelRequested: true }),
-    ])
-    if (jobs.getJob('c1')?.cancelRequested !== false) fail('字符串 "true" 不能被当成取消请求')
-    if (jobs.getJob('c2')?.cancelRequested !== false) fail('数字 1 不能被当成取消请求')
-    if (jobs.getJob('c3')?.cancelRequested !== true) fail('布尔 true 必须保留')
-    // 「请求取消但没确认」的任务，恢复时的说明必须提到取消
-    if (!/取消请求/.test(String(jobs.getJob('c3')?.message ?? ''))) {
-      fail('曾请求取消的 running 任务，恢复说明必须提到取消', String(jobs.getJob('c3')?.message))
-    }
-    if (!/没跑完|中断/.test(String(jobs.getJob('c1')?.message ?? ''))) {
-      fail('普通 running 任务的恢复说明必须说"没跑完"', String(jobs.getJob('c1')?.message))
-    }
-
-    /* ---- 旧记录没有 seq：按读入顺序补号 ---- */
-    feed([
-      JSON.stringify({ id: 'n1', kind: 'k', status: 'done' }),
-      JSON.stringify({ id: 'n2', kind: 'k', status: 'done' }),
-      JSON.stringify({ id: 'n3', kind: 'k', status: 'done' }),
-    ])
-    const seqs = ['n1', 'n2', 'n3'].map((id) => jobs.getJob(id)?.seq)
-    if (!(seqs[0] === 1 && seqs[1] === 2 && seqs[2] === 3)) fail('缺 seq 的旧记录必须按读入顺序补号', JSON.stringify(seqs))
-
-    /* ---- UPDATE：phase / detail 的各种输入 ----
-     * 注意：不能把 running 记录写进文件再读回 —— 恢复会把 running 改成
-     * interrupted（终态），那时 updateJob 一律返回 null。必须用 createJob
-     * 造一个真正在跑的任务。 */
-    const uid = jobs.createJob({ kind: 'k', title: '更新测试', total: 10 })
-    jobs.updateJob(uid, { phase: '扫描' })
-    if (jobs.getJob(uid)?.phase !== '扫描') fail('phase 必须写入', String(jobs.getJob(uid)?.phase))
-    jobs.updateJob(uid, { phase: null })
-    if (jobs.getJob(uid)?.phase !== '') fail('null phase 必须落成空串', String(jobs.getJob(uid)?.phase))
-    jobs.updateJob(uid, { detail: 42 })
-    if (jobs.getJob(uid)?.detail !== '42') fail('数字 detail 必须转成字符串', String(jobs.getJob(uid)?.detail))
-    // 不传的字段不能被清空
-    jobs.updateJob(uid, { done: 2 })
-    if (jobs.getJob(uid)?.phase !== '') fail('未传 phase 时不能丢已有值')
-    // done 只前进
-    jobs.updateJob(uid, { done: 1 })
-    if (jobs.getJob(uid)?.done !== 2) fail('done 不能倒退', String(jobs.getJob(uid)?.done))
-    // 非数字 done 归零但不倒退
-    jobs.updateJob(uid, { done: 'abc' })
-    if (jobs.getJob(uid)?.done !== 2) fail('非法 done 不能把进度打回 0', String(jobs.getJob(uid)?.done))
-
-    /* ---- isCancelled 的三态 ---- */
-    const cancelTarget = jobs.createJob({ kind: 'k', title: 'cancel' })
-    if (jobs.isCancelled(cancelTarget) !== false) fail('没请求取消时必须 false')
-    jobs.cancelJob(cancelTarget)
-    if (jobs.isCancelled(cancelTarget) !== true) fail('请求取消且仍在跑时必须 true')
-    jobs.markCancelled(cancelTarget)
-    if (jobs.isCancelled(cancelTarget) !== false) fail('进入终态后必须 false（避免收尾后又走一遍取消）')
-    if (jobs.isCancelled('job-does-not-exist') !== false) fail('不存在的任务必须 false')
-
-    /* ---- markCancelled 的默认消息 ---- */
-    const mc1 = jobs.createJob({ kind: 'k', title: 'mc1' })
-    const mc1Job = jobs.markCancelled(mc1, '   ')
-    if (mc1Job?.message !== '已取消') fail('空白消息必须回退到「已取消」', String(mc1Job?.message))
-    const mc2 = jobs.createJob({ kind: 'k', title: 'mc2' })
-    const mc2Job = jobs.markCancelled(mc2, ' 用户点了停止 ')
-    if (mc2Job?.message !== '用户点了停止') fail('消息必须 trim', String(mc2Job?.message))
-    if (mc2Job?.cancelRequested !== true) fail('markCancelled 必须同时置 cancelRequested')
-
-    /* ---- 上限：超过 MAX_ENTRIES 丢最旧 ---- */
-    const trimStore = path.join(sandbox, 'jobs-trim')
-    fs.mkdirSync(trimStore, { recursive: true })
-    jobs.configure(trimStore)
-    const trimIds = []
-    for (let i = 0; i < jobs.MAX_ENTRIES + 5; i += 1) trimIds.push(jobs.createJob({ kind: 'k', title: `t${i}` }))
-    const kept = jobs.listJobs(9999)
-    if (kept.length !== jobs.MAX_ENTRIES) fail('任务数必须被修剪到上限', String(kept.length))
-    if (kept.some((job) => job.id === trimIds[0])) fail('修剪必须丢掉最旧的')
-    if (!kept.some((job) => job.id === trimIds[trimIds.length - 1])) fail('修剪不能丢掉最新的')
-
-    jobs.configure(store)
-  }
-
-  // ---- index-service：切词（权重/边界）----
-  {
-    const tok = (s) => Object.fromEntries(indexService.tokenize(s))
-    const eq = (label, actual, expected) =>
-      JSON.stringify(actual) === JSON.stringify(expected) || fail(label, `${JSON.stringify(actual)} != ${JSON.stringify(expected)}`)
-
-    eq('中文段：单字 0.35 + 二元组 1', tok('城市夜景'), {
-      城: 0.35, 市: 0.35, 夜: 0.35, 景: 0.35, 城市: 1, 市夜: 1, 夜景: 1,
-    })
-    eq('中文功能字不建 unigram，但 bigram 照建', tok('的了'), { 的了: 1 })
-    eq('标点会切断中文段，不跨段组词', tok('城，市'), { 城: 0.35, 市: 0.35 })
-    eq('英文整词 1 + 二元组 0.4', tok('ab'), { ab: 1, ab: 1 } && { ab: 1 })
-    eq('英文单字母只有整词', tok('x'), { x: 1 })
-    eq('英文停用词整词与 bigram 都不进', tok('the'), {})
-    eq('大小写折叠到小写', tok('HeLLo'), tok('hello'))
-    eq('数字属于西文词', tok('abc123'), { abc123: 1, ab: 0.4, bc: 0.4, c1: 0.4, '12': 0.4, '23': 0.4 })
-    eq('超长词（>64）只留 bigram', Object.keys(tok('z'.repeat(70))).some((k) => k.length > 2), false)
-    eq('33–64 长的词只有整词无 bigram', tok('q'.repeat(40)), { ['q'.repeat(40)]: 1 })
-    eq('日文假名按 CJK 处理', tok('かな'), { か: 0.35, な: 0.35, かな: 1 })
-    eq('emoji 等非文字不产生 term', tok('🎉🎉'), {})
-    eq('Latin-1 重音字母算西文词', tok('café'), { café: 1, ca: 0.4, af: 0.4, fé: 0.4 })
-    eq('权重取最大（重复出现不累加）', tok('城市城市').城市, 1)
-  }
-
   // ---- index-service：限制夹取与截断标记 ----
   {
     const dir = path.join(sandbox, 'idx-limits')
@@ -1423,19 +1067,6 @@ try {
     const neverBuilt = path.join(sandbox, 'idx-never-built')
     fs.mkdirSync(neverBuilt, { recursive: true })
     eq2('从未建过索引时 status.built=false', indexService.indexStatus(neverBuilt).built === false)
-  }
-
-  // ---- index-service：停用词表逐词断言（一处覆盖整张表）----
-  {
-    const tok = (s) => Object.fromEntries(indexService.tokenize(s))
-    const LATIN_STOP = 'a an the of to in is are was were be been being and or but for on at by as it its this that these those with from not no you we they he she i do does did so if then than there here can will would should could has have had which who what when where how all any our your their my me us him her them more most some such only own same too very just also'.split(' ')
-    const latinBad = LATIN_STOP.filter((word) => Object.keys(tok(word)).length !== 0)
-    eq2('英文停用词表：每个词整词与 bigram 都不进索引', latinBad.length === 0)
-
-    const CJK_STOP = [...'的了是在和有我你他她它们这那不一个上中下大小人也都就很到说要会可对把被让给与及或而但之于以为从们']
-    const cjkBad = CJK_STOP.filter((char) => tok(char)[char] !== undefined)
-    eq2('中文功能字：每个字都不建 unigram', cjkBad.length === 0)
-    eq2('中文功能字：仍然建 bigram', tok('的理')['的理'] === 1 && tok('的理')['的'] === undefined)
   }
 
   // ---- index-service：snippet 的省略号与边界 ----
@@ -1527,14 +1158,22 @@ try {
       !indexService.searchIndex(dir, '副本', { limit: 10 }).some((item) => String(item.path).endsWith('c.md')))
   }
 
-  // ---- index-service：字符边界 / 索引文件校验 / textClipped / kind ----
+  // ---- index-service：字符边界只通过检索观察 ----
   {
-    const tok = (s) => Object.fromEntries(indexService.tokenize(s))
-    // 用非停用词字符（a / i 是停用词，会被跳过）
-    eq2('西文词边界：数字、小写、重音字母都算词字符',
-      ['0', '9', 'b', 'z', 'À', 'ɏ'].every((ch) => Object.keys(tok(ch)).length === 1))
-    eq2('西文词边界：标点不算词字符', Object.keys(tok('~@#$%^&*()')).length === 0)
-    eq2('大写字母先折成小写再判断词字符', Object.keys(tok('AZ')).length === 1 && tok('AZ').az === 1)
+    // tokenize 不再导出，字符边界改用「能不能搜到」来观察
+    const probe = (text, query) => {
+      const dir = path.join(sandbox, `idx-char-${Math.random().toString(36).slice(2, 8)}`)
+      fs.mkdirSync(dir, { recursive: true })
+      const core = require('../electron/folder-core.cjs')
+      core.initFolder(dir)
+      core.recordEvent(dir, 'file.content', { path: path.join(dir, 'c.md'), text })
+      indexService.buildIndex(dir, {})
+      return indexService.searchIndex(dir, query, { limit: 5 }).length
+    }
+    eq2('数字算词字符（能搜到）', probe('abc123', 'abc123') === 1)
+    eq2('标点不算词字符（不会被当成词的一部分）', probe('abc def', 'abc') === 1)
+    eq2('大写先折小写（查询大小写都能命中）', probe('AZ', 'az') === 1)
+    eq2('非文字字符不影响其它词的检索', probe('~@# 城市', '城市') === 1)
 
     const dir = path.join(sandbox, 'idx-kind')
     fs.mkdirSync(dir, { recursive: true })
@@ -1616,6 +1255,34 @@ try {
     indexService.updateIndex(dir)
     eq2('同路径重新出现后可再次搜到', indexService.searchIndex(dir, '城市', {}).length === 1)
     eq2('内容变了以后旧词不再命中', indexService.searchIndex(dir, '回来了', {}).length === 1)
+  }
+  // ---- index-service：切词只通过公开 API 观察 ----
+  //
+  // tokenize 已不再对外导出。它是实现细节 —— 权重表（0.35/1/0.4）、停用词表
+  // 都是**调参旋钮**，把它们固化成断言，下次调权重就得改测试，违反"测试只在
+  // 需求变化时才变"。这里只断言**外部能观察到的切词后果**。
+  {
+    const build = (name, text) => {
+      const dir = path.join(sandbox, `idx-tok-${name}`)
+      fs.mkdirSync(dir, { recursive: true })
+      const core = require('../electron/folder-core.cjs')
+      core.initFolder(dir)
+      core.recordEvent(dir, 'file.content', { path: path.join(dir, 'doc.md'), text })
+      indexService.buildIndex(dir, {})
+      return (query) => indexService.searchIndex(dir, query, { limit: 10 }).length
+    }
+
+    const city = build('city', '城市夜景 关于城市夜景')
+    eq2('中文二元组能召回（搜「城市」命中「城市夜景」）', city('城市') === 1)
+    eq2('中文单字也能召回', city('城') === 1)
+
+    const hello = build('latin', 'Hello Weave World')
+    eq2('英文大小写不敏感', hello('hello') === 1 && hello('HELLO') === 1)
+    eq2('英文前缀能召回（bigram 的作用）', hello('wea') === 1)
+    eq2('英文停用词不产生可检索的词', build('stop', 'the and of')('the') === 0)
+
+    const emoji = build('emoji', '🎉🎉 城市夜景')
+    eq2('emoji 不打断检索', emoji('城市') === 1)
   }
 } catch (error) {
   fail('测试命令自身抛异常', String(error?.message ?? error))

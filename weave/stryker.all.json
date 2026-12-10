@@ -1,8 +1,5 @@
 {
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
-  "//": "全量度量（不是门禁）：把接下来要补的三个高风险模块也纳入，看真实分数。",
-  "//use": "npm run mutation:all —— 只做度量，不设 break；分数上去之后把模块移进 stryker.conf.json 的门禁里。",
-  "//status": "byte-range 85.71 / undo-log 84.38 / content-hash 77.56 / jobs 66.20 / events-log 50.57 / index-service 25.35",
   "mutate": [
     "electron/byte-range.cjs",
     "electron/content-hash.cjs",
@@ -15,7 +12,10 @@
   "commandRunner": {
     "command": "C:\\Users\\oleen\\.dsh\\dsh-runtimes\\dsh-primary-runtime\\dependencies\\node\\bin\\node.exe tools/mutation-target.mjs"
   },
-  "reporters": ["clear-text", "json"],
+  "reporters": [
+    "clear-text",
+    "json"
+  ],
   "jsonReporter": {
     "fileName": "shots/mutation-report-all.json"
   },

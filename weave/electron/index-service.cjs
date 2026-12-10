@@ -977,7 +977,6 @@ module.exports = {
   updateIndex,
   searchIndex,
   indexStatus,
-  tokenize,
   INDEX_FILE,
   VERSION,
   LIMITS,

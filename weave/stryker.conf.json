@@ -1,7 +1,5 @@
 {
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
-  "//": "门禁：只包含真正达到覆盖标准的模块。低于 80 分就构建失败。",
-  "//why": "一个永远红的门禁等于没有门禁。事件的另外三个高风险模块（jobs / events-log / index-service）已经接入并测过分（见 stryker.all.json），但还没到 80，所以不放进这道门。",
   "mutate": [
     "electron/byte-range.cjs",
     "electron/content-hash.cjs",
@@ -11,7 +9,10 @@
   "commandRunner": {
     "command": "C:\\Users\\oleen\\.dsh\\dsh-runtimes\\dsh-primary-runtime\\dependencies\\node\\bin\\node.exe tools/mutation-target.mjs"
   },
-  "reporters": ["clear-text", "json"],
+  "reporters": [
+    "clear-text",
+    "json"
+  ],
   "jsonReporter": {
     "fileName": "shots/mutation-report.json"
   },

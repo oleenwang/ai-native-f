@@ -6,7 +6,7 @@
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
-    "mutation": "stryker run",
+    "mutation": "node tools/mutation-changed.mjs",
     "start": "node tools/run-electron.mjs",
     "web": "node node_modules/vite/bin/vite.js",
     "build": "node node_modules/vite/bin/vite.js build",
@@ -14,7 +14,8 @@
     "verify:electron": "node tools/verify-electron.mjs",
     "install:deps": "node tools/install-deps.mjs",
     "install:electron": "node tools/install-deps.mjs electron && node tools/install-electron.mjs",
-    "mutation:all": "stryker run stryker.all.json"
+    "mutation:all": "stryker run stryker.all.json",
+    "mutation:gate": "stryker run"
   },
   "devDependencies": {
     "@stryker-mutator/core": "^10.1.1",

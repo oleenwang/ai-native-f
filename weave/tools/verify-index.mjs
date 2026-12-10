@@ -75,8 +75,10 @@ async function main() {
 
   // ---- 场景一：摄入正文（ingest.extractText）--------------------------------
   check(
-    'index-service 导出 buildIndex / updateIndex / searchIndex / indexStatus / tokenize',
-    ['buildIndex', 'updateIndex', 'searchIndex', 'indexStatus', 'tokenize'].every(
+    // tokenize 不导出：它只被模块内部三个调用点使用，导出纯粹为了测试是可测量的 smell。
+    // 切词行为改为通过 searchIndex 观察（见下方二元组召回）。
+    'index-service 导出 buildIndex / updateIndex / searchIndex / indexStatus',
+    ['buildIndex', 'updateIndex', 'searchIndex', 'indexStatus'].every(
       (name) => typeof indexService[name] === 'function',
     ),
   )
@@ -167,11 +169,12 @@ async function main() {
   )
 
   // ---- 场景三：中文二元组召回 ----------------------------------------------
-  const tokens = indexService.tokenize('城市夜景')
+  // 切词是内部实现，不直接断言；用「检索能不能召回」来观察（契约层）
+  const bigramRecall = ['城市', '夜景', '市夜'].map((query) => indexService.searchIndex(vault, query).length)
   check(
-    '二元组切分：城市夜景 → 城/市/夜/景 + 城市/市夜/夜景（不需要词典）',
-    ['城', '市', '夜', '景', '城市', '市夜', '夜景'].every((term) => tokens.has(term)),
-    [...tokens.keys()].join(' '),
+    '二元组召回：城市 / 夜景 / 市夜 都能召回同一篇',
+    bigramRecall.every((count) => count === 1),
+    bigramRecall.join(' '),
   )
 
   const cityHits = indexService.searchIndex(vault, '城市')
