@@ -1,6 +1,6 @@
 {
   "name": "weave",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "AI-Native file manager with embedded browser and DSH assistant",
   "type": "module",
