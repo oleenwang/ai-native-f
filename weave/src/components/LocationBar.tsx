@@ -2,6 +2,20 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { store, useStoreSnapshot, searchUrlFor } from '../state/store'
 import { resolveAliasPath } from '../state/aliases'
+import {
+  ViewContentIcon,
+  ViewDetailIcon,
+  ViewGridIcon,
+  ViewInfoIcon,
+  ViewListIcon,
+  ViewWallIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  FolderIcon,
+  SearchIcon,
+  WebIcon,
+  XIcon,
+} from './icons'
 import { isElectron } from '../core/fs-bridge'
 import { webviewBack, webviewForward } from '../core/webview-bridge'
 import { listDirectory as listMockDirectory } from '../mock/fs'
@@ -72,84 +86,6 @@ export function classifyLocationInput(raw: string): LocationIntent {
 /** Add the scheme a bare hostname was typed without. */
 function normalizeAddress(text: string): string {
   return /^https?:\/\//i.test(text) ? text : `https://${text}`
-}
-
-/* ---------------------------------------------------------------------------
- * Inline icons
- *
- * The shell sets its own icon language; emoji in buttons read as placeholder
- * art and render differently per platform, so the address bar draws its own.
- * ------------------------------------------------------------------------- */
-
-function Icon({ children, size = 14 }: { children: ReactNode; size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      {children}
-    </svg>
-  )
-}
-
-function IconBack() {
-  return (
-    <Icon>
-      <path d="M10 3.5 5.5 8 10 12.5" />
-    </Icon>
-  )
-}
-
-function IconForward() {
-  return (
-    <Icon>
-      <path d="M6 3.5 10.5 8 6 12.5" />
-    </Icon>
-  )
-}
-
-function IconGlobe() {
-  return (
-    <Icon>
-      <circle cx="8" cy="8" r="5.4" />
-      <path d="M2.6 8h10.8" />
-      <path d="M8 2.6c1.8 2 1.8 8.8 0 10.8" />
-      <path d="M8 2.6c-1.8 2-1.8 8.8 0 10.8" />
-    </Icon>
-  )
-}
-
-function IconFolder() {
-  return (
-    <Icon>
-      <path d="M2.4 4.2a1 1 0 0 1 1-1h2.9l1.3 1.6h5a1 1 0 0 1 1 1v6.9a1 1 0 0 1-1 1h-9.2a1 1 0 0 1-1-1z" />
-    </Icon>
-  )
-}
-
-function IconSearch() {
-  return (
-    <Icon>
-      <circle cx="7.2" cy="7.2" r="4" />
-      <path d="M10.3 10.3 13.6 13.6" />
-    </Icon>
-  )
-}
-
-function IconClose() {  return (
-    <Icon>
-      <path d="M4.5 4.5l7 7" />
-      <path d="M11.5 4.5l-7 7" />
-    </Icon>
-  )
 }
 
 /* ---------------------------------------------------------------------------
@@ -373,7 +309,7 @@ export function LocationBar({ pane }: { pane: PaneState }) {
           store.navigateHistory(-1)
         }}
       >
-        <IconBack />
+        <ChevronLeftIcon />
       </button>
 
       <button
@@ -386,7 +322,7 @@ export function LocationBar({ pane }: { pane: PaneState }) {
           store.navigateHistory(1)
         }}
       >
-        <IconForward />
+        <ChevronRightIcon />
       </button>
 
       <button
@@ -396,7 +332,7 @@ export function LocationBar({ pane }: { pane: PaneState }) {
         aria-label={pane.kind === 'files' ? '切换到网站' : '切换到文件夹'}
         onClick={() => store.togglePaneMode()}
       >
-        {pane.kind === 'files' ? <IconGlobe /> : <IconFolder />}
+        {pane.kind === 'files' ? <WebIcon /> : <FolderIcon />}
       </button>
 
       {/* One field, always visible: no click-to-edit step. */}
@@ -421,7 +357,7 @@ export function LocationBar({ pane }: { pane: PaneState }) {
           style={{ display: 'inline-flex', flexShrink: 0, color: 'var(--wg-text-faint)' }}
           aria-hidden="true"
         >
-          {pane.kind === 'web' ? <IconGlobe /> : <IconFolder />}
+          {pane.kind === 'web' ? <WebIcon /> : <FolderIcon />}
         </span>
 
         <input
@@ -490,7 +426,7 @@ export function LocationBar({ pane }: { pane: PaneState }) {
               cursor: 'pointer',
             }}
           >
-            <IconSearch />
+            <SearchIcon size={14} />
             搜索
           </button>
         )}
@@ -517,7 +453,7 @@ export function LocationBar({ pane }: { pane: PaneState }) {
               data-testid="location-search-cancel"
               onClick={() => cancelSearch(pane.id, 'cancelled')}
             >
-              <IconClose />
+              <XIcon size={13} />
             </button>
           ) : (
             <button
@@ -528,7 +464,7 @@ export function LocationBar({ pane }: { pane: PaneState }) {
               data-testid="location-search-exit"
               onClick={() => store.setPaneSearch(pane.id, null)}
             >
-              <IconClose />
+              <XIcon size={13} />
             </button>
           )}
         </div>
@@ -540,11 +476,11 @@ export function LocationBar({ pane }: { pane: PaneState }) {
         <div className="viewseg" role="group" aria-label="视图切换">
           {(
             [
-              ['detail', '详细信息', IconDetail],
-              ['icons', '图标', IconGrid],
-              ['list', '列表', IconList],
-              ['content', '内容', IconContent],
-              ['wall', '照片墙', IconWall],
+              ['detail', '详细信息', ViewDetailIcon],
+              ['icons', '图标', ViewGridIcon],
+              ['list', '列表', ViewListIcon],
+              ['content', '内容', ViewContentIcon],
+              ['wall', '照片墙', ViewWallIcon],
             ] as const
           ).map(([mode, label, Icon]) => {
             const current = (pane.files?.viewMode ?? 'detail') === mode
@@ -577,71 +513,11 @@ export function LocationBar({ pane }: { pane: PaneState }) {
               data-info-column="toggle"
               onClick={() => store.toggleInfoColumn(pane.id)}
             >
-              <IconInfo />
+              <ViewInfoIcon />
             </button>
           )}
         </div>
       )}
     </div>
-  )
-}
-
-/* View-mode glyphs. Same stroke language as the rest of the pane chrome. */
-function IconDetail() {
-  return (
-    <Icon>
-      <path d="M2 4h12M2 8h12M2 12h12" />
-    </Icon>
-  )
-}
-
-/** 信息列：一条带刻度的尺子 —— 读的是尺寸/参数这类"度量"。 */
-function IconInfo() {
-  return (
-    <Icon>
-      <path d="M2 11.5h12M4 11.5v-3M6.5 11.5v-5M9 11.5v-2M11.5 11.5v-6" />
-    </Icon>
-  )
-}
-
-function IconGrid() {
-  return (
-    <Icon>
-      <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
-      <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
-      <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
-      <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
-    </Icon>
-  )
-}
-
-function IconList() {
-  return (
-    <Icon>
-      <path d="M5 4h9M5 8h9M5 12h9" />
-      <circle cx="2.5" cy="4" r=".9" fill="currentColor" />
-      <circle cx="2.5" cy="8" r=".9" fill="currentColor" />
-      <circle cx="2.5" cy="12" r=".9" fill="currentColor" />
-    </Icon>
-  )
-}
-
-function IconContent() {
-  return (
-    <Icon>
-      <rect x="2.5" y="2.5" width="11" height="11" rx="1.5" />
-      <path d="M5 6h6M5 9h6M5 12h3" />
-    </Icon>
-  )
-}
-
-function IconWall() {
-  return (
-    <Icon>
-      <rect x="2" y="3" width="5" height="5" rx="1" />
-      <rect x="9" y="3" width="5" height="5" rx="1" />
-      <rect x="2" y="9.5" width="5" height="3.5" rx="1" />
-      <rect x="9" y="9.5" width="5" height="3.5" rx="1" />
-    </Icon>
   )
 }

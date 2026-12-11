@@ -99,7 +99,7 @@
   border-radius: var(--wg-radius-sm);
   background: var(--wg-bg-sunken);
   color: var(--wg-text-faint);
-  font-size: 11.5px;
+  font-size: 12px;
   text-align: left;
 }
 
@@ -208,13 +208,13 @@
   border: 1px solid var(--wg-border);
   border-radius: 6px;
   color: var(--wg-text-faint);
-  font-size: 9px;
+  font-size: 11px;
   line-height: 13px;
 }
 
 .shell-sgroup__count {
   flex-shrink: 0;
-  font-size: 10.5px;
+  font-size: 11px;
   opacity: 0.75;
   font-variant-numeric: tabular-nums;
 }
@@ -225,7 +225,7 @@
   width: 16px;
   height: 16px;
   flex-shrink: 0;
-  border-radius: 3px;
+  border-radius: var(--wg-radius-sm);
   color: var(--wg-text-faint);
   font-size: 13px;
   line-height: 1;
@@ -251,7 +251,7 @@
   height: var(--wg-row-h);
   padding: 0 10px 0 12px;
   color: var(--wg-text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: left;
 }
 
@@ -349,7 +349,7 @@
   border: 1px dashed var(--wg-border-strong);
   border-radius: var(--wg-radius-md);
   color: var(--wg-text-faint);
-  font-size: 11.5px;
+  font-size: 12px;
   text-align: left;
 }
 
@@ -397,7 +397,7 @@
   background: var(--wg-bg-sunken);
   border-top: 1px solid var(--wg-border);
   color: var(--wg-text-faint);
-  font-size: 11.5px;
+  font-size: var(--wg-text-xs);
   white-space: nowrap;
 }
 
@@ -411,7 +411,8 @@
   height: 20px;
   padding: 0 8px 0 3px;
   border: 1px solid var(--wg-border);
-  border-radius: 10px;
+  /* 胶囊：高 20px，半高即完全圆角。 */
+  border-radius: 999px;
   background: var(--wg-bg-raised);
   color: var(--wg-text-muted);
   font-size: 11px;
@@ -436,7 +437,7 @@
   border-radius: 50%;
   background: var(--wg-ai-gradient);
   color: var(--wg-accent-text);
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 1;
 }
@@ -469,7 +470,7 @@
   gap: 0;
   flex-shrink: 0;
   color: var(--wg-text-faint);
-  font-size: 11.5px;
+  font-size: var(--wg-text-xs);
 }
 
 button.shell-statusbar__status:hover {
@@ -504,7 +505,7 @@ button.shell-statusbar__status:hover {
   display: flex;
   gap: 1px;
   padding: 2px;
-  border-radius: var(--wg-radius, 6px);
+  border-radius: var(--wg-radius-md);
   background: var(--wg-bg-sunken, #0a0c0f);
   flex-shrink: 0;
 }

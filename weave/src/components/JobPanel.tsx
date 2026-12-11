@@ -160,10 +160,10 @@ function JobRow({
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-        <span style={{ color: meta.tone, fontSize: 10.5, flex: '0 0 auto', width: 48 }} data-testid="job-status">
+        <span style={{ color: meta.tone, fontSize: 11, flex: '0 0 auto', width: 48 }} data-testid="job-status">
           {cancelling ? '取消中…' : meta.label}
         </span>
-        <span style={{ color: 'var(--wg-text-faint)', fontSize: 10.5, flex: '0 0 auto' }}>{kindLabel(job.kind)}</span>
+        <span style={{ color: 'var(--wg-text-faint)', fontSize: 11, flex: '0 0 auto' }}>{kindLabel(job.kind)}</span>
         <span
           style={{
             flex: 1,
@@ -177,7 +177,7 @@ function JobRow({
         >
           {job.title}
         </span>
-        <span style={{ color: 'var(--wg-text-faint)', fontFamily: 'var(--wg-font-mono)', fontSize: 10.5, flex: '0 0 auto' }}>
+        <span style={{ color: 'var(--wg-text-faint)', fontFamily: 'var(--wg-font-mono)', fontSize: 11, flex: '0 0 auto' }}>
           {formatAt(job.finishedAt ?? job.updatedAt)}
         </span>
         {running && (
@@ -212,7 +212,7 @@ function JobRow({
         >
           {detail || (running ? '进行中…' : '（没有说明）')}
         </span>
-        <span style={{ color: 'var(--wg-text-faint)', fontSize: 10.5, flex: '0 0 auto' }} data-testid="job-progress-text">
+        <span style={{ color: 'var(--wg-text-faint)', fontSize: 11, flex: '0 0 auto' }} data-testid="job-progress-text">
           {progressText(job)}
         </span>
       </div>
@@ -321,7 +321,7 @@ export default function JobPanel({ defaultOpen = false, onClose }: JobPanelProps
           background: 'var(--wg-bg-raised)',
           color: 'var(--wg-text)',
           boxShadow: 'var(--wg-shadow)',
-          fontSize: 11.5,
+          fontSize: 12,
           cursor: 'pointer',
         }}
       >
@@ -419,12 +419,12 @@ export default function JobPanel({ defaultOpen = false, onClose }: JobPanelProps
         )}
 
         {hint && (
-          <div data-testid="job-hint" style={{ color: 'var(--wg-text-muted)', fontSize: 10.5 }}>
+          <div data-testid="job-hint" style={{ color: 'var(--wg-text-muted)', fontSize: 11 }}>
             {hint}
           </div>
         )}
 
-        <div style={{ color: 'var(--wg-text-faint)', fontSize: 10.5, lineHeight: 1.7, borderTop: '1px solid var(--wg-border)', paddingTop: 8 }}>
+        <div style={{ color: 'var(--wg-text-faint)', fontSize: 11, lineHeight: 1.7, borderTop: '1px solid var(--wg-border)', paddingTop: 8 }}>
           取消是请求，不是强杀：执行方会在安全点停下，之后这条才变成「已取消」。
           <br />
           任务日志落盘在应用数据目录下的 <code style={{ fontFamily: 'var(--wg-font-mono)' }}>jobs/jobs.jsonl</code>；重启后上次没跑完的任务会如实标成「已中断」，不会假装还在跑。

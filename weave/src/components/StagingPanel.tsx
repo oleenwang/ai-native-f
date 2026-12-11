@@ -105,7 +105,7 @@ export default function StagingPanel() {
         borderRadius: 'var(--wg-radius-lg)',
         boxShadow: 'var(--wg-shadow)',
         color: 'var(--wg-text)',
-        fontSize: 12.5,
+        fontSize: 13,
         overflow: 'hidden',
       }}
     >
@@ -122,7 +122,7 @@ export default function StagingPanel() {
         <span style={{ display: 'inline-flex', flexShrink: 0, color: 'var(--wg-text-muted)' }}>
           <ClipIcon />
         </span>
-        <span style={{ flex: 1, minWidth: 0, color: 'var(--wg-text-muted)', fontSize: 11.5 }}>
+        <span style={{ flex: 1, minWidth: 0, color: 'var(--wg-text-muted)', fontSize: 12 }}>
           暂存区 · <span data-testid="staging-total">{items.length}</span> 项
           {items.length > 0 && (
             <span style={{ color: 'var(--wg-text-faint)' }}>
@@ -157,7 +157,7 @@ export default function StagingPanel() {
         {items.length === 0 && (
           <div
             data-testid="staging-empty"
-            style={{ padding: '14px 12px', color: 'var(--wg-text-faint)', fontSize: 11.5 }}
+            style={{ padding: '14px 12px', color: 'var(--wg-text-faint)', fontSize: 12 }}
           >
             暂存区是空的 — 把文件拖到侧栏底部，或在右键菜单里选「加入暂存区」。
           </div>
@@ -181,7 +181,7 @@ export default function StagingPanel() {
                 flexShrink: 0,
                 padding: '0 5px',
                 borderRadius: 3,
-                fontSize: 10,
+                fontSize: 11,
                 lineHeight: '15px',
                 background: item.op === 'move' ? 'var(--wg-accent-soft)' : 'var(--wg-bg-sunken)',
                 color: item.op === 'move' ? 'var(--wg-accent)' : 'var(--wg-text-muted)',
@@ -244,7 +244,7 @@ export default function StagingPanel() {
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
             color: 'var(--wg-text-faint)',
-            fontSize: 10.5,
+            fontSize: 11,
           }}
           title={target}
         >
@@ -265,7 +265,7 @@ export default function StagingPanel() {
             background: 'none',
             color: 'var(--wg-text-muted)',
             font: 'inherit',
-            fontSize: 11.5,
+            fontSize: 12,
             cursor: items.length ? 'pointer' : 'default',
             opacity: items.length ? 1 : 0.5,
           }}
@@ -291,7 +291,7 @@ export default function StagingPanel() {
             background: 'var(--wg-accent-soft)',
             color: 'var(--wg-text)',
             font: 'inherit',
-            fontSize: 11.5,
+            fontSize: 12,
             cursor: items.length && target ? 'pointer' : 'default',
             opacity: items.length && target ? 1 : 0.5,
           }}

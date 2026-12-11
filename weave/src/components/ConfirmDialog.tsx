@@ -1,6 +1,7 @@
 import { useStoreSnapshot, store, type ConfirmDecision } from '../state/store'
 import { groupSpec } from '../core/permissions'
 import type { PermissionGroup } from '../core/types'
+import { XIcon } from './icons'
 import {
   PREVIEW_LIMIT,
   describeChange,
@@ -42,7 +43,7 @@ export default function ConfirmDialog() {
         <div className="confirm__head">
           <span className="confirm__title">{pending.title}</span>
           <button className="iconbtn" onClick={() => store.resolveConfirm({ allow: false })} aria-label="取消">
-            ✕
+            <XIcon size={13} />
           </button>
         </div>
 
@@ -69,7 +70,7 @@ export default function ConfirmDialog() {
                           className="confirm__change"
                           style={{
                             fontFamily: 'var(--wg-font-mono)',
-                            fontSize: 11.5,
+                            fontSize: 12,
                             lineHeight: 1.7,
                             color: 'var(--wg-text)',
                             wordBreak: 'break-all',

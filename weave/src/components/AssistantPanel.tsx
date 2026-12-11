@@ -6,6 +6,7 @@ import { isElectron } from '../core/fs-bridge'
 import { getSlotSnapshot, listSlotContributions, subscribeSlots, type SlotContribution } from '../core/slots'
 import SlotHost from './SlotHost'
 import { currentFolder, type WeaveSlotProps } from '../core/slot-providers'
+import { ChevronDownIcon, PanelIcon } from './icons'
 
 /**
  * The tab a slot contribution adds to the assistant.
@@ -86,8 +87,8 @@ export default function AssistantPanel({
       )}
 
       <header className="assistant__header">
-        <button className="iconbtn" title="折叠/展开" onClick={() => store.toggleAssistant()}>
-          ▾
+        <button className="iconbtn" title="折叠/展开" aria-label="折叠或展开助手" onClick={() => store.toggleAssistant()}>
+          <ChevronDownIcon />
         </button>
         <span className="assistant__title">{providerFor(mode).label}</span>
 
@@ -140,7 +141,7 @@ export default function AssistantPanel({
             store.setAssistantDock(order[(index + 1) % order.length])
           }}
         >
-          ⇱
+          <PanelIcon />
         </button>
       </header>
 

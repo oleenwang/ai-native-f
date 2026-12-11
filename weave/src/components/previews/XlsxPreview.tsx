@@ -68,7 +68,7 @@ export default function XlsxPreview({ path, compact }: { path: string; compact: 
       hint="工作簿可能已损坏，或是旧版 .xls 换了扩展名；系统 Excel 通常仍能打开。"
     >
       {sheets.length === 0 ? (
-        <div data-testid="xlsx-empty" style={{ fontSize: 11.5, color: 'var(--wg-text-faint)' }}>
+        <div data-testid="xlsx-empty" style={{ fontSize: 12, color: 'var(--wg-text-faint)' }}>
           工作簿里没有工作表。
         </div>
       ) : (
@@ -100,7 +100,7 @@ export default function XlsxPreview({ path, compact }: { path: string; compact: 
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontFamily: 'var(--wg-font-sans)',
                     color: isActive ? 'var(--wg-accent-text)' : 'var(--wg-text-muted)',
                     background: isActive ? 'var(--wg-accent)' : 'var(--wg-bg-sunken)',
@@ -189,7 +189,7 @@ export default function XlsxPreview({ path, compact }: { path: string; compact: 
           </div>
 
           {active?.truncated && (
-            <div data-testid="xlsx-truncated" style={{ fontSize: 10.5, color: 'var(--wg-text-faint)' }}>
+            <div data-testid="xlsx-truncated" style={{ fontSize: 11, color: 'var(--wg-text-faint)' }}>
               {hiddenRows > 0
                 ? `只显示前 ${formatCount(visibleRows.length)} 行，还有 ${formatCount(hiddenRows)} 行未显示`
                 : active.columnsTruncated

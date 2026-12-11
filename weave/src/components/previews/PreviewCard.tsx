@@ -268,7 +268,7 @@ export function PreviewCard({
       </div>
 
       {state === 'loading' && (
-        <div style={{ fontSize: 11.5, color: 'var(--wg-text-faint)' }}>正在读取元信息…</div>
+        <div style={{ fontSize: 12, color: 'var(--wg-text-faint)' }}>正在读取元信息…</div>
       )}
 
       {state === 'degraded' && (
@@ -282,7 +282,7 @@ export function PreviewCard({
             borderRadius: 'var(--wg-radius-sm)',
             background: 'var(--wg-bg-sunken)',
             border: '1px solid var(--wg-border)',
-            fontSize: 11.5,
+            fontSize: 12,
             lineHeight: 1.6,
             color: 'var(--wg-text-muted)',
           }}
@@ -298,7 +298,7 @@ export function PreviewCard({
         <OpenButton path={path} testId={`${testId}-open`} />
       </div>
 
-      <div style={{ fontSize: 10.5, lineHeight: 1.6, color: 'var(--wg-text-faint)' }}>
+      <div style={{ fontSize: 11, lineHeight: 1.6, color: 'var(--wg-text-faint)' }}>
         {note ?? '本地文件不会在页面内加载，只交给系统默认应用打开。'}
       </div>
     </div>
@@ -343,7 +343,7 @@ function OpenButton({ path, testId }: { path: string; testId: string }) {
           alignItems: 'center',
           gap: 5,
           padding: '3px 9px',
-          fontSize: 11.5,
+          fontSize: 12,
           lineHeight: 1.5,
           color: 'var(--wg-accent-text)',
           background: status.busy ? 'var(--wg-bg-active)' : 'var(--wg-accent)',
@@ -360,7 +360,7 @@ function OpenButton({ path, testId }: { path: string; testId: string }) {
         <span
           data-testid={`${testId}-status`}
           style={{
-            fontSize: 10.5,
+            fontSize: 11,
             color: status.ok ? 'var(--wg-text-faint)' : 'var(--wg-danger)',
           }}
         >
@@ -396,7 +396,7 @@ export function MetaRow({
         data-testid={testId}
         style={{
           minWidth: 0,
-          fontSize: 11.5,
+          fontSize: 12,
           color: 'var(--wg-text)',
           fontFamily: mono ? 'var(--wg-font-mono)' : 'var(--wg-font-sans)',
           overflow: 'hidden',

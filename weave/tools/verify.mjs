@@ -117,7 +117,12 @@ const webAddress = await page.locator('.location__input').first().inputValue()
 check('F5 address bar shows the web location', webAddress.includes('example.com'), webAddress)
 
 // F6 — split a pane and drag the splitter.
-await page.locator('.pane__actions .iconbtn', { hasText: '⫽' }).first().click()
+/* 按 aria-label 找按钮，不按文字。
+ *
+ * 原来按 `hasText: '⫽'` 找 —— 而 ⫽ 是个文字字形，已经被换成真正的 SVG 图标。
+ * 这不是"测试要跟着改"，是**测试本来就选错了锚点**：文字字形会随字体、
+ * 随图标方案变，aria-label 才是控件稳定的身份。 */
+await page.locator('.pane__actions .iconbtn[aria-label="分栏"]').first().click()
 await page.waitForTimeout(400)
 const twoPanes = await page.locator('.pane').count()
 check('F6 pane splits', twoPanes === 2, `${twoPanes} panes`)

@@ -6,6 +6,7 @@ import {
   type CompareStatus,
 } from '../core/fs-bridge'
 import TextDiff from './TextDiff'
+import { XIcon } from './icons'
 
 /**
  * 目录对比面板。
@@ -273,7 +274,7 @@ export default function ComparePanel() {
                   display: 'flex',
                   alignItems: 'center',
                   gap: 6,
-                  fontSize: 11.5,
+                  fontSize: 12,
                   color: 'var(--wg-text-muted)',
                   marginTop: 3,
                 }}
@@ -295,7 +296,7 @@ export default function ComparePanel() {
               onClick={closeCompare}
               style={{ flexShrink: 0 }}
             >
-              ✕
+              <XIcon size={13} />
             </button>
           </div>
 
@@ -321,7 +322,7 @@ export default function ComparePanel() {
                   color: 'var(--wg-text-muted)',
                 }}
               >
-                <span style={{ fontSize: 14, fontWeight: 600, color: item.color, fontVariantNumeric: 'tabular-nums' }}>
+                <span style={{ fontSize: 15, fontWeight: 600, color: item.color, fontVariantNumeric: 'tabular-nums' }}>
                   {item.value}
                 </span>
                 {item.label}
@@ -370,13 +371,13 @@ export default function ComparePanel() {
 
             <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
               {loading && (
-                <div style={{ padding: '18px 12px', color: 'var(--wg-text-muted)', fontSize: 12.5 }}>正在对比…</div>
+                <div style={{ padding: '18px 12px', color: 'var(--wg-text-muted)', fontSize: 13 }}>正在对比…</div>
               )}
               {!loading && error && (
-                <div style={{ padding: '18px 12px', color: 'var(--wg-danger)', fontSize: 12.5 }}>{error}</div>
+                <div style={{ padding: '18px 12px', color: 'var(--wg-danger)', fontSize: 13 }}>{error}</div>
               )}
               {!loading && !error && visible.length === 0 && (
-                <div style={{ padding: '18px 12px', color: 'var(--wg-text-muted)', fontSize: 12.5 }}>
+                <div style={{ padding: '18px 12px', color: 'var(--wg-text-muted)', fontSize: 13 }}>
                   {onlyDiff ? '两侧目录没有差异。' : '两侧目录都是空的。'}
                 </div>
               )}
@@ -446,7 +447,7 @@ export default function ComparePanel() {
                 })}
 
               {!loading && !error && hiddenRows > 0 && (
-                <div style={{ padding: '10px 12px', color: 'var(--wg-text-faint)', fontSize: 11.5 }}>
+                <div style={{ padding: '10px 12px', color: 'var(--wg-text-faint)', fontSize: 12 }}>
                   还有 {hiddenRows} 条未显示（面板最多渲染 {MAX_ROWS} 行；用"仅看差异"缩小范围）。
                 </div>
               )}
@@ -462,7 +463,7 @@ export default function ComparePanel() {
               padding: '8px 12px',
               borderTop: '1px solid var(--wg-border)',
               background: 'var(--wg-bg-sunken)',
-              fontSize: 11.5,
+              fontSize: 12,
               color: 'var(--wg-text-muted)',
               flexShrink: 0,
               minHeight: 38,

@@ -1,6 +1,7 @@
 import { store, useStoreSnapshot } from '../state/store'
 import { useGitStatus } from '../core/fs-bridge'
 import ToolbarStrip from './ToolbarStrip'
+import { CommandIcon, GitBranchIcon, MoonIcon, PlusIcon, SunIcon, XIcon } from './icons'
 
 /**
  * Title bar with workspace tabs.
@@ -54,14 +55,14 @@ export default function TitleBar({
                     store.closeTab(tab.id)
                   }}
                 >
-                  ✕
+                  <XIcon size={12} />
                 </button>
               )}
             </div>
           )
         })}
-        <button className="iconbtn" title="新建标签页 (Ctrl+T)" onClick={() => store.newTab()}>
-          +
+        <button className="iconbtn" title="新建标签页 (Ctrl+T)" aria-label="新建标签页" onClick={() => store.newTab()}>
+          <PlusIcon />
         </button>
       </div>
 
@@ -88,9 +89,7 @@ export default function TitleBar({
           {gitState === 'loading' && null}
           {gitState === 'repo' && (
             <>
-              <span aria-hidden="true" style={{ color: 'var(--wg-text-faint)' }}>
-                ⑂
-              </span>
+              <GitBranchIcon size={13} />
               <span className="titlebar__git-branch" data-testid="titlebar-branch">
                 {git?.branch ?? 'HEAD'}
               </span>
@@ -125,16 +124,18 @@ export default function TitleBar({
       <button
         className="iconbtn"
         title="命令面板 (Ctrl+Shift+K)"
+        aria-label="命令面板"
         onClick={() => store.setCommandPalette(true)}
       >
-        ⌘
+        <CommandIcon />
       </button>
       <button
         className="iconbtn"
         title={theme === 'dark' ? '切换到浅色' : '切换到深色'}
+        aria-label={theme === 'dark' ? '切换到浅色' : '切换到深色'}
         onClick={onToggleTheme}
       >
-        {theme === 'dark' ? '☀' : '☾'}
+        {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
       </button>
     </header>
   )

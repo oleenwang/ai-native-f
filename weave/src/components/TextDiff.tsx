@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { diffTextFiles, type DiffHunk, type TextDiffResult } from '../core/fs-bridge'
+import { XIcon } from './icons'
 
 /**
  * 文本差异视图。
@@ -264,7 +265,7 @@ export default function TextDiff({ left, right, leftLabel, rightLabel, onClose }
               style={{
                 display: 'flex',
                 gap: 8,
-                fontSize: 11.5,
+                fontSize: 12,
                 color: 'var(--wg-text-muted)',
                 marginTop: 2,
                 overflow: 'hidden',
@@ -326,11 +327,11 @@ export default function TextDiff({ left, right, leftLabel, rightLabel, onClose }
           </div>
 
           <button type="button" className="iconbtn" aria-label="关闭文本差异" title="关闭 (Esc)" onClick={onClose}>
-            ✕
+            <XIcon size={13} />
           </button>
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, overflow: 'auto', fontFamily: 'var(--wg-font-mono)', fontSize: 12.5 }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: 'auto', fontFamily: 'var(--wg-font-mono)', fontSize: 13 }}>
           {loading && (
             <div style={{ padding: '18px 14px', color: 'var(--wg-text-muted)', fontFamily: 'var(--wg-font-sans)' }}>
               正在计算差异…
@@ -441,7 +442,7 @@ export default function TextDiff({ left, right, leftLabel, rightLabel, onClose }
           style={{
             padding: '6px 12px',
             borderTop: '1px solid var(--wg-border)',
-            fontSize: 11.5,
+            fontSize: 12,
             color: 'var(--wg-text-faint)',
             flexShrink: 0,
           }}

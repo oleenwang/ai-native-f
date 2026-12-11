@@ -277,7 +277,7 @@ export default function ActivityPanel() {
                   opacity: entry.undone ? 0.62 : 1,
                 }}
               >
-                <span style={{ color: 'var(--wg-text-faint)', fontFamily: 'var(--wg-font-mono)', fontSize: 10.5, width: 62, flex: '0 0 auto' }}>
+                <span style={{ color: 'var(--wg-text-faint)', fontFamily: 'var(--wg-font-mono)', fontSize: 11, width: 62, flex: '0 0 auto' }}>
                   {formatAt(entry.at)}
                 </span>
                 <span style={{ color: meta.tone, fontSize: 11, width: 64, flex: '0 0 auto' }}>{meta.label}</span>
@@ -289,7 +289,7 @@ export default function ActivityPanel() {
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
                     fontFamily: 'var(--wg-font-mono)',
-                    fontSize: 11.5,
+                    fontSize: 12,
                   }}
                 >
                   {summary || '（无路径）'}
@@ -303,7 +303,7 @@ export default function ActivityPanel() {
                   <span
                     data-testid="activity-irreversible"
                     title={deleteHint(entry)}
-                    style={{ color: 'var(--wg-danger)', fontSize: 10.5, flex: '0 0 auto', maxWidth: 190, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    style={{ color: 'var(--wg-danger)', fontSize: 11, flex: '0 0 auto', maxWidth: 190, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                   >
                     不可撤销 · 去回收站
                   </span>
@@ -362,11 +362,11 @@ export default function ActivityPanel() {
                   background: 'var(--wg-bg)',
                 }}
               >
-                <span style={{ color: 'var(--wg-text-faint)', fontFamily: 'var(--wg-font-mono)', fontSize: 10.5, width: 62, flex: '0 0 auto' }}>
+                <span style={{ color: 'var(--wg-text-faint)', fontFamily: 'var(--wg-font-mono)', fontSize: 11, width: 62, flex: '0 0 auto' }}>
                   {formatAt(item.at)}
                 </span>
-                <span style={{ color: outcome.tone, fontSize: 10.5, width: 44, flex: '0 0 auto' }}>{outcome.label}</span>
-                <span style={{ fontFamily: 'var(--wg-font-mono)', fontSize: 11.5, flex: '0 0 auto', maxWidth: 170, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ color: outcome.tone, fontSize: 11, width: 44, flex: '0 0 auto' }}>{outcome.label}</span>
+                <span style={{ fontFamily: 'var(--wg-font-mono)', fontSize: 12, flex: '0 0 auto', maxWidth: 170, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {item.action}
                 </span>
                 <span
@@ -387,7 +387,7 @@ export default function ActivityPanel() {
           })}
         </section>
 
-        <div style={{ color: 'var(--wg-text-faint)', fontSize: 10.5, lineHeight: 1.7, borderTop: '1px solid var(--wg-border)', paddingTop: 8 }}>
+        <div style={{ color: 'var(--wg-text-faint)', fontSize: 11, lineHeight: 1.7, borderTop: '1px solid var(--wg-border)', paddingTop: 8 }}>
           撤销只还原「移动 / 重命名 / 新建文件夹」；删除不可逆，请到系统回收站还原。
           <br />
           撤销历史是全局的（跨目录），存在应用数据目录下的 <code style={{ fontFamily: 'var(--wg-font-mono)' }}>undo/undo.log</code>，

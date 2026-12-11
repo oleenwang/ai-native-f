@@ -9,6 +9,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { rowHeight } from '../core/metrics'
 import type {
   CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
@@ -48,7 +49,8 @@ export interface FileListProps {
 }
 
 /** 行高，必须与 app.css 里的 `--wg-row-h`（26px）一致。 */
-export const ROW_H = 26
+/* 行高从 CSS 令牌读 —— 和 --wg-row-h 永远一致（见 core/metrics.ts）。 */
+export const ROW_H = rowHeight()
 /** 目录条目超过这个数时只渲染可见窗口（与 Pane.tsx 保持一致）。 */
 export const VIRTUALIZE_ABOVE = 200
 /** 窗口上下各多渲染几行，避免快速滚动时露白。 */

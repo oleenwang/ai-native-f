@@ -198,7 +198,7 @@ export default function WallView(props: EntryViewProps) {
             justifyContent: 'space-between',
             gap: 6,
             padding: '6px 8px',
-            fontSize: 11.5,
+            fontSize: 12,
             color: 'var(--wg-text)',
           }}
         >

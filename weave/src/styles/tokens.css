@@ -6,12 +6,32 @@
  */
 
 :root {
-  --wg-font-sans: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
-  --wg-font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+  --wg-font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  --wg-font-display: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  --wg-font-mono: "Cascadia Mono", "Cascadia Code", "Consolas", ui-monospace, monospace;
 
+  /* 字号只有四档。
+   *
+   * 原来散落着 14 种（8 / 9 / 9.5 / 10 / 10.5 / 11 / 11.5 / 12 / 12.5 /
+   * 13 / 13.5 / 14 / 15），半像素在 100% 缩放下会被栅格化成相邻整数，
+   * 于是 11 和 11.5 看起来一样、12 和 12.5 也不一样 —— 视觉上不是层次，
+   * 是抖动。层级应该靠字重和颜色，不靠 0.5px。
+   *
+   *   xs 11px  说明、徽章、次要信息
+   *   sm 12px  默认正文
+   *   md 13px  文件名、强调
+   *   lg 15px  对话框标题
+   */
+  --wg-text-xs: 11px;
+  --wg-text-sm: 12px;
+  --wg-text-md: 13px;
+  --wg-text-lg: 15px;
+
+  /* 圆角两档：控件和浮层。
+   * 原来 3 / 4 / 6 / 10 并存，同一屏里四种圆角看着像没设计过。 */
   --wg-radius-sm: 4px;
   --wg-radius-md: 6px;
-  --wg-radius-lg: 10px;
+  --wg-radius-lg: 8px;
 
   /* Navigation sidebar: one width per state (see mockup-6-sidebar.html). */
   --wg-sidebar-w: 240px;
@@ -27,16 +47,19 @@
   /* The assistant's identity mark: a gradient dot, never a flat colour. */
   --wg-ai-gradient: linear-gradient(135deg, var(--wg-ai-from), var(--wg-ai-to));
 
-  --wg-row-h: 26px;
-  --wg-row-h-compact: 22px;
+  /* 行高：原 26px 太挤，文字几乎贴在一起。Win11 的文件列表是 28-32。 */
+  --wg-row-h: 28px;
+  --wg-row-h-compact: 24px;
 }
 
 /* Dark (default) */
 :root,
 [data-theme="dark"] {
-  --wg-bg: #14161a;
-  --wg-bg-raised: #1b1e24;
-  --wg-bg-sunken: #0f1114;
+  /* 半透明：Windows 11 的 Mica 材质从窗口背景透上来。
+   * 不透明的话 Mica 完全看不见 —— 那这个选项就白加了。 */
+  --wg-bg: rgba(20, 22, 26, 0.82);
+  --wg-bg-raised: rgba(27, 30, 36, 0.86);
+  --wg-bg-sunken: rgba(15, 17, 20, 0.9);
   --wg-bg-hover: #23272f;
   --wg-bg-active: #2b313b;
   --wg-bg-selected: #24354d;

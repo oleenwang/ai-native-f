@@ -8,6 +8,7 @@ import { mcpConfigSnippet, providerFor } from '../core/assistant-providers'
 import SlotHost from './SlotHost'
 import { SEPARATOR } from '../state/toolbar'
 import { currentFolder, type WeaveSlotProps } from '../core/slot-providers'
+import { XIcon } from './icons'
 
 /**
  * Settings.
@@ -39,7 +40,7 @@ export default function SettingsDialog() {
         <header className="dialog__head">
           <span>设置</span>
           <button className="iconbtn" aria-label="关闭设置" onClick={() => store.setSettingsOpen(false)}>
-            ✕
+            <XIcon size={13} />
           </button>
         </header>
 

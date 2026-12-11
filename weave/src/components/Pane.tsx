@@ -10,6 +10,8 @@ import { matchesQuery } from '../core/pinyin'
 import { infoSummary } from '../core/info-column'
 import FilePreview from './FilePreview'
 import { GitDotFor, FileGlyph, glyphColor } from './views/IconView'
+import { SplitIcon, XIcon } from './icons'
+import { rowHeight } from '../core/metrics'
 import { fileVisual } from '../core/file-visual'
 import { LocationBar as LocationBarRow } from './LocationBar'
 import SlotHost from './SlotHost'
@@ -21,7 +23,8 @@ import type { Tag } from '../state/tags'
 export const DRAG_MIME = 'application/x-weave-path'
 
 /** Row height must match `--wg-row-h` in app.css. */
-const ROW_H = 26
+/* 行高从 CSS 令牌读，不在 JS 里另存 —— 见 core/metrics.ts。 */
+const ROW_H = rowHeight()
 /** Directories larger than this render only the visible window. */
 const VIRTUALIZE_ABOVE = 200
 /** Extra rows kept above and below the viewport to avoid blank flashes. */
@@ -55,11 +58,31 @@ function firstUrl(text: string): string | undefined {
   return inline?.[0]
 }
 
+/**
+ * 修改时间，按"离现在多远"给不同精度。
+ *
+ * 原来一律 `2026-12-12 01:05` —— 信息最全，但列表里每一行都重复着同样的
+ * 年份和月日，真正有用的"几点改的"被挤到最右边还要横向扫。
+ * Windows 资源管理器就是这么做的：今天只给时分，今年只给月日，
+ * 更早才给年份。扫一眼就能分出"刚改过"和"去年的事"。
+ */
 function formatTime(ms?: number): string {
   if (!ms) return ''
   const date = new Date(ms)
+  const now = new Date()
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`
+
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  if (sameDay) return time
+
+  if (date.getFullYear() === now.getFullYear()) {
+    return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${time}`
+  }
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 
@@ -444,19 +467,13 @@ export function FilePane({ pane }: { pane: PaneState }) {
   }
 
   return (
-    <div
-      className={`pane__body${dropping ? ' pane__body--dropping' : ''}`}
-      ref={scrollRef}
-      onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
-      onDragOver={(event) => {
-        if (!hasDragPayload(event.dataTransfer)) return
-        event.preventDefault()
-        event.dataTransfer.dropEffect = 'copy'
-        setDropping(true)
-      }}
-      onDragLeave={() => setDropping(false)}
-      onDrop={onDrop}
-    >
+    <>
+      {/* 过滤条和列标题都放在滚动容器**外面**。
+       *
+       * 放里面试过一次，结果是每来回切一次目录、滚动位置就多出 22px（= 表头高度）——
+       * 因为滚动容器的内容高度被表头撑大了，而"恢复上次偏移"是按 scrollTop 存的绝对值。
+       * 表头本来也不该跟着内容滚，所以挪出来是既对又好：布局不受影响，
+       * 滚动计算也回到"只有行"这个干净的前提。 */}
       {filterText !== undefined && (
         <div className="pane__filter">
           <input
@@ -476,12 +493,37 @@ export function FilePane({ pane }: { pane: PaneState }) {
           <button
             className="iconbtn"
             title="关闭过滤"
+            aria-label="关闭过滤"
             onClick={() => store.clearPaneFilter(pane.id)}
           >
-            ×
+            <XIcon size={13} />
           </button>
         </div>
       )}
+
+      {/* 列标题。Windows 资源管理器的"名称 / 修改日期 / 大小"是它的骨架，
+          没有这一行，列表看起来就像一堆没对齐的文本。 */}
+      {entries.length > 0 && !loading && !loadError && (
+        <div className="filelist__header" aria-hidden="true">
+          <span className="filelist__header-name">名称</span>
+          <span className="filelist__header-time">修改日期</span>
+          <span className="filelist__header-size">大小</span>
+        </div>
+      )}
+
+    <div
+      className={`pane__body${dropping ? ' pane__body--dropping' : ''}`}
+      ref={scrollRef}
+      onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+      onDragOver={(event) => {
+        if (!hasDragPayload(event.dataTransfer)) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+        setDropping(true)
+      }}
+      onDragLeave={() => setDropping(false)}
+      onDrop={onDrop}
+    >
       <div
         className="filelist"
         ref={listRef}
@@ -646,10 +688,10 @@ export function FilePane({ pane }: { pane: PaneState }) {
                   />
                 ))}
               {entry.url && <span className="badge">网页</span>}
+              <span className="filerow__time">{formatTime(entry.modified)}</span>
               <span className="filerow__size">
                 {entry.type === 'directory' ? '' : formatSize(entry.size)}
               </span>
-              <span className="filerow__time">{formatTime(entry.modified)}</span>
               {showInfo && (
                 <span className="filerow__info" title={infoSummaries[entry.path] ?? ''}>
                   {infoSummaries[entry.path] ?? ''}
@@ -693,6 +735,7 @@ export function FilePane({ pane }: { pane: PaneState }) {
         </div>
       )}
     </div>
+    </>
   )
 }
 
@@ -892,7 +935,7 @@ export function LocationBar({ pane }: { pane: PaneState }) {
             store.splitPane()
           }}
         >
-          ⫽
+          <SplitIcon />
         </button>
         <button
           className="iconbtn"
@@ -901,7 +944,7 @@ export function LocationBar({ pane }: { pane: PaneState }) {
           disabled={store.getSnapshot().panes.length <= 1}
           onClick={() => store.closePane(pane.id)}
         >
-          ✕
+          <XIcon />
         </button>
       </div>
     </div>

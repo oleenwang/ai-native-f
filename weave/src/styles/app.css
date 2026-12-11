@@ -13,10 +13,11 @@ body,
 
 body {
   font-family: var(--wg-font-sans);
-  font-size: 13px;
+  font-size: var(--wg-text-sm);
   color: var(--wg-text);
   background: var(--wg-bg);
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
 }
 
 button {
@@ -35,6 +36,24 @@ input {
 :focus-visible {
   outline: 2px solid var(--wg-accent);
   outline-offset: 1px;
+}
+
+/* 过渡时长统一 90ms。
+ *
+ * 悬停/选中的背景色瞬间跳变会显得生硬 —— Windows 11 的控件都有一小段
+ * 过渡。但也不能慢：超过 150ms 会觉得"拖沓"，尤其列表行。
+ *
+ * 只过渡颜色和背景，不过渡布局属性（width/height 过渡会让拖拽变卡）。 */
+button,
+.filerow,
+.iconbtn,
+.shell-statusbar__status,
+.titlebar__tab {
+  transition:
+    background-color 90ms ease,
+    border-color 90ms ease,
+    color 90ms ease,
+    box-shadow 90ms ease;
 }
 
 /* ---------- App frame ---------- */
@@ -120,8 +139,8 @@ input {
   justify-content: center;
   width: 16px;
   height: 16px;
-  border-radius: 3px;
-  font-size: 10px;
+  border-radius: var(--wg-radius-sm);
+  font-size: 11px;
   color: var(--wg-text-faint);
   opacity: 0;
 }
@@ -151,7 +170,7 @@ input {
 .workspace-dot {
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--wg-radius-sm);
 }
 
 /* ---------- Git 状态（P2-3） ---------- *
@@ -201,7 +220,7 @@ input {
   padding: 2px 9px;
   border: 1px solid var(--wg-border);
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--wg-text-muted);
   user-select: none;
 }
@@ -294,7 +313,7 @@ input {
   padding: 5px 10px 5px 18px;
   text-align: left;
   color: var(--wg-text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .navtree__item:hover {
@@ -513,6 +532,41 @@ input {
   padding: 2px 0;
 }
 
+/* 列标题。sticky 让它跟着滚动条停住 —— 长目录里滚到第 300 行时
+ * 还得知道右边那列是"大小"还是"修改日期"。 */
+.filelist__header {
+  /* 不在滚动容器里，所以不需要 sticky —— 它天然不跟着内容滚。 */
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+  padding: 0 10px;
+  font-size: var(--wg-text-xs);
+  color: var(--wg-text-faint);
+  background: var(--wg-bg);
+  border-bottom: 1px solid var(--wg-border);
+  user-select: none;
+}
+
+.filelist__header-name {
+  flex: 1;
+  /* 和行的名称列对齐：10px padding + 22px 图标 + 8px gap。 */
+  padding-left: 30px;
+}
+
+.filelist__header-size {
+  width: 64px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.filelist__header-time {
+  width: 84px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
 /* 目录内过滤条（Ctrl+F）：拼音首字母也能筛 */
 .pane__filter {
   display: flex;
@@ -598,18 +652,21 @@ input {
 .filerow__ext {
   margin-left: 6px;
   vertical-align: middle;
-  font-size: 9.5px;
+  font-size: var(--wg-text-xs);
   letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--wg-text-faint);
   border: 1px solid var(--wg-border);
-  border-radius: 3px;
+  border-radius: var(--wg-radius-sm);
   padding: 0 3px;
   flex-shrink: 0;
 }
 
+/* 文件名比正文大一档 —— 列表里扫的是名字，其余是配角。
+ * 这一档差 + 颜色差就够建立层级了，不需要靠 0.5px 的字号抖动。 */
 .filerow__name {
   flex: 1;
+  font-size: var(--wg-text-md);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -617,17 +674,21 @@ input {
 
 .filerow__size {
   color: var(--wg-text-faint);
-  font-size: 11.5px;
+  font-size: var(--wg-text-xs);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+  /* 固定宽度 + 右对齐：表头才能和它对上。 */
+  width: 64px;
+  text-align: right;
 }
 
 .filerow__time {
   color: var(--wg-text-faint);
-  font-size: 11.5px;
-  width: 92px;
+  font-size: var(--wg-text-xs);
+  width: 84px;
   text-align: right;
   flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- Web pane ---------- */
@@ -683,7 +744,7 @@ input {
   display: inline-block;
   padding: 1px 6px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 11px;
   background: var(--wg-accent-soft);
   color: var(--wg-accent);
   border: 1px solid var(--wg-border-strong);
@@ -778,7 +839,7 @@ input {
 .assistant__tab {
   padding: 3px 9px;
   border-radius: var(--wg-radius-sm);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--wg-text-muted);
 }
 
@@ -815,7 +876,7 @@ input {
 .msg {
   border-radius: var(--wg-radius-md);
   padding: 8px 10px;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.55;
 }
 
@@ -849,13 +910,13 @@ input {
 
 .toolcard__name {
   font-family: var(--wg-font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--wg-text);
 }
 
 .toolcard__summary {
   color: var(--wg-text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -863,7 +924,7 @@ input {
 
 .toolcard__status {
   flex-shrink: 0;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .toolcard__status--ok {
@@ -954,7 +1015,7 @@ input {
   gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--wg-border);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -974,7 +1035,7 @@ input {
 
 .settings__tab {
   padding: 8px 12px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--wg-text-dim);
   background: transparent;
   border: none;
@@ -1012,7 +1073,7 @@ input {
 }
 
 .settings__label {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -1020,14 +1081,14 @@ input {
 }
 
 .settings__hint {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--wg-text-faint);
   margin-top: 2px;
   line-height: 1.5;
 }
 
 .settings__badge {
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--wg-bg-raised);
@@ -1051,7 +1112,7 @@ input {
 }
 
 .settings__ok {
-  font-size: 11.5px;
+  font-size: 12px;
   color: #57c98a;
 }
 
@@ -1135,7 +1196,7 @@ webview.assistant__embed {
   border-radius: var(--wg-radius-md);
   color: var(--wg-text);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .assistant__input:focus {
@@ -1188,7 +1249,7 @@ webview.assistant__embed {
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--wg-border);
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 .palette__input:focus {
@@ -1207,7 +1268,7 @@ webview.assistant__embed {
   width: 100%;
   padding: 7px 14px;
   text-align: left;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .palette__row--active {
@@ -1220,7 +1281,7 @@ webview.assistant__embed {
 
 .palette__group {
   color: var(--wg-text-faint);
-  font-size: 10.5px;
+  font-size: 11px;
   padding: 2px 6px;
   border: 1px solid var(--wg-border);
   border-radius: 999px;
@@ -1228,7 +1289,7 @@ webview.assistant__embed {
 
 .palette__id {
   font-family: var(--wg-font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--wg-text-faint);
 }
 
@@ -1242,7 +1303,7 @@ webview.assistant__embed {
   padding: 0 12px;
   background: var(--wg-bg-raised);
   border-top: 1px solid var(--wg-border);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--wg-text-muted);
   flex-shrink: 0;
 }
@@ -1263,7 +1324,7 @@ webview.assistant__embed {
   background: var(--wg-bg-active);
   border: 1px solid var(--wg-border-strong);
   box-shadow: var(--wg-shadow);
-  font-size: 12.5px;
+  font-size: 13px;
   z-index: 60;
 }
 
@@ -1280,7 +1341,7 @@ webview.assistant__embed {
   justify-content: center;
   height: 100%;
   color: var(--wg-text-faint);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 /* ---------- File preview ---------- */
@@ -1311,10 +1372,10 @@ webview.assistant__embed {
   font-size: 15px;
 }
 .preview__md h2 {
-  font-size: 13.5px;
+  font-size: 13px;
 }
 .preview__md h3 {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--wg-text-muted);
 }
 
@@ -1347,11 +1408,11 @@ webview.assistant__embed {
 
 .preview__md code {
   padding: 1px 5px;
-  border-radius: 3px;
+  border-radius: var(--wg-radius-sm);
   background: var(--wg-bg-sunken);
   border: 1px solid var(--wg-border);
   font-family: var(--wg-font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--wg-text);
 }
 
@@ -1374,8 +1435,8 @@ webview.assistant__embed {
   height: 12px;
   flex-shrink: 0;
   border: 1px solid var(--wg-border-strong);
-  border-radius: 3px;
-  font-size: 9px;
+  border-radius: var(--wg-radius-sm);
+  font-size: 11px;
   color: var(--wg-accent-text);
   background: transparent;
 }
@@ -1404,7 +1465,7 @@ webview.assistant__embed {
 .preview__table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11.5px;
+  font-size: 12px;
   margin: 8px 0;
 }
 
@@ -1500,7 +1561,7 @@ webview.assistant__embed {
 }
 
 .hint {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--wg-text-faint);
   line-height: 1.7;
 }
@@ -1523,7 +1584,7 @@ webview.assistant__embed {
   width: 100%;
   padding: 6px 14px;
   text-align: left;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--wg-text);
 }
 
@@ -1575,7 +1636,7 @@ webview.assistant__embed {
 }
 
 .confirm__reason {
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.6;
   color: var(--wg-text);
 }
@@ -1609,7 +1670,7 @@ webview.assistant__embed {
 /* Notice row shown when the pane is displaying prototype data. */
 .pane__notice {
   padding: 3px 10px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--wg-text-faint);
   border-bottom: 1px dashed var(--wg-border);
 }
@@ -1644,7 +1705,7 @@ webview.assistant__embed {
 }
 
 .settings__tag {
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 6px;
   border-radius: 999px;
   border: 1px solid var(--wg-border);
@@ -1669,7 +1730,7 @@ webview.assistant__embed {
 .settings__steps code {
   font-size: 11px;
   padding: 1px 4px;
-  border-radius: 3px;
+  border-radius: var(--wg-radius-sm);
   background: var(--wg-bg-sunken);
   color: var(--wg-text);
 }
@@ -1909,7 +1970,7 @@ webview.assistant__embed {
 .quicksearch__input {
   height: 42px;
   padding: 0 14px;
-  font-size: 14px;
+  font-size: 15px;
   color: var(--wg-text);
   background: transparent;
   border: none;
@@ -1925,7 +1986,7 @@ webview.assistant__embed {
 
 .quicksearch__group-label {
   padding: 6px 8px 4px;
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.06em;
   color: var(--wg-text-faint);
   text-transform: uppercase;
@@ -1972,7 +2033,7 @@ webview.assistant__embed {
   gap: 14px;
   padding: 7px 12px;
   border-top: 1px solid var(--wg-border);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--wg-text-faint);
 }
 /* ---------------------------------------------------------------------------
@@ -2091,7 +2152,7 @@ webview.assistant__embed {
 .toolbarstrip__btn {
   height: 24px;
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--wg-text-muted);
   background: transparent;
   border: none;

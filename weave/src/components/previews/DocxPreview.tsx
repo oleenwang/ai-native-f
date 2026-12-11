@@ -61,7 +61,7 @@ export default function DocxPreview({ path, compact }: { path: string; compact: 
       hint="文档可能已损坏，或是旧版 .doc 换了扩展名；系统 Word 通常仍能打开。"
     >
       {blocks.length === 0 ? (
-        <div data-testid="docx-empty" style={{ fontSize: 11.5, color: 'var(--wg-text-faint)' }}>
+        <div data-testid="docx-empty" style={{ fontSize: 12, color: 'var(--wg-text-faint)' }}>
           文档是空的（没有正文段落）。
         </div>
       ) : (
@@ -124,7 +124,7 @@ export default function DocxPreview({ path, compact }: { path: string; compact: 
       </div>
 
       {info?.ok && info?.truncated && (
-        <div data-testid="docx-truncated" style={{ fontSize: 10.5, color: 'var(--wg-text-faint)' }}>
+        <div data-testid="docx-truncated" style={{ fontSize: 11, color: 'var(--wg-text-faint)' }}>
           内容较长，只显示前 {formatCount(paragraphs.length)} 段（单段最多 2000 字）。
         </div>
       )}

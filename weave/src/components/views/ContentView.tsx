@@ -241,7 +241,7 @@ function ContentRow({
         <span
           style={{
             color: 'var(--wg-text)',
-            fontSize: 12.5,
+            fontSize: 13,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',

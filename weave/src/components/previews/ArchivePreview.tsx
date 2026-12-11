@@ -59,7 +59,7 @@ export default function ArchivePreview({ path, compact }: { path: string; compac
       hint="压缩包可能不完整，或是需要插件的格式；解压工具通常仍能打开。"
     >
       {entries.length === 0 ? (
-        <div style={{ fontSize: 11.5, color: 'var(--wg-text-faint)' }}>压缩包是空的。</div>
+        <div style={{ fontSize: 12, color: 'var(--wg-text-faint)' }}>压缩包是空的。</div>
       ) : (
         <>
           <div
@@ -159,7 +159,7 @@ export default function ArchivePreview({ path, compact }: { path: string; compac
           </div>
 
           {(hidden > 0 || listing?.truncated) && (
-            <div data-testid="archive-truncated" style={{ fontSize: 10.5, color: 'var(--wg-text-faint)' }}>
+            <div data-testid="archive-truncated" style={{ fontSize: 11, color: 'var(--wg-text-faint)' }}>
               只列出前 {formatCount(visible.length)} 项
               {hidden > 0 ? `，还有 ${formatCount(hidden)} 项未显示` : ''}
               {listing?.truncated && hidden === 0 ? '（目录过大，已截断）' : ''}

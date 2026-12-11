@@ -533,7 +533,7 @@ export default function Sidebar({
                 borderRadius: 999,
                 background: 'var(--wg-accent)',
                 color: 'var(--wg-accent-text)',
-                fontSize: 10,
+                fontSize: 11,
                 lineHeight: '14px',
                 textAlign: 'center',
                 fontVariantNumeric: 'tabular-nums',

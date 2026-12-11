@@ -105,7 +105,15 @@ export default function StatusBar({
             information about the folder, like the dots are about the app. */}
         <SlotHost name="statusbar.right" slotProps={slotProps} />
         {statuses.map((entry) => {
-          const dot = <span className={`shell-dot shell-dot--${entry.tone ?? 'ok'}`} aria-hidden="true" />
+          /* 只有"需要注意"的状态才给圆点。
+           *
+           * 原来每个状态都配一颗彩点（灰/绿/蓝…），一排四个颜色各异的点
+           * 在状态栏右端闪 —— 那是仪表盘的做法，不是状态栏。
+           * 正常状态什么都不说，异常才说话。 */
+          const dot =
+            entry.tone && entry.tone !== 'ok' ? (
+              <span className={`shell-dot shell-dot--${entry.tone}`} aria-hidden="true" />
+            ) : null
           if (!entry.onClick) {
             return (
               <span key={entry.id} className="shell-statusbar__status" title={entry.title ?? entry.label}>

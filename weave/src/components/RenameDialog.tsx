@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { store, useStoreSnapshot } from '../state/store'
 import { listDirectory, renameEntry } from '../core/fs-bridge'
+import { XIcon } from './icons'
 
 /**
  * 批量重命名。
@@ -209,12 +210,12 @@ export default function RenameDialog({ onClose }: Props) {
       >
         <div className="assistant__header" style={{ borderBottom: '1px solid var(--wg-border)' }}>
           <span className="assistant__title">批量重命名</span>
-          <span style={{ color: 'var(--wg-text-faint)', fontSize: 11.5 }}>
+          <span style={{ color: 'var(--wg-text-faint)', fontSize: 12 }}>
             {preview.summary.total} 项 · 编号按选中顺序 · 先看结果，再执行
           </span>
           <div style={{ flex: 1 }} />
           <button className="iconbtn" onClick={onClose}>
-            ✕
+            <XIcon size={13} />
           </button>
         </div>
 
@@ -363,7 +364,7 @@ export default function RenameDialog({ onClose }: Props) {
                         title="删除这一步"
                         onClick={() => setSteps((current) => current.filter((_, i) => i !== index))}
                       >
-                        ✕
+                        <XIcon size={13} />
                       </button>
                     </div>
                   ))}
@@ -472,7 +473,7 @@ export default function RenameDialog({ onClose }: Props) {
                     border: '1px solid var(--wg-warn)',
                     borderRadius: 'var(--wg-radius-sm)',
                     color: 'var(--wg-warn)',
-                    fontSize: 11.5,
+                    fontSize: 12,
                     lineHeight: 1.6,
                   }}
                 >
@@ -489,7 +490,7 @@ export default function RenameDialog({ onClose }: Props) {
                     gap: 10,
                     paddingBottom: 4,
                     fontFamily: 'var(--wg-font-mono)',
-                    fontSize: 10.5,
+                    fontSize: 11,
                     color: 'var(--wg-text-faint)',
                   }}
                 >
@@ -545,7 +546,7 @@ export default function RenameDialog({ onClose }: Props) {
                             style={{
                               maxWidth: 220,
                               color: 'var(--wg-danger)',
-                              fontSize: 10.5,
+                              fontSize: 11,
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',

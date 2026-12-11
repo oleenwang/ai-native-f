@@ -135,6 +135,15 @@ function createWindow() {
     show: showWindow,
     backgroundColor: '#14161a',
     title: 'Weave',
+    /* Windows 11 的 Mica 材质：让窗口背景透出桌面的微弱色调。
+     *
+     * 这是"看起来像原生应用"最直接的一步 —— 纯色窗口在任何主题下都是
+     * 一块平板的深色矩形，而 Mica 给了它层次。需要 Win11 22H2+，
+     * 旧系统上 Electron 会忽略这个选项（不会报错，只是没有效果）。
+     *
+     * 只有页面背景**不完全不透明**时才看得见 —— 见 tokens.css 里
+     * 那几个 rgba 值。 */
+    backgroundMaterial: 'mica',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

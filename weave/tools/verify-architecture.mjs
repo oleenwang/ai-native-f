@@ -212,7 +212,27 @@ const rel = (file) => path.relative(weaveRoot, file).replace(/\\/g, '/')
   check('没有先用后声明的变量', issues.length === 0, detail)
 }
 
-/* ---- 10. 类型检查 ------------------------------------------------------
+/* ---- 10. 尺寸只存一处 ----------------------------------------------------
+ *
+ * 行高曾经在 CSS（`--wg-row-h`）和 JS（`ROW_H = 26`）各存一份。把 CSS 改成
+ * 28 之后，虚拟滚动的窗口计算还按 26 算，于是"回到同一目录恢复滚动位置"
+ * 差了 21.6px —— 改一处不报错，结果慢慢偏移。
+ *
+ * 硬编码的像素尺寸必须来自 CSS 令牌（见 src/core/metrics.ts）。
+ */
+{
+  const offenders = []
+  for (const file of sourceFiles) {
+    const text = fs.readFileSync(file, 'utf8')
+    // 只抓"给尺寸常量赋数字字面量"，不抓普通的算术
+    for (const match of text.matchAll(/const\s+(ROW_H|ROW_HEIGHT|ROW_H_COMPACT)\s*=\s*(\d+)/g)) {
+      offenders.push(`${rel(file)} ${match[1]} = ${match[2]}`)
+    }
+  }
+  check('行高常量不硬编码（应从 CSS 令牌读）', offenders.length === 0, offenders.join('; '))
+}
+
+/* ---- 11. 类型检查 ------------------------------------------------------
  *
  * 之前项目里没有类型门禁 —— TypeScript 只用来给编辑器提示，编译时不做检查。
  * 代价是：未声明变量、联合类型没窄化这类错误**要等到运行时才炸**，

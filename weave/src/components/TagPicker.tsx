@@ -107,7 +107,7 @@ export default function TagPicker() {
         borderRadius: 'var(--wg-radius-md)',
         boxShadow: 'var(--wg-shadow)',
         color: 'var(--wg-text)',
-        fontSize: 12.5,
+        fontSize: 13,
       }}
     >
       <div
@@ -117,7 +117,7 @@ export default function TagPicker() {
           gap: 6,
           padding: '2px 12px 6px',
           color: 'var(--wg-text-muted)',
-          fontSize: 11.5,
+          fontSize: 12,
           borderBottom: '1px solid var(--wg-border)',
         }}
       >
@@ -136,7 +136,7 @@ export default function TagPicker() {
         >
           {menu.name}
         </span>
-        <span style={{ flexShrink: 0, color: 'var(--wg-text-faint)', fontSize: 10.5 }}>
+        <span style={{ flexShrink: 0, color: 'var(--wg-text-faint)', fontSize: 11 }}>
           {assigned.length} 个标签
         </span>
       </div>
@@ -167,7 +167,7 @@ export default function TagPicker() {
                 background: on ? 'var(--wg-accent-soft)' : 'none',
                 color: on ? 'var(--wg-text)' : 'var(--wg-text-muted)',
                 font: 'inherit',
-                fontSize: 12.5,
+                fontSize: 13,
                 textAlign: 'left',
                 cursor: 'pointer',
               }}
@@ -248,7 +248,7 @@ export default function TagPicker() {
             background: 'var(--wg-accent-soft)',
             color: 'var(--wg-text)',
             font: 'inherit',
-            fontSize: 11.5,
+            fontSize: 12,
             cursor: draft.trim() ? 'pointer' : 'default',
             opacity: draft.trim() ? 1 : 0.5,
           }}
@@ -257,7 +257,7 @@ export default function TagPicker() {
         </button>
       </div>
 
-      <div style={{ padding: '2px 12px 0', fontSize: 10.5, color: 'var(--wg-text-faint)' }}>
+      <div style={{ padding: '2px 12px 0', fontSize: 11, color: 'var(--wg-text-faint)' }}>
         点击标签切换 · Esc 关闭
       </div>
     </div>

@@ -348,8 +348,8 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
           {GLYPH_PATHS.directory}
         </svg>
       </span>
-      <div style={{ fontSize: 12.5 }}>{title}</div>
-      {hint && <div style={{ fontSize: 11.5 }}>{hint}</div>}
+      <div style={{ fontSize: 13 }}>{title}</div>
+      {hint && <div style={{ fontSize: 12 }}>{hint}</div>}
     </div>
   )
 }
@@ -668,7 +668,7 @@ export default function IconView(props: EntryViewProps) {
           padding: '14px 8px 10px',
           borderRadius: 'var(--wg-radius-md)',
           textAlign: 'center',
-          fontSize: 11.5,
+          fontSize: 12,
           lineHeight: 1.4,
           cursor: 'default',
           userSelect: 'none',
