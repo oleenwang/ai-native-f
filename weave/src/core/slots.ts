@@ -50,6 +50,8 @@ export interface SlotProps {
   fileName?: string
   path?: string
   ext?: string
+  /** 当前目录（宿主选择公开的）。贡献者拿不到整个 store，只能看到这个。 */
+  folder?: string
   /** The host is narrow (sidebar rail), so the contribution may drop its label. */
   compact?: boolean
   /**

@@ -28,6 +28,29 @@ import { listDirectory, MOCK_ROOT, MOCK_TREE } from '../mock/fs'
 import { loadPersisted, savePersisted } from './persist'
 import { defaultTagState, loadTagState, makeTag, saveTagState, type Tag } from './tags'
 import {
+  defaultToolbarState,
+  loadToolbarState,
+  saveToolbarState,
+  normalizeItems,
+  moveItem as moveToolbarItem,
+  insertSeparator as insertToolbarSeparator,
+  removeItem as removeToolbarItem,
+  addItem as addToolbarItem,
+  SEPARATOR,
+  type ToolbarItem,
+  type ToolbarState,
+} from './toolbar'
+import {
+  loadAliasState,
+  saveAliasState,
+  defaultAliasState,
+  setAlias as setAliasState,
+  clearAlias as clearAliasState,
+  aliasOf as aliasOfState,
+  validateAlias,
+  type AliasState,
+} from './aliases'
+import {
   addStaged,
   makeStagingItem,
   pasteStaged,
@@ -161,6 +184,14 @@ export interface AppState {
 
   commandPaletteOpen: boolean
   settingsOpen: boolean
+  /** 全局快速搜索面板是否打开。 */
+  quickSearchOpen: boolean
+  /** 别名：真实路径 -> 更好记的名字。 */
+  aliases: AliasState
+  /** 顶栏固定命令（用户可自定义）。 */
+  toolbar: ToolbarState
+  /** 正在起别名的路径（null = 没打开对话框）。 */
+  aliasTarget: string | null
   /** 当前目录内的过滤（按窗格）。undefined = 没开过滤条；'' = 开着但还没输。 */
   paneFilters: Record<string, string | undefined>
   permissions: PermissionState
@@ -297,6 +328,10 @@ function initialState(): AppState {
     assistantConnected: true,
     commandPaletteOpen: false,
     settingsOpen: false,
+    quickSearchOpen: false,
+    aliases: loadAliasState() ?? defaultAliasState(),
+    toolbar: loadToolbarState() ?? defaultToolbarState(),
+    aliasTarget: null,
     paneFilters: {},
     permissions: defaultPermissions(),
     grants: loadGrantsFromStorage(),
@@ -573,6 +608,18 @@ class Store {
    * Stored on the pane's file state so each directory remembers how it was last
    * shown; the mode travels with navigation instead of being a global setting.
    */
+  /**
+   * 详情视图的「信息」列开关。
+   *
+   * Pulse 的做法是"配合图片尺寸、拍摄时间、音乐或视频信息列查找素材"——
+   * 信息列是**按需打开**的，因为大多数时候用不上，而且读元信息不便宜。
+   */
+  toggleInfoColumn(paneId: string): void {
+    const pane = this.state.panes.find((p) => p.id === paneId)
+    if (!pane?.files) return
+    this.updatePane(paneId, { files: { ...pane.files, showInfoColumn: !pane.files.showInfoColumn } })
+  }
+
   setViewMode(paneId: string, mode: ViewMode): void {
     const pane = this.state.panes.find((p) => p.id === paneId)
     if (!pane || !pane.files) return
@@ -830,6 +877,11 @@ class Store {
     this.set({ settingsOpen: open })
   }
 
+  /** 打开/关闭全局快速搜索。 */
+  setQuickSearch(open: boolean): void {
+    this.set({ quickSearchOpen: open })
+  }
+
   /**
    * 当前目录内的过滤文本（按窗格）。
    *
@@ -1002,6 +1054,93 @@ class Store {
       return { ok: false, message: '没有可撤销的操作' }
     }
     return this.undoByEntryId(target.id)
+  }
+
+  // ---- aliases -------------------------------------------------------
+
+  /**
+   * 给路径起别名。
+   *
+   * 别名只影响**显示与导航** —— 复制路径、拖拽、打开、删除拿到的永远是真路径。
+   * 这正是它和"重命名"的区别：重命名会破坏工程里的引用，别名不会。
+   */
+  setAlias(path: string, alias: string): { ok: boolean; message?: string } {
+    const check = validateAlias(alias)
+    if (!check.ok) {
+      this.showToast(check.reason, 'warn')
+      return { ok: false, message: check.reason }
+    }
+    const next = setAliasState(this.state.aliases, path, alias)
+    saveAliasState(next)
+    this.set({ aliases: next })
+    return { ok: true }
+  }
+
+  /** 取消别名。 */
+  clearAlias(path: string): void {
+    const next = clearAliasState(this.state.aliases, path)
+    saveAliasState(next)
+    this.set({ aliases: next })
+  }
+
+  // ---- toolbar -------------------------------------------------------
+
+  /**
+   * 顶栏固定命令。
+   *
+   * 用户固定的是**动作 id**，不是界面元素 —— 动作表是菜单、右键、快捷键、
+   * AI 用的同一张表。所以固定下来的命令永远和它在本来的位置表现一致，
+   * 不会出现"两套实现"。
+   */
+  setToolbarItems(items: ToolbarItem[]): void {
+    /* 从 window 上读 registry，而不是从 App 的局部 ref。
+     *
+     * registry 本来就是全局单例（App 把它挂在 window.__weaveRegistry 上，
+     * 命令面板和 MCP 都从那儿读）。store 直接读同一份，
+     * 就不必依赖 App 内部的一个 ref —— 那样的话 store 换个地方用就会炸。 */
+    const registry = (window as never as { __weaveRegistry?: { list: () => Array<{ id: string }> } }).__weaveRegistry
+    const available = new Set<string>((registry?.list() ?? []).map((def) => def.id))
+    const normalized = normalizeItems(items, available)
+    const next = { items: normalized }
+    saveToolbarState(next)
+    this.set({ toolbar: next })
+  }
+
+  /** 上下移动一项。 */
+  moveToolbarItem(from: number, to: number): void {
+    this.setToolbarItems(moveToolbarItem(this.state.toolbar.items, from, to))
+  }
+
+  /** 在某个位置插一条分隔线。 */
+  addToolbarSeparator(at: number): void {
+    this.setToolbarItems(insertToolbarSeparator(this.state.toolbar.items, at))
+  }
+
+  /** 移除一项。 */
+  removeToolbarItem(at: number): void {
+    this.setToolbarItems(removeToolbarItem(this.state.toolbar.items, at))
+  }
+
+  /** 固定一个命令。 */
+  addToolbarItem(id: string): void {
+    this.setToolbarItems(addToolbarItem(this.state.toolbar.items, id))
+  }
+
+  /** 恢复默认布局。 */
+  resetToolbar(): void {
+    const next = defaultToolbarState()
+    saveToolbarState(next)
+    this.set({ toolbar: next })
+  }
+
+  /** 打开/关闭别名对话框。 */
+  setAliasTarget(path: string | null): void {
+    this.set({ aliasTarget: path })
+  }
+
+  /** 某个路径的别名（没有就 null）。 */
+  aliasOf(path: string): string | null {
+    return aliasOfState(this.state.aliases, path)
   }
 
   // ---- tags ---------------------------------------------------------

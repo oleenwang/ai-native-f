@@ -287,7 +287,7 @@ export default function Sidebar({
     // what the staged item will do later; this is the hover cursor.
     const allowed = event.dataTransfer.effectAllowed
     event.dataTransfer.dropEffect =
-      allowed === 'move' || allowed === 'moveLink'
+      allowed === 'move' || allowed === 'linkMove'
         ? 'move'
         : allowed === 'copy'
           ? 'copy'

@@ -6,6 +6,7 @@ import { SHORTCUTS, findConflicts } from '../core/shortcuts'
 import { isElectron } from '../core/fs-bridge'
 import { mcpConfigSnippet, providerFor } from '../core/assistant-providers'
 import SlotHost from './SlotHost'
+import { SEPARATOR } from '../state/toolbar'
 import { currentFolder, type WeaveSlotProps } from '../core/slot-providers'
 
 /**
@@ -20,7 +21,7 @@ import { currentFolder, type WeaveSlotProps } from '../core/slot-providers'
  */
 export default function SettingsDialog() {
   const state = useStoreSnapshot()
-  const [tab, setTab] = useState<'ai' | 'appearance' | 'permissions' | 'shortcuts' | 'network' | 'about'>('ai')
+  const [tab, setTab] = useState<'ai' | 'appearance' | 'permissions' | 'shortcuts' | 'toolbar' | 'network' | 'about'>('ai')
 
   if (!state.settingsOpen) return null
 
@@ -49,6 +50,7 @@ export default function SettingsDialog() {
               ['appearance', '外观'],
               ['permissions', '权限'],
               ['shortcuts', '快捷键'],
+              ['toolbar', '工具栏'],
               ['network', '网络'],
               ['about', '关于'],
             ] as const
@@ -70,6 +72,7 @@ export default function SettingsDialog() {
           {tab === 'appearance' && <AppearanceTab />}
           {tab === 'permissions' && <PermissionsTab />}
           {tab === 'shortcuts' && <ShortcutsTab />}
+          {tab === 'toolbar' && <ToolbarTab />}
           {tab === 'network' && <NetworkTab />}
           {tab === 'about' && <AboutTab />}
           {/* Contributions end every page; each one picks its own page from `tab`. */}
@@ -136,15 +139,18 @@ function PermissionsTab() {
           <div>
             <div className="settings__label">
               {group.label}
-              {group.locked && <span className="settings__badge">锁定</span>}
+              {/* locked 是**权限组 id**，不是 GroupSpec 上的字段。
+                  之前写的是 group.locked（永远 undefined），于是「锁定」徽章
+                  不显示、开关也不禁用 —— 用户能去开"只能本人完成"那组。 */}
+              {group.id === 'locked' && <span className="settings__badge">锁定</span>}
             </div>
             <div className="settings__hint">{group.description}</div>
           </div>
           <input
             type="checkbox"
             aria-label={group.label}
-            disabled={group.locked}
-            checked={group.locked ? false : Boolean(state.permissions[group.id as PermissionGroup])}
+            disabled={group.id === 'locked'}
+            checked={group.id === 'locked' ? false : Boolean(state.permissions[group.id as PermissionGroup])}
             onChange={(e) => store.setPermission(group.id as PermissionGroup, e.target.checked)}
           />
         </label>
@@ -192,6 +198,88 @@ function PermissionsTab() {
             全部撤销
           </button>
         </div>
+      )}
+    </>
+  )
+}
+
+/**
+ * 工具栏自定义。
+ *
+ * Pulse 的"工具栏按习惯摆放：固定常用命令和程序，调整顺序、加入分隔线"。
+ *
+ * 用户固定的是**动作 id** —— 和菜单、右键、快捷键、AI 用的是同一张表，
+ * 所以这里的按钮跑起来和它在本来的位置完全一致。
+ */
+function ToolbarTab() {
+  const state = useStoreSnapshot()
+
+  /* 不缓存 —— registry 在 App 挂载后才注册，缓存会拿到空列表。 */
+  const allActions =
+    (window as never as { __weaveRegistry?: { list: () => Array<{ id: string; title: string }> } }).__weaveRegistry?.list() ?? []
+
+  const titles = new Map(allActions.map((def) => [def.id, def.title]))
+  const items = state.toolbar.items
+  const pinned = new Set(items.map((item) => item.id))
+  const available = allActions.filter((def) => !pinned.has(def.id))
+
+  return (
+    <>
+      <div className="settings__hint">
+        把常用命令固定到顶栏。按钮执行的是同一个动作 —— 权限确认和撤销记录都照常生效。
+      </div>
+
+      <table className="settings__table">
+        <thead>
+          <tr>
+            <th>顺序</th>
+            <th>命令</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item, index) => (
+            <tr key={`${item.id}-${index}`}>
+              <td>{item.id === SEPARATOR ? '—' : index + 1}</td>
+              <td>{item.id === SEPARATOR ? '（分隔线）' : (titles.get(item.id) ?? item.id)}</td>
+              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                <button className="btn btn--small" disabled={index === 0} onClick={() => store.moveToolbarItem(index, index - 1)}>
+                  上移
+                </button>{' '}
+                <button className="btn btn--small" disabled={index === items.length - 1} onClick={() => store.moveToolbarItem(index, index + 1)}>
+                  下移
+                </button>{' '}
+                <button className="btn btn--small" onClick={() => store.removeToolbarItem(index)}>
+                  移除
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'center' }}>
+        <button className="btn" onClick={() => store.addToolbarSeparator(items.length)}>
+          加分隔线
+        </button>
+        <button className="btn" onClick={() => store.resetToolbar()}>
+          恢复默认
+        </button>
+      </div>
+
+      {available.length > 0 && (
+        <>
+          <div className="settings__hint" style={{ marginTop: 14 }}>
+            可固定的命令
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {available.map((def) => (
+              <button key={def.id} className="btn btn--small" onClick={() => store.addToolbarItem(def.id)}>
+                + {def.title}
+              </button>
+            ))}
+          </div>
+        </>
       )}
     </>
   )
@@ -261,6 +349,12 @@ function NetworkTab() {
       .map((line) => line.trim())
       .filter(Boolean)
     const next = await window.weave?.policy?.set?.({ deny })
+    /* 保存失败时不能把策略清空 —— 原来的 setPolicy(next) 在 next 是 undefined
+     * 时会把用户刚设的规则抹掉。失败要说出来。 */
+    if (!next) {
+      setStatus('保存失败')
+      return
+    }
     setPolicy(next)
     setStatus('已保存')
     window.setTimeout(() => setStatus(''), 1500)
@@ -443,6 +537,9 @@ function AiTab() {
   const [advanced, setAdvanced] = useState(false)
   const [marketUrl, setMarketUrl] = useState('')
   const [marketOpen, setMarketOpen] = useState(false)
+  /* 高级里的"手动配置"片段。以前这里写的是 `manualSnippet`（一个不存在的
+   * 变量），所以那段永远显示「（读取中…）」—— tsc --noEmit 抓出来的。 */
+  const manualSnippet = useManualSnippet()
 
   const refresh = async () => {
     if (!isElectron()) return

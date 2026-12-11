@@ -31,7 +31,7 @@ export default function ConfirmDialog() {
   const hasArgs = Object.keys(pending.args).length > 0
 
   return (
-    <div className="palette__scrim" onMouseDown={() => store.resolveConfirm(false)}>
+    <div className="palette__scrim" onMouseDown={() => store.resolveConfirm({ allow: false })}>
       <div
         className="palette confirm"
         style={{ width: 'min(560px, 92vw)' }}
@@ -41,7 +41,7 @@ export default function ConfirmDialog() {
       >
         <div className="confirm__head">
           <span className="confirm__title">{pending.title}</span>
-          <button className="iconbtn" onClick={() => store.resolveConfirm(false)} aria-label="取消">
+          <button className="iconbtn" onClick={() => store.resolveConfirm({ allow: false })} aria-label="取消">
             ✕
           </button>
         </div>

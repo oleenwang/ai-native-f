@@ -1,5 +1,6 @@
 import { store, useStoreSnapshot } from '../state/store'
 import { useGitStatus } from '../core/fs-bridge'
+import ToolbarStrip from './ToolbarStrip'
 
 /**
  * Title bar with workspace tabs.
@@ -107,6 +108,8 @@ export default function TitleBar({
           )}
         </div>
       )}
+
+      <ToolbarStrip />
 
       <div className="titlebar__spacer" />
 

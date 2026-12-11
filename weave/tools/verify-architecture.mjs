@@ -9,12 +9,15 @@
 //   6. 安全边界     —— 渲染层直接碰系统模块
 //   7. 依赖卫生     —— 装了用不上的包
 //   8. 命名一致     —— 同一件事两个名字
+//   9. TDZ 隐患     —— 先用后声明（构建期抓不到，运行时白屏）
 //
 // 这一层是 small：纯静态检查，秒级跑完，不需要起 Electron。
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { execFileSync } from 'node:child_process'
+import { scanDirectory } from './tdz-scan.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const weaveRoot = path.resolve(here, '..')
@@ -192,6 +195,50 @@ const rel = (file) => path.relative(weaveRoot, file).replace(/\\/g, '/')
     }
   }
   check('没有超过 1500 行的源文件', big.length === 0, big.join(', '))
+}
+
+/* ---- 9. TDZ：先用后声明 -------------------------------------------------
+ *
+ * Vite 只转译、不做语义检查，所以 `const x` 用在声明之前**构建期不报错**，
+ * 运行时才抛 ReferenceError —— 而在 React 里那通常是整个应用白屏，
+ * 控制台还什么都没有。白屏比报错难查得多。
+ *
+ * 2026-12-11 真的踩过一次：Pane 里 useEffect 的依赖数组用了一个
+ * 后面才声明的 entries。
+ */
+{
+  const issues = scanDirectory(srcDir)
+  const detail = issues.map((issue) => `${issue.file}:${issue.line} ${issue.name}（声明在 ${issue.declaredAt}，${issue.kind}）`).join('; ')
+  check('没有先用后声明的变量', issues.length === 0, detail)
+}
+
+/* ---- 10. 类型检查 ------------------------------------------------------
+ *
+ * 之前项目里没有类型门禁 —— TypeScript 只用来给编辑器提示，编译时不做检查。
+ * 代价是：未声明变量、联合类型没窄化这类错误**要等到运行时才炸**，
+ * 而在 React 里那通常表现为整个面板空白、控制台什么都不说。
+ *
+ * 第一次跑就抓到 4 个真 bug：
+ *   - store 用了 App 里的局部 ref（ReferenceError）
+ *   - NavTree 用了一个没导入的函数（ReferenceError）
+ *   - NavTree 把异步的 moveEntries 当同步用（恒为真）
+ *   - 设置里的"锁定"权限组开关其实没锁住
+ */
+{
+  let output = ''
+  let ok = true
+  try {
+    execFileSync(process.execPath, [path.join(weaveRoot, 'node_modules', 'typescript', 'bin', 'tsc'), '--noEmit'], {
+      cwd: weaveRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+  } catch (error) {
+    ok = false
+    output = `${error.stdout ?? ''}${error.stderr ?? ''}`
+  }
+  const lines = output.split('\n').filter((line) => line.includes('error TS'))
+  check('TypeScript 类型检查通过', ok, lines.slice(0, 5).join(' | '))
 }
 
 /* 计数输出：回归靠正则 `(\d+)/(\d+) ... checks passed` 解析结果，格式必须统一，

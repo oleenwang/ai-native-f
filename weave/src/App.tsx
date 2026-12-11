@@ -24,6 +24,8 @@ const RenameDialog = lazy(() => import('./components/RenameDialog'))
 const ActivityPanel = lazy(() => import('./components/ActivityPanel'))
 const ComparePanel = lazy(() => import('./components/ComparePanel'))
 import CommandPalette from './components/CommandPalette'
+import QuickSearch from './components/QuickSearch'
+import AliasDialog from './components/AliasDialog'
 import JobPanel from './components/JobPanel'
 import { openCompare } from './components/ComparePanel'
 import ContextMenu from './components/ContextMenu'
@@ -244,8 +246,8 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
         return { ok: false, message: 'not a web pane' }
       }
       const result = await window.weave?.browser?.submit?.(pane.id, {
-        selector: args.selector,
-        index: args.index,
+        selector: typeof args.selector === 'string' ? args.selector : undefined,
+        index: typeof args.index === 'number' ? args.index : undefined,
       })
       if (!result?.ok) {
         store.showToast(result?.error ?? '提交失败', 'warn')
@@ -272,13 +274,9 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
     case 'bookmark.add': {
       const location = store.activePane().location
       const label = location.kind === 'web' ? safeHost(location.url) : basename(location.path)
-      const state = store.getSnapshot()
-      store.set({
-        bookmarks: [
-          ...state.bookmarks,
-          { id: `b${Date.now()}`, label, location },
-        ],
-      })
+      /* 走 store 的公开方法 —— store.set 是私有的（它是内部状态通道，
+       * 外部只该用 addBookmark 这类有名字的方法）。 */
+      store.addBookmark(label, location)
       store.showToast(`已添加到快速访问：${label}`)
       return { ok: true }
     }
@@ -343,6 +341,27 @@ async function applyAction(id: string, args: Record<string, unknown>): Promise<A
         }
       }
       store.setRenameDialog(true)
+      return { ok: true }
+    }
+    case 'file.alias': {
+      /* 别名只改显示，不碰磁盘 —— 所以它没有"要预览的结果"，
+       * 也不需要撤销记录（取消别名就等于撤销了）。 */
+      /* 参数优先：助手 / MCP 会直接给 path；界面上则用当前选中项。
+       * （和 file.rename 一样：动作表被调用时不一定带参数。） */
+      const selected = store.context().selectedPaths
+      const target = String(args.path ?? '') || selected[0] || ''
+      if (!target) {
+        store.showToast('先选中一个文件或文件夹', 'warn')
+        return { ok: false, message: '需要文件路径' }
+      }
+      if (typeof args.alias === 'string' && args.alias.trim()) {
+        const result = store.setAlias(target, args.alias)
+        if (!result.ok) return { ok: false, message: result.message }
+        store.showToast(`已起别名「${args.alias.trim()}」（真实路径不变）`)
+        return { ok: true, data: { path: target, alias: args.alias.trim() } }
+      }
+      // 界面上走对话框
+      store.setAliasTarget(target)
       return { ok: true }
     }
     case 'file.move': {
@@ -650,6 +669,7 @@ export default function App() {
       if (binding) {
         event.preventDefault()
         if (binding.id === 'palette.open') store.setCommandPalette(true)
+        else if (binding.id === 'quick.open') store.setQuickSearch(!store.getSnapshot().quickSearchOpen)
         else if (binding.id === 'dialog.close') {
           if (store.getSnapshot().commandPaletteOpen) store.setCommandPalette(false)
           else if (store.getSnapshot().settingsOpen) store.setSettingsOpen(false)
@@ -751,6 +771,8 @@ export default function App() {
       />
 
       {state.commandPaletteOpen && <CommandPalette />}
+      <QuickSearch />
+      <AliasDialog />
       <Suspense fallback={null}><SettingsDialog /></Suspense>
 
       {state.renameDialogOpen && (<Suspense fallback={null}><RenameDialog onClose={() => store.setRenameDialog(false)} /></Suspense>)}

@@ -1,6 +1,6 @@
 {
   "name": "weave",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "AI-Native file manager with embedded browser and DSH assistant",
   "type": "module",
@@ -15,16 +15,22 @@
     "install:deps": "node tools/install-deps.mjs",
     "install:electron": "node tools/install-deps.mjs electron && node tools/install-electron.mjs",
     "mutation:all": "stryker run stryker.all.json",
-    "mutation:gate": "stryker run"
+    "mutation:gate": "stryker run",
+    "typecheck": "tsc --noEmit",
+    "typecheck:ci": "tsc --noEmit"
   },
   "devDependencies": {
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/javascript-mutator": "^4.0.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
     "@vitejs/plugin-react": "^4.3.0",
     "fast-check": "^4.11.0",
     "preact": "^11.3.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "typescript": "5.6.3",
     "vite": "^5.4.0"
   }
 }

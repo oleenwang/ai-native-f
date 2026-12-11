@@ -114,6 +114,13 @@ contextBridge.exposeInMainWorld('weave', {
     search: (path, query, limit) => ipcRenderer.invoke('weave:index:search', { path, query, limit }),
   },
 
+  /* 全局快速搜索：开始菜单应用 + 已建索引的文件。
+   * launchQuickApp 只允许启动开始菜单里的快捷方式（主进程会校验）。 */
+  quick: {
+    search: (request) => ipcRenderer.invoke('weave:quick:search', request),
+    launch: (command) => ipcRenderer.invoke('weave:quick:launch', command),
+  },
+
   ingest: {
     scan: (request) => ipcRenderer.invoke('weave:ingest:scan', request),
     watch: (request) => ipcRenderer.invoke('weave:ingest:watch', request),

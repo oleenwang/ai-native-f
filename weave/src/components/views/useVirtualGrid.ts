@@ -40,8 +40,15 @@ export interface VirtualGridOptions {
 }
 
 export interface VirtualGridResult {
-  /** 挂到滚动容器上（`overflow: auto` 的那个 div）。 */
-  containerRef: RefObject<HTMLDivElement | null>
+  /**
+   * 挂到滚动容器上（`overflow: auto` 的那个 div）。
+   *
+   * 类型写 `RefObject<HTMLDivElement>` 而不是 `RefObject<HTMLDivElement | null>`：
+   * 后者是 React 19 的写法，React 18 的 `ref` prop 不接受它（tsc 会报
+   * "not assignable to LegacyRef"）。React 18 的 `useRef<HTMLDivElement>(null)`
+   * 返回的正是 `RefObject<HTMLDivElement>`，current 是只读的可空值。
+   */
+  containerRef: RefObject<HTMLDivElement>
   /** 当前渲染的行窗口（行号，end 不含）。 */
   rows: { start: number; end: number }
   /** 撑起总高度的内层 sizer 样式：`height = 总行数 × rowHeight`。 */
@@ -58,7 +65,7 @@ export interface VirtualGridResult {
  */
 export function useVirtualGrid(options: VirtualGridOptions): VirtualGridResult {
   const { count, minColumnWidth, rowHeight, overscan = DEFAULT_OVERSCAN } = options
-  const containerRef = useRef<HTMLDivElement | null>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
   const [viewport, setViewport] = useState({ width: 0, height: 0 })
   const [scrollTop, setScrollTop] = useState(0)
 

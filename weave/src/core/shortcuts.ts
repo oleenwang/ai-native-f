@@ -36,6 +36,8 @@ export const SHORTCUTS: ShortcutBinding[] = [
   { id: 'nav.up', combo: 'Alt+↑', label: '上一级目录', when: 'not-typing' },
 
   { id: 'file.rename', combo: 'F2', label: '重命名', when: 'not-typing' },
+  /* 别名：只改显示名，真实路径不变（不会破坏工程里的引用）。 */
+  { id: 'file.alias', combo: 'Shift+F2', label: '给文件起别名', when: 'not-typing' },
   { id: 'file.delete', combo: 'Delete', label: '移到回收站', when: 'not-typing' },
   { id: 'file.newFolder', combo: 'Ctrl+Shift+N', label: '新建文件夹', when: 'not-typing' },
 
@@ -44,6 +46,9 @@ export const SHORTCUTS: ShortcutBinding[] = [
   /* 目录内过滤（支持拼音）。和整盘搜索分开：Ctrl+F 是"在当前文件夹里找"，
    * 不用等磁盘扫完，输完就出结果。 */
   { id: 'file.filter', combo: 'Ctrl+F', label: '在当前目录内过滤（含拼音）', when: 'not-typing' },
+
+  /* Alt+Space：全局快速搜索。Pulse 用它（也支持连按两次 Ctrl）。 */
+  { id: 'quick.open', combo: 'Alt+Space', label: '全局快速搜索（文件 / 常用目录 / 应用）', when: 'always' },
 
   { id: 'assistant.toggle', combo: 'Ctrl+J', label: '显示/隐藏助手面板', when: 'not-typing' },
   { id: 'web.reload', combo: 'Ctrl+R', label: '刷新当前网页', when: 'not-typing' },

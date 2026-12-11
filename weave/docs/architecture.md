@@ -47,7 +47,7 @@ AI 通过 MCP 接入，用的是**同一张动作表**，所以 AI 做的事和�
 ### 1. 契约是单一事实源
 
 ```
-contract/operations.json          ← 唯一事实源（59 个操作）
+contract/operations.json          ← 唯一事实源（60 个操作）
         │
         ├─ gen-contract.mjs ──→ src/core/generated/operations.ts
         │                   └─→ electron/generated/mcp-tools.generated.cjs
@@ -61,7 +61,7 @@ contract/operations.json          ← 唯一事实源（59 个操作）
 
 改了契约要跑 `node tools/gen-contract.mjs`；CI 用 `--check` 卡住漂移。
 
-当前规模：**59 个操作**（27 个动作 + 32 个 MCP 工具），75 个 IPC 通道。
+当前规模：**60 个操作**（28 个动作 + 32 个 MCP 工具），77 个 IPC 通道。
 
 ### 2. 动作表是唯一的执行路径
 
@@ -140,7 +140,7 @@ contract/operations.json          ← 唯一事实源（59 个操作）
 
 ## 测试体系
 
-**43 个套件，按缺陷类别组织**，不是按功能：
+**46 个套件，按缺陷类别组织**，不是按功能：
 
 | 层 | 套件数 | 特点 |
 |---|---|---|
@@ -154,7 +154,7 @@ contract/operations.json          ← 唯一事实源（59 个操作）
 |---|---|---|
 | 回归 | 全部通过、**flake 0** | 任何套件靠重试变绿都不算过 |
 | 变异测试 | ≥ 80% | `npm run mutation`，**按变更跑**（PIT 的建议） |
-| 架构体检 | 全过 | `verify-architecture.mjs` |
+| 架构体检 | 全过 | `verify-architecture.mjs`（含类型检查、TDZ、重复实现）|
 
 ### 变异测试为什么按变更跑
 

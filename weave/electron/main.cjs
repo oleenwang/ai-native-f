@@ -33,6 +33,7 @@ const gitStatus = require('./git-status.cjs')
 const compareService = require('./compare.cjs')
 const thumbnailService = require('./thumbnail.cjs')
 const fsWatch = require('./fs-watch.cjs')
+const quickSearchService = require('./quick-search-service.cjs')
 const previewExtra = require('./preview-extra.cjs')
 const { applySecurity } = require('./security.cjs')
 
@@ -624,6 +625,17 @@ app.whenReady().then(() => {
       }
     }),
   )
+  /* 全局快速搜索：查开始菜单应用 + 已建索引的文件。
+   * 不扫全盘 —— 扫盘要么慢，要么需要额外的索引服务。 */
+  ipcMain.handle('weave:quick:launch', (_e, command) => quickSearchService.launchApp(command))
+
+  ipcMain.handle('weave:quick:search', (_e, request) => {
+    const folders = Array.isArray(request?.folders)
+      ? request.folders.map((folder) => fsService.resolveSafe(folder)).filter((safe) => safe.ok).map((safe) => safe.path)
+      : []
+    return quickSearchService.globalSearch({ ...request, folders })
+  })
+
   ipcMain.handle('weave:fs:unwatch', (event) => {
     fsWatch.stop(event.sender.id)
     return { ok: true }

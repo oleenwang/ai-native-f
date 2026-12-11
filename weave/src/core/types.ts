@@ -94,6 +94,8 @@ export interface FilePaneState {
   historyIndex: number
   /** Which of the five views this directory remembers. */
   viewMode?: ViewMode
+  /** 详情视图是否显示「信息」列（图片尺寸、拍摄参数等）。 */
+  showInfoColumn?: boolean
 }
 
 export interface WebPaneState {

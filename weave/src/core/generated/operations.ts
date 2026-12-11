@@ -96,6 +96,7 @@ export type OperationId =
   | 'weave_folder_profile'
   | 'weave_folder_duplicates'
   | 'weave_folder_suggest'
+  | 'file.alias'
 
 /** 动作表里的 id（可由界面/助手/MCP 的 weave_run_action 调用的那一半）。 */
 export type ActionId =
@@ -126,6 +127,7 @@ export type ActionId =
   | 'assistant.toggle'
   | 'assistant.dock'
   | 'assistant.send'
+  | 'file.alias'
 
 /** 动作契约，保持契约里的声明顺序（ActionRegistry 按它注册）。 */
 export const ACTION_OPERATIONS: ReadonlyArray<OperationMeta & { id: ActionId }> = [
@@ -871,6 +873,40 @@ export const ACTION_OPERATIONS: ReadonlyArray<OperationMeta & { id: ActionId }> 
       "kind": "action"
     }
   },
+  {
+    "id": "file.alias",
+    "title": "给文件起别名",
+    "risk": "organize",
+    "keywords": [
+      "alias",
+      "别名",
+      "起名"
+    ],
+    "surfaces": [
+      "context",
+      "palette"
+    ],
+    "args": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "要起别名的项的绝对路径"
+        },
+        "alias": {
+          "type": "string",
+          "description": "别名（更好记的名字）"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "op": {
+      "kind": "action"
+    }
+  },
 ]
 
 /** 全部操作 id 的常量表（含 MCP 工具名），方便不引入契约的地方做白名单校验。 */
@@ -934,6 +970,7 @@ export const OPERATION_IDS = [
   'weave_folder_profile',
   'weave_folder_duplicates',
   'weave_folder_suggest',
+  'file.alias',
 ] as const
 
 /** 动作 id 的常量表。 */
@@ -965,4 +1002,5 @@ export const ACTION_IDS = [
   'assistant.toggle',
   'assistant.dock',
   'assistant.send',
+  'file.alias',
 ] as const

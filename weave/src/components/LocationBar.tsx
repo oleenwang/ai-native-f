@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { store, useStoreSnapshot, searchUrlFor } from '../state/store'
+import { resolveAliasPath } from '../state/aliases'
 import { isElectron } from '../core/fs-bridge'
 import { webviewBack, webviewForward } from '../core/webview-bridge'
 import { listDirectory as listMockDirectory } from '../mock/fs'
@@ -333,7 +334,13 @@ export function LocationBar({ pane }: { pane: PaneState }) {
       // A path means "show this directory", so any search result set goes away.
       cancelSearch(pane.id, 'navigated')
       store.setPaneSearch(pane.id, null)
-      store.openPath(text.replace(/\//g, '\\'), pane.id)
+      /* 别名导航：先试「别名\子目录」这种写法。
+       *
+       * Pulse 的做法是"地址栏支持别名导航"。别名只是显示层的东西，但导航
+       * 用它更方便 —— 所以这里把它解成真实路径再走 openPath，
+       * 之后的一切操作仍然拿真路径。 */
+      const aliased = resolveAliasPath(state.aliases, text.replace(/\//g, '\\'))
+      store.openPath(aliased ?? text.replace(/\//g, '\\'), pane.id)
       blur()
       return
     }
@@ -556,6 +563,23 @@ export function LocationBar({ pane }: { pane: PaneState }) {
               </button>
             )
           })}
+          {/* 「信息」列开关：只在详情视图下有意义。
+           *
+           * Pulse 的做法是"配合图片尺寸、拍摄时间、音乐或视频信息列查找素材"——
+           * 信息列按需打开，因为读元信息要解析文件头，不便宜。 */}
+          {(pane.files?.viewMode ?? 'detail') === 'detail' && (
+            <button
+              type="button"
+              className={`viewseg__btn${pane.files?.showInfoColumn ? ' viewseg__btn--on' : ''}`}
+              title="信息列（图片尺寸、拍摄参数）"
+              aria-label="信息列"
+              aria-pressed={pane.files?.showInfoColumn === true}
+              data-info-column="toggle"
+              onClick={() => store.toggleInfoColumn(pane.id)}
+            >
+              <IconInfo />
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -567,6 +591,15 @@ function IconDetail() {
   return (
     <Icon>
       <path d="M2 4h12M2 8h12M2 12h12" />
+    </Icon>
+  )
+}
+
+/** 信息列：一条带刻度的尺子 —— 读的是尺寸/参数这类"度量"。 */
+function IconInfo() {
+  return (
+    <Icon>
+      <path d="M2 11.5h12M4 11.5v-3M6.5 11.5v-5M9 11.5v-2M11.5 11.5v-6" />
     </Icon>
   )
 }

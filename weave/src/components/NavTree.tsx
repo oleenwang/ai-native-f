@@ -59,12 +59,19 @@ export default function NavTree() {
   /** Move a dragged file onto a folder in the sidebar. */
   const handleDrop = (source: string, target: string) => {
     if (!source || source === target) return
-    if (moveEntry(source, target)) {
-      store.showToast(`已移动到 ${target.split(/[\\/]/).pop()}`)
-      store.refresh()
-    } else {
-      store.showToast('无法移动到那里', 'warn')
-    }
+    /* 用真实的 moveEntries（异步），不是 mock/fs 里那个同步的 moveEntry。
+     *
+     * 之前这里调的是 moveEntry —— 它没被 import（ReferenceError），
+     * 而且是给浏览器原型用的空壳，在 Electron 里搬不动文件。
+     * tsc --noEmit 第一次把这个抓出来。 */
+    void moveEntries([source], target).then((result) => {
+      if (result.ok) {
+        store.showToast(`已移动到 ${target.split(/[\\/]/).pop()}`)
+        store.refresh()
+      } else {
+        store.showToast(result.error ?? '无法移动到那里', 'warn')
+      }
+    })
   }
 
   const groups = useMemo<SidebarGroup[]>(() => {
@@ -86,26 +93,29 @@ export default function NavTree() {
           store.addBookmark(label, location)
           store.showToast(`已收藏「${label}」`)
         },
-        items: state.bookmarks.map((bookmark) =>
-          bookmark.location.kind === 'web'
+        items: state.bookmarks.map((bookmark) => {
+          /* 先把 location 收窄成一个变量，三元里才能用 —— 直接在三元里
+           * 写 bookmark.location.url，TS 不知道这是 WebLocation。 */
+          const location = bookmark.location
+          return location.kind === 'web'
             ? {
                 id: bookmark.id,
                 label: bookmark.label,
                 icon: sidebarIcons.globe,
-                active: isActiveWeb(bookmark.location.url),
-                title: bookmark.location.url,
-                onClick: () => store.openWeb(bookmark.location.url),
+                active: isActiveWeb(location.url),
+                title: location.url,
+                onClick: () => store.openWeb(location.url),
               }
             : {
                 id: bookmark.id,
                 label: bookmark.label,
                 icon: sidebarIcons.folder,
-                dropPath: bookmark.location.path,
-                active: isActiveFile(bookmark.location.path),
-                title: bookmark.location.path,
-                onClick: () => store.openPath(bookmark.location.path),
-              },
-        ),
+                dropPath: location.path,
+                active: isActiveFile(location.path),
+                title: location.path,
+                onClick: () => store.openPath(location.path),
+              }
+        }),
       })
     }
 
@@ -226,12 +236,17 @@ export default function NavTree() {
           const target = item.dropPath
           const source = payload[0]
           if (!target || !source || source === target) return
-          if (moveEntries([source], target)) {
-            store.showToast(`已移动到 ${target.split(/[\\/]/).pop()}`)
-            store.refresh()
-          } else {
-            store.showToast('无法移动到那里', 'warn')
-          }
+          /* moveEntries 是异步的 —— 之前写成 `if (moveEntries(...))`，
+           * Promise 恒为真，于是不管成功失败都提示"已移动"。
+           * tsc --noEmit 抓出来的（TS2801）。 */
+          void moveEntries([source], target).then((result) => {
+            if (result.ok) {
+              store.showToast(`已移动到 ${target.split(/[\\/]/).pop()}`)
+              store.refresh()
+            } else {
+              store.showToast(result.error ?? '无法移动到那里', 'warn')
+            }
+          })
         }}
         onStagingDrop={(paths, op) => {
           const added = store.stagePaths(paths, op)

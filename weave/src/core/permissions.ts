@@ -11,6 +11,10 @@
  */
 
 import type { PermissionGroup, Risk } from './types'
+
+/* PermissionGroup 定义在 types.ts，但用它的组件多半是从这里 import 的 ——
+ * 在这里 re-export 一下，省得每个组件写两行。 */
+export type { PermissionGroup }
 import { grantMatches, type Grant } from './grants'
 
 export const RISK_GROUP: Record<Risk, PermissionGroup> = {

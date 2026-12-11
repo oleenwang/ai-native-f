@@ -7,6 +7,7 @@ import FileList from './FileList'
 import { prefetchPreview } from './FilePreview'
 import { basename, pathSegments, urlSegments, toUrl } from '../core/location'
 import { matchesQuery } from '../core/pinyin'
+import { infoSummary } from '../core/info-column'
 import FilePreview from './FilePreview'
 import { GitDotFor, FileGlyph, glyphColor } from './views/IconView'
 import { fileVisual } from '../core/file-visual'
@@ -154,6 +155,13 @@ export function FilePane({ pane }: { pane: PaneState }) {
   const search = state.searches[pane.id]
   const rawEntries = search ? search.results : listing
 
+  /* 别名：显示用，真实路径不变。
+   *
+   * 别名只影响**这一行的显示** —— title、复制路径、拖拽、打开用的都还是
+   * 真路径。这是别名和重命名的本质区别，也是它不破坏工程引用的原因。
+   * 文件和文件夹都支持（Pulse 也是这么做的）。 */
+  const aliasFor = (entry: FileEntry): string | null => state.aliases.aliases[entry.path] ?? null
+
   /* 目录内过滤（支持拼音）。
    *
    * 和整盘搜索是两件事：那个要扫磁盘，这个是"我眼前这个文件夹里有没有"。
@@ -165,6 +173,34 @@ export function FilePane({ pane }: { pane: PaneState }) {
     () => (filterText ? rawEntries.filter((entry) => matchesQuery(entry.name, filterText)) : rawEntries),
     [rawEntries, filterText],
   )
+
+  /* 「信息」列：图片尺寸、拍摄参数等。
+   *
+   * 按需加载 —— 只在打开这一列时才读元信息。读元信息要解析文件头，
+   * 每行都读一遍会让列表变慢，而大多数时候用户并不需要它。 */
+  const showInfo = pane.files?.showInfoColumn === true
+  const [infoSummaries, setInfoSummaries] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    if (!showInfo) return
+    let cancelled = false
+    const visible = entries.filter((entry) => entry.type === 'file')
+    void (async () => {
+      const loaded: Record<string, string> = {}
+      for (const entry of visible) {
+        if (cancelled) return
+        const summary = await infoSummary(entry.path)
+        if (cancelled) return
+        if (summary) loaded[entry.path] = summary
+        // 一次只等一个，避免一次读几百个文件把主进程压垮
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      if (!cancelled) setInfoSummaries(loaded)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [showInfo, entries])
   /* ---- virtual scrolling -------------------------------------------------
    * Large directories must not create one DOM node per entry. Above the
    * threshold only the visible window (plus overscan) is rendered, inside a
@@ -588,7 +624,7 @@ export function FilePane({ pane }: { pane: PaneState }) {
               </span>
               <GitDotFor index={gitIndex} path={entry.path} />
               <span className="filerow__name">
-                {entry.name}
+                {aliasFor(entry) ?? entry.name}
                 {unknownExt(entry) && <span className="filerow__ext">{unknownExt(entry)}</span>}
               </span>
               {tagsForEntry(entry.path)
@@ -614,6 +650,11 @@ export function FilePane({ pane }: { pane: PaneState }) {
                 {entry.type === 'directory' ? '' : formatSize(entry.size)}
               </span>
               <span className="filerow__time">{formatTime(entry.modified)}</span>
+              {showInfo && (
+                <span className="filerow__info" title={infoSummaries[entry.path] ?? ''}>
+                  {infoSummaries[entry.path] ?? ''}
+                </span>
+              )}
             </div>
           )
         })}
@@ -753,7 +794,7 @@ export function WebPane({ pane }: { pane: PaneState }) {
     try {
       // loadURL returns a promise that rejects with ERR_ABORTED when a newer
       // navigation supersedes it; that is expected, not a failure.
-      const pending = (element as { loadURL: (u: string) => Promise<void> }).loadURL(url)
+      const pending = (element as unknown as { loadURL: (u: string) => Promise<void> }).loadURL(url)
       void Promise.resolve(pending).catch(() => {})
     } catch {
       /* the guest may not be ready yet; did-navigate will sync once it is */

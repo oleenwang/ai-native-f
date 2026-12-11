@@ -1894,6 +1894,41 @@
         "readOnly": true,
         "needsConfirmation": false
       }
+    },
+    {
+      "id": "file.alias",
+      "title": "给文件起别名",
+      "risk": "organize",
+      "keywords": [
+        "alias",
+        "别名",
+        "起名"
+      ],
+      "surfaces": [
+        "context",
+        "palette"
+      ],
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "要起别名的项的绝对路径"
+          },
+          "alias": {
+            "type": "string",
+            "description": "别名（更好记的名字）"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "description": "给文件或文件夹起一个更好记的别名，原名与真实路径都不变。复制路径、拖拽、打开、删除用的仍然是真实路径，不会破坏工程里的引用。别名只存在本机，可以随时取消。",
+      "op": {
+        "kind": "action"
+      }
     }
   ]
 }
